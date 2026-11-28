@@ -46,6 +46,12 @@ impl AppState {
                     .unwrap_or("auto")
                     .to_string()
             }))
+            .with_variant_preference_source(std::sync::Arc::new(|| {
+                crate::commands::settings::saved_settings()["subtitle_variant_preference"]
+                    .as_str()
+                    .unwrap_or("none")
+                    .to_string()
+            }))
         };
 
         Self {

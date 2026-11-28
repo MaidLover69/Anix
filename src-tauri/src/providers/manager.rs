@@ -3,7 +3,7 @@ use crate::clients::anilist::MediaHint;
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{check_public_url, public_http_client, public_no_redirect_client};
 use crate::error::AppError;
-use crate::providers::resolution::{order_streams, wanted_height, WANTED};
+use crate::providers::resolution::{order_streams, prefer_variant, wanted_height, VariantPref, VARIANT, WANTED};
 use crate::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
 use crate::providers::common::{fmt_ep, is_hls_url, with_session_allowance, SESSION_LOOKUP_ALLOWANCE};
 use crate::providers::languages::{plan_tiers, prefer_subtitles, served_language, LanguagePrefs, Languages, Tier};
@@ -652,6 +652,9 @@ pub type LanguageSource = Arc<dyn Fn() -> LanguagePrefs + Send + Sync>;
 /// The Settings value of the preferred streaming resolution, read at every lookup.
 pub type ResolutionSource = Arc<dyn Fn() -> String + Send + Sync>;
 
+/// The Settings value of the soft or hard subtitle preference, read at every lookup.
+pub type VariantSource = Arc<dyn Fn() -> String + Send + Sync>;
+
 /// What to ask a provider for to answer `category`, or `None` when it has no such version. A
 /// site whose only version is a dub serves it as its plain version.
 fn asked_category(provider: &dyn AnimeProvider, category: &Category) -> Option<Category> {
@@ -724,6 +727,8 @@ struct Inner {
     languages: Option<LanguageSource>,
     /// The preferred streaming resolution; none keeps each source's own order.
     resolution: Option<ResolutionSource>,
+    /// The preferred subtitle kind for subs; none keeps each source's own order.
+    variant: Option<VariantSource>,
     /// Where hints come from; the anime catalogue (AniList, then the fallbacks) when unset.
     hint_source: Option<HintSource>,
 }
@@ -911,7 +916,13 @@ impl Inner {
         };
 
         let wanted = self.resolution.as_ref().and_then(|source| wanted_height(&source()));
-        let sources = WANTED.scope(wanted, provider.get_sources_with(&episode, asked.clone(), access)).await;
+        // Only for subs: a dub has no subtitle kind to choose.
+        let variant = match (&category, &self.variant) {
+            (Category::Sub, Some(source)) => VariantPref::from_setting(&source()),
+            _ => VariantPref::None,
+        };
+        let lookup = provider.get_sources_with(&episode, asked.clone(), access);
+        let sources = WANTED.scope(wanted, VARIANT.scope(variant, lookup)).await;
         self.note_outcome(provider.site(), &sources);
         let mut sources = sources?;
         if sources.streams.is_empty() {
@@ -926,6 +937,8 @@ impl Inner {
         // Order before the check: the check puts the first stream that passes ahead of the rest.
         if !provider.orders_by_resolution() {
             order_streams(&mut sources.streams, wanted);
+            let has_tracks = !sources.subtitles.is_empty();
+            prefer_variant(&mut sources.streams, variant, |_| has_tracks);
         }
         if !provider.verifies_streams() {
             sources.streams = verify_streams(sources.streams, provider.allows_private_network())
@@ -1100,6 +1113,7 @@ impl ProviderManager {
                 resolve_hints,
                 languages,
                 resolution: None,
+                variant: None,
                 hint_source: None,
             }),
         }
@@ -1124,6 +1138,15 @@ impl ProviderManager {
     pub fn with_streaming_resolution_source(mut self, source: ResolutionSource) -> Self {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.resolution = Some(source);
+        }
+        self
+    }
+
+    /// `Settings › Sources › subtitle kind` ("soft", "hard", anything else is none), read at
+    /// every lookup. It only reorders the streams of the chosen source.
+    pub fn with_variant_preference_source(mut self, source: VariantSource) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.variant = Some(source);
         }
         self
     }

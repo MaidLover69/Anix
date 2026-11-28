@@ -8,6 +8,8 @@ import { SUBTITLES_OFF } from '../hooks/useSubtitleTracks';
 import type { SubtitleOption } from '../hooks/useSubtitleTracks';
 import type { MediaTrackOption } from '../hooks/usePlayerEngine';
 import { usePlayerStore } from '../stores/playerStore';
+import { useSystemFonts } from '../hooks/useSystem';
+import { backgroundCss } from '../lib/subtitleStyle';
 import { t } from '../i18n';
 import { Meme } from './meme/Meme';
 
@@ -40,12 +42,6 @@ const COLOR_OPTIONS = [
   { nameKey: 'subtitleSettingsModal.colorCyan', value: '#22d3ee' },
   { nameKey: 'subtitleSettingsModal.colorLime', value: '#4ade80' },
   { nameKey: 'subtitleSettingsModal.colorRose', value: '#f43f5e' },
-] as const;
-
-const BACKGROUND_OPTIONS = [
-  { nameKey: 'common.none', value: 'transparent' },
-  { nameKey: 'subtitleSettingsModal.backgroundDimmed', value: 'rgba(0, 0, 0, 0.5)' },
-  { nameKey: 'subtitleSettingsModal.backgroundSolid', value: '#000000' },
 ] as const;
 
 const rowClass = (selected: boolean) =>
@@ -94,8 +90,16 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
   const setSubtitleRaise = usePlayerStore((s) => s.setSubtitleRaise);
   const subtitleColor = usePlayerStore((s) => s.subtitleColor);
   const setSubtitleColor = usePlayerStore((s) => s.setSubtitleColor);
-  const subtitleBackground = usePlayerStore((s) => s.subtitleBackground);
-  const setSubtitleBackground = usePlayerStore((s) => s.setSubtitleBackground);
+  const backgroundOn = usePlayerStore((s) => s.subtitleBackgroundOn);
+  const setBackgroundOn = usePlayerStore((s) => s.setSubtitleBackgroundOn);
+  const backgroundColor = usePlayerStore((s) => s.subtitleBackgroundColor);
+  const setBackgroundColor = usePlayerStore((s) => s.setSubtitleBackgroundColor);
+  const backgroundOpacity = usePlayerStore((s) => s.subtitleBackgroundOpacity);
+  const setBackgroundOpacity = usePlayerStore((s) => s.setSubtitleBackgroundOpacity);
+  const subtitleFont = usePlayerStore((s) => s.subtitleFont);
+  const setSubtitleFont = usePlayerStore((s) => s.setSubtitleFont);
+  const fonts = useSystemFonts().data ?? [];
+  const subtitleBackground = backgroundCss(backgroundOn, backgroundColor, backgroundOpacity);
   const secondaryFontSize = usePlayerStore((s) => s.secondarySubtitleFontSize);
   const setSecondaryFontSize = usePlayerStore((s) => s.setSecondarySubtitleFontSize);
   const subtitleDelayMs = usePlayerStore((s) => s.subtitleDelayMs);
@@ -287,11 +291,9 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
               />
             </section>
 
-            {engine === 'web' ? (
-              <>
             <section className="flex flex-col gap-2">
               <SectionLabel>{t('subtitleSettingsModal.textColour')}</SectionLabel>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {COLOR_OPTIONS.map((color) => (
                   <button
                     key={color.value}
@@ -308,32 +310,81 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                     <span>{t(color.nameKey)}</span>
                   </button>
                 ))}
+                <input
+                  type="color"
+                  value={subtitleColor}
+                  onChange={(e) => setSubtitleColor(e.target.value)}
+                  aria-label={t('subtitleSettingsModal.customColour')}
+                  title={t('subtitleSettingsModal.customColour')}
+                  className="h-8 w-10 cursor-pointer rounded-md border border-border bg-bg-surface p-0.5"
+                />
               </div>
             </section>
 
             <section className="flex flex-col gap-2">
-              <SectionLabel>{t('subtitleSettingsModal.background')}</SectionLabel>
-              <div className="grid grid-cols-3 gap-2">
-                {BACKGROUND_OPTIONS.map((background) => (
-                  <button
-                    key={background.value}
-                    type="button"
-                    aria-pressed={subtitleBackground === background.value}
-                    onClick={() => setSubtitleBackground(background.value)}
-                    className={choiceClass(subtitleBackground === background.value)}
-                  >
-                    {t(background.nameKey)}
-                  </button>
-                ))}
+              <div className="flex items-center justify-between">
+                <SectionLabel>{t('subtitleSettingsModal.background')}</SectionLabel>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={backgroundOn}
+                  aria-label={t('subtitleSettingsModal.backgroundOn')}
+                  onClick={() => setBackgroundOn(!backgroundOn)}
+                  className={choiceClass(backgroundOn)}
+                >
+                  {backgroundOn ? t('common.on') : t('common.off')}
+                </button>
               </div>
+              {backgroundOn && (
+                <>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={backgroundColor}
+                      onChange={(e) => setBackgroundColor(e.target.value)}
+                      aria-label={t('subtitleSettingsModal.backgroundColour')}
+                      title={t('subtitleSettingsModal.backgroundColour')}
+                      className="h-8 w-10 cursor-pointer rounded-md border border-border bg-bg-surface p-0.5"
+                    />
+                    <Slider
+                      className="flex-1"
+                      label={t('subtitleSettingsModal.backgroundOpacity')}
+                      value={backgroundOpacity}
+                      min={0}
+                      max={100}
+                      step={5}
+                      valueText={t('subtitleSettingsModal.percent', { value: backgroundOpacity })}
+                      onChange={setBackgroundOpacity}
+                    />
+                    <span className="w-10 text-end text-xs tabular-nums text-text-secondary">
+                      {t('subtitleSettingsModal.percent', { value: backgroundOpacity })}
+                    </span>
+                  </div>
+                </>
+              )}
             </section>
 
-              </>
-            ) : (
-              <p className="text-xs text-text-muted">
-                {t('subtitleSettingsModal.mpvStyleNote')}
-              </p>
-            )}
+            <section className="flex flex-col gap-2">
+              <label htmlFor="subtitle-font" className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                {t('subtitleSettingsModal.font')}
+              </label>
+              <select
+                id="subtitle-font"
+                value={subtitleFont}
+                onChange={(e) => setSubtitleFont(e.target.value)}
+                className="ui-inset h-9 w-full cursor-pointer rounded-md bg-bg-surface px-2 text-[13px] text-text-primary"
+              >
+                <option value="">{t('subtitleSettingsModal.fontDefault')}</option>
+                {subtitleFont && !fonts.includes(subtitleFont) && <option value={subtitleFont}>{subtitleFont}</option>}
+                {fonts.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </section>
+
+            <p className="text-xs text-text-muted">{t('subtitleSettingsModal.styleNote')}</p>
 
             <section className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
@@ -383,6 +434,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                   fontSize: `${subtitleFontSize}px`,
                   color: subtitleColor,
                   backgroundColor: subtitleBackground,
+                  fontFamily: subtitleFont ? `"${subtitleFont.replace(/["\\]/g, '')}", inherit` : 'inherit',
                   padding: '2px 8px',
                   textShadow: '0 0 4px #000, 0 0 8px #000',
                 }}

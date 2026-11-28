@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   start_with_desktop: false,
   preferred_sub_languages: ['en'],
   preferred_dub_languages: ['en'],
+  subtitle_variant_preference: 'none',
   only_preferred_languages: true,
   window_buttons: 'desktop',
   use_system_accent: false,

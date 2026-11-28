@@ -153,8 +153,8 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
           break;
         case ';':
         case "'":
-          if (e.shiftKey) handled = false;
-          else a.subtitleLineBy(key === ';' ? -1 : 1);
+          // No Shift check: on German, Spanish and other layouts these characters need Shift.
+          a.subtitleLineBy(key === ';' ? -1 : 1);
           break;
         case 'b':
           if (e.shiftKey) handled = false;

@@ -1,5 +1,5 @@
-/** Wheel distance (px) that makes one volume step. */
-export const WHEEL_STEP = 50;
+/** Wheel distance (px) that makes one volume step: one mouse notch (100 or 120 px; 148.5 on WebKitGTK). */
+export const WHEEL_STEP = 100;
 /** A partial sum older than this is dropped. */
 export const WHEEL_IDLE_MS = 250;
 const LINE_PX = 40;
@@ -24,5 +24,6 @@ export function wheelSteps(
   const fresh = now - state.at > WHEEL_IDLE_MS || Math.sign(state.sum) !== Math.sign(delta);
   const sum = (fresh ? 0 : state.sum) + delta;
   const whole = Math.trunc(sum / WHEEL_STEP);
-  return { state: { sum: sum - whole * WHEEL_STEP, at: now }, steps: 0 - whole };
+  // The rest of a notch past a step is dropped, so a 148.5 px notch never adds up to an extra step.
+  return { state: { sum: whole === 0 ? sum : 0, at: now }, steps: 0 - whole };
 }

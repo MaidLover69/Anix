@@ -76,13 +76,15 @@ function anyDialogOpen(): boolean {
     ui.authDialogOpen ||
     ui.updateDialogOpen ||
     ui.bulkDownloadDialogOpen ||
-    document.querySelector('[aria-modal="true"]') !== null
+    document.querySelector('[aria-modal="true"]') !== null ||
+    // The right-click menu handles its own keys; nothing acts on playback behind it.
+    document.querySelector('[role="menu"]') !== null
   );
 }
 
 /**
  * Keyboard shortcuts of the player. They stand down while a modifier other than Shift is
- * held, while focus is in a text field and while any dialog or drawer is open.
+ * held, while focus is in a text field and while any dialog, drawer or menu is open.
  * `HotkeyCheatSheet` lists exactly the keys handled here.
  */
 export function usePlayerShortcuts(actions: PlayerShortcutActions) {

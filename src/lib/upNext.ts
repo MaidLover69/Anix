@@ -24,9 +24,11 @@ export function hasPostCredits(duration: number, edEnd: number | null | undefine
 }
 
 /**
- * Second at which the card appears: the ending's start, or the last seconds when there is no
- * trustworthy ending (none known, far from the end, or followed by a post-credits scene, which
- * the card must not cut). `mixedEdEnd` is where an ending that plays over story content stops.
+ * When the card appears (`at`): the ending's start, or the last seconds when there is no
+ * trustworthy ending (none known, far from the end, or followed by a post-credits scene).
+ * `postCredits`: a scene follows the credits, so the card waits for the real end instead of
+ * counting down. `lookAt`: when the next episode's streams are looked up, during the ending.
+ * `mixedEdEnd` is where an ending that plays over story content stops.
  * Null when the card should not show at all (length unknown, or a clip).
  */
 export function upNextStart(input: {
@@ -34,14 +36,15 @@ export function upNextStart(input: {
   edStart?: number | null;
   edEnd?: number | null;
   mixedEdEnd?: number | null;
-}): number | null {
+}): { at: number; postCredits: boolean; lookAt: number } | null {
   const { duration, edStart, edEnd, mixedEdEnd } = input;
   if (!Number.isFinite(duration) || duration < MIN_EPISODE_SECONDS) return null;
   const tail = duration - UP_NEXT_TAIL_SECONDS;
-  const trusted =
-    edStart != null && edStart >= 0 && duration - edStart <= MAX_CREDITS_SECONDS && !hasPostCredits(duration, edEnd);
-  const start = Math.max(trusted ? edStart : tail, duration * MIN_START_FRACTION);
-  return mixedEdEnd != null && mixedEdEnd > start && mixedEdEnd < duration ? mixedEdEnd : start;
+  const nearEnd = edStart != null && edStart >= 0 && duration - edStart <= MAX_CREDITS_SECONDS;
+  const postCredits = nearEnd && hasPostCredits(duration, edEnd);
+  const start = Math.max(nearEnd && !postCredits ? edStart : tail, duration * MIN_START_FRACTION);
+  const at = mixedEdEnd != null && mixedEdEnd > start && mixedEdEnd < duration ? mixedEdEnd : start;
+  return { at, postCredits, lookAt: nearEnd ? Math.min(edStart, at) : at };
 }
 
 /** Seconds left of a countdown of `total` seconds that began at `startedAt` (ms). */
@@ -49,9 +52,12 @@ export function upNextLeft(startedAt: number, now: number, total: number): numbe
   return Math.max(0, total - (now - startedAt) / 1000);
 }
 
-/** The first non-side entry after the one being watched, from a franchise order. */
-export function sequelEntry<E extends { side: boolean; current: boolean }>(entries: E[]): E | null {
+/** The first non-side entry after the one being watched that has aired, from a franchise order. */
+export function sequelEntry<E extends { side: boolean; current: boolean; node: { status?: string | null } }>(
+  entries: E[]
+): E | null {
   const at = entries.findIndex((entry) => entry.current);
   if (at === -1) return null;
-  return entries.slice(at + 1).find((entry) => !entry.side) ?? null;
+  // An announced sequel has no episode 1 to play yet.
+  return entries.slice(at + 1).find((entry) => !entry.side && entry.node.status !== 'NOT_YET_RELEASED') ?? null;
 }

@@ -10,6 +10,7 @@ export interface OrderNode {
   coverImage?: { large?: string | null; extraLarge?: string | null } | null;
   format?: string | null;
   seasonYear?: number | null;
+  status?: string | null;
 }
 
 /** The part of a details answer the order needs. */

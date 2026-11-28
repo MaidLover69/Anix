@@ -232,6 +232,7 @@ pub fn run() {
             // Library & History
             commands::get_watched_episodes,
             commands::get_episode_progress,
+            commands::get_episode_progress_list,
             commands::get_continue_watching,
             commands::get_watch_history,
             commands::update_watch_progress,

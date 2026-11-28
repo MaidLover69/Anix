@@ -775,6 +775,29 @@ pub async fn get_episode_progress(
     Ok(row.map(|r| (r.get("position_ms"), r.get("duration_ms"))))
 }
 
+/// `(episode, position_ms, duration_ms)` of every episode of `anilist_id` with saved progress.
+pub async fn get_episode_progress_list(
+    pool: &SqlitePool,
+    anilist_id: i32,
+) -> Result<Vec<(f64, i64, i64)>, AppError> {
+    let rows = sqlx::query(
+        r#"
+        SELECT episode_number, position_ms, duration_ms
+        FROM watch_history
+        WHERE anilist_id = ?1
+        ORDER BY episode_number ASC
+        "#,
+    )
+    .bind(anilist_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.get("episode_number"), r.get("position_ms"), r.get("duration_ms")))
+        .collect())
+}
+
 /// Inserts or updates the row of `(entry.anilist_id, entry.episode_number)`. A finished
 /// episode stays as it was (position, time, provider) until a save finishes it again, so
 /// opening it for a moment never makes it look unwatched, moves it in Continue Watching or

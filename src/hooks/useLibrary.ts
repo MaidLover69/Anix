@@ -23,6 +23,21 @@ export function useWatchedEpisodes(anilistId: number | null) {
   });
 }
 
+/** `[episode, positionMs, durationMs]` of every episode of an anime with saved progress (the player's episode list). */
+export function useEpisodeProgressList(anilistId: number | null) {
+  return useQuery<[number, number, number][]>({
+    queryKey: ['episodeProgressList', anilistId],
+    queryFn: async () => {
+      if (!anilistId) return [];
+      return await invoke<[number, number, number][]>('get_episode_progress_list', { anilistId });
+    },
+    enabled: !!anilistId,
+    // Read again each time the episode drawer opens; the list is small and local.
+    staleTime: 0,
+    networkMode: 'always',
+  });
+}
+
 /**
  * Saved `[positionMs, durationMs]` of one episode, read fresh for each player load.
  * `loadKey` identifies that load, so nothing saved during an earlier one is served from cache.

@@ -40,3 +40,17 @@
   background: rgb(var(--accent-500));
   animation: player-blink 1s ease-in-out infinite;
 }
+
+@keyframes player-slide-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* The up-next card slides in from its corner; not under reduced motion (the card also skips the class). */
+.player-slide-in {
+  animation: player-slide-in 0.28s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-slide-in { animation: none; }
+}

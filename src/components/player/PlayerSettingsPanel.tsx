@@ -5,11 +5,22 @@ import { PanelSection, PlayerSidePanel } from './PlayerSidePanel';
 import type { AudioMode } from './PlayerControls';
 import type { ScreenFit } from './playerLogic';
 import { CUSTOM_SPEED_MAX, CUSTOM_SPEED_MIN, CUSTOM_SPEED_STEP, FIXED_SPEEDS, isFixedSpeed, parseCustomSpeed, speedSpot } from '../../lib/speed';
-import { useSaveSettings, useSettings } from '../../hooks/useSettings';
+import { useSettings } from '../../hooks/useSettings';
 import { ANIME4K_MODES, anime4kParts, anime4kPreset } from '../../lib/anime4k';
 import type { Anime4kPreset, Anime4kQuality } from '../../lib/anime4k';
 import { usePlayerStore } from '../../stores/playerStore';
-import type { AppSettings } from '../../types';
+import { UP_NEXT_SECONDS_OPTIONS } from '../../lib/upNext';
+import { STILL_WATCHING_OPTIONS } from '../../lib/stillWatching';
+import { SLEEP_MINUTES, startSleepMinutes } from '../../lib/sleepTimer';
+import {
+  FALLBACK_MAX_SECONDS,
+  FALLBACK_MIN_SECONDS,
+  FALLBACK_STEP_SECONDS,
+  fallbackSecondsFor,
+  resolveSkipModes,
+  SKIP_KINDS,
+} from '../../lib/skipMode';
+import type { SkipKind, SkipMode } from '../../lib/skipMode';
 import { t, type TKey } from '../../i18n';
 import { Meme, type MemeSpot } from '../meme/Meme';
 
@@ -20,6 +31,12 @@ export interface PlayerMenuOption {
 }
 
 const CUSTOM = 'custom';
+
+const PART_LABEL: Record<SkipKind, TKey> = {
+  intro: 'playerEnd.partIntro',
+  outro: 'playerEnd.partEnding',
+  recap: 'playerEnd.partRecap',
+};
 
 /** A label with its meme, when the spot is given. */
 const labelled = (plain: string, spot?: MemeSpot) => (spot ? <Meme spot={spot} plain={plain} /> : plain);
@@ -60,6 +77,10 @@ interface PlayerSettingsPanelProps {
   onClose: () => void;
   container?: HTMLElement | null;
   engine: 'web' | 'mpv';
+  /** The anime on screen: the jump length without skip times is kept per anime. */
+  anilistId: number;
+  /** A watch party guest: the host decides when playback stops. */
+  sleepLocked: boolean;
   rate: number;
   onRateChange: (rate: number) => void;
   /** Empty unless the stream offers a choice. */
@@ -76,6 +97,8 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   onClose,
   container,
   engine,
+  anilistId,
+  sleepLocked,
   rate,
   onRateChange,
   qualityOptions,
@@ -90,10 +113,22 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   const setAnime4k = usePlayerStore((s) => s.setAnime4k);
   const autoPlayNext = usePlayerStore((s) => s.autoPlayNext);
   const setAutoPlayNext = usePlayerStore((s) => s.setAutoPlayNext);
+  const upNextCard = usePlayerStore((s) => s.upNextCard);
+  const setUpNextCard = usePlayerStore((s) => s.setUpNextCard);
+  const upNextSeconds = usePlayerStore((s) => s.upNextSeconds);
+  const setUpNextSeconds = usePlayerStore((s) => s.setUpNextSeconds);
+  const stillWatchingAfter = usePlayerStore((s) => s.stillWatchingAfter);
+  const setStillWatchingAfter = usePlayerStore((s) => s.setStillWatchingAfter);
+  const sleepTimer = usePlayerStore((s) => s.sleepTimer);
+  const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
+  const storedModes = usePlayerStore((s) => s.skipModes);
+  const setSkipMode = usePlayerStore((s) => s.setSkipMode);
+  const fallbackMap = usePlayerStore((s) => s.fallbackSeconds);
+  const setFallbackSeconds = usePlayerStore((s) => s.setFallbackSeconds);
   // The same settings the Settings screen edits; there is no second copy in the player.
   const { data: settings } = useSettings();
-  const save = useSaveSettings();
-  const saveSetting = (changes: Partial<AppSettings>) => save.mutate(changes);
+  const modes = resolveSkipModes(storedModes, { intro: settings?.skip_intro ?? false, outro: settings?.skip_outro ?? false });
+  const [typedFallback, setTypedFallback] = useState<string | null>(null);
   const upscale = anime4kParts(anime4k);
   // "Custom" stays selected while its field is open, and whenever the rate is not a fixed step.
   const [customOpen, setCustomOpen] = useState(false);
@@ -179,6 +214,64 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
         <Row label={<Meme spot="autoplay" plain={t('playerSettingsPanel.autoPlayNext')} />} hint={t('playerSettingsPanel.autoPlayNextHint')}>
           {(id) => <Switch aria-labelledby={id} checked={autoPlayNext} onChange={setAutoPlayNext} />}
         </Row>
+        <Row label={t('playerEnd.upNextCard')} hint={t('playerEnd.upNextCardHint')}>
+          {(id) => <Switch aria-labelledby={id} checked={upNextCard} onChange={setUpNextCard} />}
+        </Row>
+        {upNextCard && (
+          <div className="flex flex-col gap-2">
+            <p className="text-[13px] text-text-secondary">{t('playerEnd.countdown')}</p>
+            <SegmentedControl
+              size="sm"
+              aria-label={t('playerEnd.countdown')}
+              value={String(upNextSeconds)}
+              onChange={(value) => setUpNextSeconds(Number(value))}
+              options={UP_NEXT_SECONDS_OPTIONS.map((n) => ({ value: String(n), label: t('playerEnd.seconds', { count: n }) }))}
+            />
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <p className="text-[13px] text-text-secondary">{t('playerEnd.stillWatchingSetting')}</p>
+          <SegmentedControl
+            size="sm"
+            aria-label={t('playerEnd.stillWatchingSetting')}
+            value={String(stillWatchingAfter)}
+            onChange={(value) => setStillWatchingAfter(Number(value))}
+            options={STILL_WATCHING_OPTIONS.map((n) => ({
+              value: String(n),
+              label: n === 0 ? t('common.off') : String(n),
+            }))}
+          />
+          <p className="text-xs text-text-muted">{t('playerEnd.stillWatchingHint')}</p>
+        </div>
+      </PanelSection>
+
+      <PanelSection title={t('playerEnd.sleepTitle')}>
+        <div role="group" aria-label={t('playerEnd.sleepTitle')} className="flex flex-wrap gap-1.5">
+          {[
+            { key: 'off', label: t('common.off'), pressed: sleepTimer === null, start: () => null },
+            ...SLEEP_MINUTES.map((minutes) => ({
+              key: `m${minutes}`,
+              label: t('playerEnd.sleepMinutes', { count: minutes }),
+              pressed: false,
+              start: () => startSleepMinutes(minutes, Date.now()),
+            })),
+            { key: 'episode', label: t('playerEnd.sleepEpisode'), pressed: sleepTimer?.kind === 'episode', start: () => ({ kind: 'episode' as const }) },
+          ].map((choice) => (
+            <button
+              key={choice.key}
+              type="button"
+              disabled={sleepLocked}
+              aria-pressed={choice.pressed}
+              onClick={() => setSleepTimer(choice.start())}
+              className={`h-8 rounded-md px-3 text-[13px] tabular-nums cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                choice.pressed ? 'bg-accent-tint text-accent-300' : 'ui-inset bg-bg-surface text-text-secondary hover:bg-bg-input hover:text-text-primary'
+              }`}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-text-muted">{sleepLocked ? t('playerEnd.sleepGuest') : t('playerEnd.sleepHint')}</p>
       </PanelSection>
 
       <PanelSection title={t('playerSettingsPanel.screen')}>
@@ -232,23 +325,49 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
       </PanelSection>
 
       <PanelSection title={t('playerSettingsPanel.skipping')}>
-        <Row label={<Meme spot="skipIntro" plain={t('playerSettingsPanel.skipIntros')} />} hint={t('playerSettingsPanel.skipIntrosHint')}>
-          {(id) => (
-            <Switch
-              aria-labelledby={id}
-              checked={settings?.skip_intro ?? false}
-              disabled={!settings}
-              onChange={(checked) => saveSetting({ skip_intro: checked })}
+        {SKIP_KINDS.map((kind) => (
+          <div key={kind} className="flex flex-col gap-2">
+            <p className="text-[13px] text-text-secondary">
+              {kind === 'intro' ? (
+                <Meme spot="skipIntro" plain={t('playerEnd.partIntro')} />
+              ) : kind === 'outro' ? (
+                <Meme spot="skipOutro" plain={t('playerEnd.partEnding')} />
+              ) : (
+                t('playerEnd.partRecap')
+              )}
+            </p>
+            <SegmentedControl<SkipMode>
+              size="sm"
+              aria-label={t(PART_LABEL[kind])}
+              value={modes[kind]}
+              onChange={(mode) => setSkipMode(kind, mode)}
+              options={[
+                { value: 'off', label: t('common.off') },
+                { value: 'button', label: t('playerEnd.modeButton') },
+                { value: 'auto', label: t('playerEnd.modeAuto') },
+              ]}
             />
-          )}
-        </Row>
-        <Row label={<Meme spot="skipOutro" plain={t('playerSettingsPanel.skipEndings')} />} hint={t('playerSettingsPanel.skipEndingsHint')}>
+          </div>
+        ))}
+        <p className="text-xs text-text-muted">{t('playerEnd.modesHint')}</p>
+        <Row label={t('playerEnd.fallbackLength')} hint={t('playerEnd.fallbackLengthHint')}>
           {(id) => (
-            <Switch
+            <input
+              type="number"
+              inputMode="numeric"
               aria-labelledby={id}
-              checked={settings?.skip_outro ?? false}
-              disabled={!settings}
-              onChange={(checked) => saveSetting({ skip_outro: checked })}
+              min={FALLBACK_MIN_SECONDS}
+              max={FALLBACK_MAX_SECONDS}
+              step={FALLBACK_STEP_SECONDS}
+              value={typedFallback ?? fallbackSecondsFor(fallbackMap, anilistId)}
+              onChange={(e) => setTypedFallback(e.target.value)}
+              // Applied on Enter or leaving the field, so typing 100 never saves 1 on the way.
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              onBlur={() => {
+                if (typedFallback !== null) setFallbackSeconds(anilistId, Number(typedFallback));
+                setTypedFallback(null);
+              }}
+              className="ui-select h-9 w-20 rounded-md bg-bg-input px-3 text-[13px] tabular-nums text-text-primary"
             />
           )}
         </Row>

@@ -25,6 +25,17 @@ pub async fn get_episode_progress(
         .map_err(|e| e.to_string())
 }
 
+/// Saved `[episode, position_ms, duration_ms]` of each episode of one anime (the player's episode list).
+#[tauri::command]
+pub async fn get_episode_progress_list(
+    state: State<'_, AppState>,
+    anilist_id: i32,
+) -> Result<Vec<(f64, i64, i64)>, String> {
+    db::get_episode_progress_list(&state.pool, anilist_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Library › History: every anime watched, not just the Home rail's 20.
 #[tauri::command]
 pub async fn get_watch_history(state: State<'_, AppState>) -> Result<Vec<HistoryEntry>, String> {

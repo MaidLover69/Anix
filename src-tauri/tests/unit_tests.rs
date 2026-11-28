@@ -1,13 +1,13 @@
 use anix_lib::cache::L1Cache;
 use anix_lib::clients::anilist::{interpret_graphql_response, parse_media_hint, parse_media_json};
-use anix_lib::clients::aniskip::{skip_times_from_response, AniSkipResponse};
+use anix_lib::clients::aniskip::{skip_times_from_response, skip_times_url, AniSkipResponse};
 use anix_lib::clients::app_settings::{DohProvider, NetworkSettings};
 use anix_lib::clients::http::parse_doh_answer;
 use anix_lib::clients::imdb::{imdb_season_for_title, parse_season_page, season_matches_expected};
 use anix_lib::clients::jikan::retry_delay;
 use anix_lib::commands::providers::{episode_key, released_episode_cap, ProviderEpisodeMap};
 use anix_lib::error::AppError;
-use anix_lib::models::{CoverImage, Media, MediaTitle, ProviderEpisodes, SourcesResult, StreamItem};
+use anix_lib::models::{CoverImage, Media, MediaTitle, ProviderEpisodes, SkipTimes, SourcesResult, StreamItem};
 use serde_json::json;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -293,6 +293,28 @@ fn aniskip_v2_response_is_read_with_its_camel_case_fields() {
 
     let none: AniSkipResponse = serde_json::from_str(r#"{"found":false,"results":[]}"#).unwrap();
     assert_eq!(skip_times_from_response(none).intro_start, None);
+}
+
+#[test]
+fn aniskip_recap_and_mixed_ending_are_read_and_asked_for() {
+    let body = r#"{"found":true,"results":[{"interval":{"startTime":0,"endTime":62.5},"skipType":"recap","skipId":"a","episodeLength":1440},{"interval":{"startTime":1330,"endTime":1400},"skipType":"mixed-ed","skipId":"b","episodeLength":1440},{"interval":{"startTime":90,"endTime":180},"skipType":"op","skipId":"c","episodeLength":1440}]}"#;
+    let times = skip_times_from_response(serde_json::from_str::<AniSkipResponse>(body).unwrap());
+    assert_eq!((times.recap_start, times.recap_end), (Some(0.0), Some(62.5)));
+    assert_eq!((times.mixed_outro_start, times.mixed_outro_end), (Some(1330.0), Some(1400.0)));
+    // A mixed ending plays over story content: it is never the "Skip ending" segment.
+    assert_eq!((times.outro_start, times.outro_end), (None, None));
+    assert_eq!((times.intro_start, times.intro_end), (Some(90.0), Some(180.0)));
+
+    let url = skip_times_url(154587, 3.0, 1440.4);
+    assert!(url.starts_with("https://api.aniskip.com/v2/skip-times/154587/3?"), "{url}");
+    for kind in ["op", "ed", "recap", "mixed-ed"] {
+        assert!(url.contains(&format!("types[]={kind}")), "{kind} in {url}");
+    }
+    assert!(url.ends_with("episodeLength=1440"), "{url}");
+
+    // Times the app stored before these fields existed still load.
+    let old: SkipTimes = serde_json::from_str(r#"{"intro_start":1.0,"intro_end":2.0,"outro_start":null,"outro_end":null}"#).unwrap();
+    assert_eq!(old.recap_start, None);
 }
 
 #[test]

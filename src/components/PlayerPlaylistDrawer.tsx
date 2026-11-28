@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Layers, Play, Search, Square, SquareCheck, Trash2, X } from 'lucide-react';
+import { Check, Layers, Play, Search, Square, SquareCheck, Trash2, X } from 'lucide-react';
 import { Button } from './ui/Button';
 import { sameEpisode } from './player/format';
 import { SIDE_PANEL_BACKDROP_CLASS, SIDE_PANEL_CLASS } from './player/PlayerSidePanel';
+import { progressFor } from '../lib/episodeProgress';
+import type { ProgressRow } from '../lib/episodeProgress';
 import type { EpisodeItem } from '../types';
 import { t } from '../i18n';
 
@@ -11,6 +13,9 @@ interface PlayerPlaylistDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   episodes: EpisodeItem[];
+  /** Episode numbers watched to the end, and the saved position of each episode with one. */
+  watchedEpisodes?: number[];
+  progressRows?: ProgressRow[];
   currentEpisodeNumber: number;
   onSelectEpisode: (epNum: number) => void;
   queuedEpisodes: number[];
@@ -30,6 +35,8 @@ type DrawerPanelProps = Omit<PlayerPlaylistDrawerProps, 'isOpen' | 'container'>;
 const DrawerPanel: React.FC<DrawerPanelProps> = ({
   onClose,
   episodes,
+  watchedEpisodes,
+  progressRows,
   currentEpisodeNumber,
   onSelectEpisode,
   queuedEpisodes,
@@ -183,6 +190,8 @@ const DrawerPanel: React.FC<DrawerPanelProps> = ({
           filteredEpisodes.map((ep) => {
             const isCurrent = sameEpisode(ep.number, currentEpisodeNumber);
             const isQueued = queuedEpisodes.some((n) => sameEpisode(n, ep.number));
+            const isWatched = watchedEpisodes?.some((n) => sameEpisode(n, ep.number)) ?? false;
+            const progress = isWatched ? 1 : progressFor(progressRows, ep.number);
             const title = ep.title && !/^episode\s+[\d.]+$/i.test(ep.title.trim()) ? ep.title : null;
 
             return (
@@ -200,7 +209,7 @@ const DrawerPanel: React.FC<DrawerPanelProps> = ({
                     onClose();
                   }
                 }}
-                className={`flex min-h-[2.75rem] flex-shrink-0 items-center gap-3 rounded-md px-3 py-1.5 text-start cursor-pointer transition-colors ${
+                className={`relative flex min-h-[2.75rem] flex-shrink-0 items-center gap-3 overflow-hidden rounded-md px-3 py-1.5 text-start cursor-pointer transition-colors ${
                   isCurrent
                     ? 'bg-accent-tint text-accent-300'
                     : 'ui-inset bg-bg-surface text-text-secondary hover:bg-bg-input hover:text-text-primary'
@@ -217,12 +226,30 @@ const DrawerPanel: React.FC<DrawerPanelProps> = ({
                   <span className="truncate text-[13px]">{title ?? t('common.episodeNumber', { number: ep.number })}</span>
                   {ep.filler && <span className="text-[11px] text-state-warning">{t('playerPlaylistDrawer.filler')}</span>}
                 </span>
+                {isWatched && (
+                  <span className="flex-shrink-0 text-accent-300" title={t('playerEnd.watched')}>
+                    <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span className="sr-only">{t('playerEnd.watched')}</span>
+                  </span>
+                )}
                 {isCurrent ? (
                   <span className="flex-shrink-0 text-[11px] font-semibold">{t('playerPlaylistDrawer.playing')}</span>
                 ) : (
                   isQueued && !multiSelect && (
                     <span className="flex-shrink-0 text-[11px] text-text-muted">{t('playerPlaylistDrawer.queued')}</span>
                   )
+                )}
+                {progress > 0 && !isWatched && (
+                  <span
+                    role="progressbar"
+                    aria-label={t('playerEnd.progress')}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(progress * 100)}
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-ink/10"
+                  >
+                    <span className="block h-full bg-accent-500" style={{ width: `${progress * 100}%` }} />
+                  </span>
                 )}
               </button>
             );

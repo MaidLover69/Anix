@@ -227,6 +227,12 @@ export interface SkipTimes {
   intro_end: number | null;
   outro_start: number | null;
   outro_end: number | null;
+  /** The "previously on" part at the start; AniSkip only. */
+  recap_start?: number | null;
+  recap_end?: number | null;
+  /** An ending that plays over story content (AniSkip `mixed-ed`); never offered as a skip. */
+  mixed_outro_start?: number | null;
+  mixed_outro_end?: number | null;
 }
 
 export interface SourcesResult {

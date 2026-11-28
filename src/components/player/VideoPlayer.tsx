@@ -50,8 +50,14 @@ import { Meme, useHighModule } from '../meme/Meme';
 import { useStoredChoice } from '../../hooks/useStoredChoice';
 import { useSubtitleDrop } from '../../hooks/useSubtitleDrop';
 import { useDesktopStatus } from '../../hooks/useSystem';
-import { hasSkipTimes, useSkipSegments } from '../../hooks/useSkipSegments';
-import type { AutoSkip } from '../../hooks/useSkipSegments';
+import { hasSkipTimes, skipSegments, useSkipSegments } from '../../hooks/useSkipSegments';
+import type { SkipModes } from '../../hooks/useSkipSegments';
+import { useUpNext } from '../../hooks/useUpNext';
+import { upNextStart } from '../../lib/upNext';
+import { UpNextCard } from './UpNextCard';
+import type { UpNextInfo } from './UpNextCard';
+import { ResumeToast } from './ResumeToast';
+import { SleepChip, useSleepDue } from './SleepChip';
 import { SUBTITLES_OFF, useSubtitleTracks } from '../../hooks/useSubtitleTracks';
 import { useWatchProgress } from '../../hooks/useWatchProgress';
 import { useWatchParty } from '../../hooks/useWatchParty';
@@ -80,7 +86,10 @@ export interface VideoPlayerProps {
   loadKey: string | number;
 
   autoplay: boolean;
-  autoSkip: AutoSkip;
+  /** What each skippable part does (off, a button, or by itself). */
+  skipModes: SkipModes;
+  /** The jump offered when no skip times are known, seconds. */
+  fallbackSeconds: number;
   externalPlayer: 'mpv' | 'vlc';
   /** Embedded mpv draws the video under the page; 'web' plays it in a `<video>`. */
   engineKind: 'web' | 'mpv';
@@ -92,7 +101,12 @@ export interface VideoPlayerProps {
   previous: EpisodeStep | null;
   next: EpisodeStep | null;
   queuedCount: number;
-  onEnded: () => void;
+  /** The episode played to its end (or its end card ran out): go on as autoplay says. True when it paused to ask "Still watching?". */
+  onEnded: () => boolean;
+  /** What comes after this episode, for the end card; null when nothing does. */
+  upNext: UpNextInfo | null;
+  /** The end of the episode is near: get the next one's stream ready. */
+  onLookAhead: () => void;
 
   onBack: () => void;
   onOpenEpisodes: () => void;
@@ -125,7 +139,7 @@ interface ExternalPlayerProgress {
 }
 
 /** A watch party guest follows the host's position, so it skips nothing by itself. */
-const NO_AUTO_SKIP: AutoSkip = { intro: false, outro: false };
+const NO_SKIP: SkipModes = { intro: 'off', outro: 'off', recap: 'off' };
 
 /** The bars and the cursor hide after this long without mouse or keyboard activity. */
 const CHROME_IDLE_MS = 2500;
@@ -146,6 +160,14 @@ function resumeStart(saved: [number, number] | null | undefined): { time: number
     ? { time: position, verified: true }
     : { time: 0, verified: true };
 }
+
+const SKIP_KEY = { intro: 'videoPlayer.skipIntro', outro: 'videoPlayer.skipEnding', recap: 'playerEnd.skipRecap' } as const;
+const SKIP_IN_KEY = { intro: 'videoPlayer.skipIntroIn', outro: 'videoPlayer.skipEndingIn', recap: 'playerEnd.skipRecapIn' } as const;
+const SKIP_ANNOUNCE_KEY = {
+  intro: 'videoPlayer.skippingIntroAnnounce',
+  outro: 'videoPlayer.skippingEndingAnnounce',
+  recap: 'playerEnd.skippingRecapAnnounce',
+} as const;
 
 function qualityMenu(levels: QualityLevel[], activeLevel: number): PlayerMenuOption[] {
   if (levels.length < 2) return [];
@@ -184,7 +206,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   proxyBase,
   loadKey,
   autoplay,
-  autoSkip,
+  skipModes,
+  fallbackSeconds,
   externalPlayer,
   engineKind,
   onEngineFail,
@@ -193,6 +216,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   next,
   queuedCount,
   onEnded,
+  upNext,
+  onLookAhead,
   onBack,
   onOpenEpisodes,
   onOpenServers,
@@ -362,8 +387,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const aniSkip = useSkipTimes(malId, episodeNumber, episodeLength, aniSkipPossible);
   // The fixed jump is only offered once it is clear that no skip times will come.
   const skipLookupDone = !aniSkipPossible || aniSkip.isFetched;
-  const skip = useSkipSegments(videoRef, providerSkip ?? aniSkip.data, guest ? NO_AUTO_SKIP : autoSkip, skipLookupDone, (kind) =>
-    notify({ text: kind === 'intro' ? t('videoPlayer.skippedIntro') : t('videoPlayer.skippedEnding') })
+  const skipTimes = providerSkip ?? aniSkip.data;
+  const skip = useSkipSegments(
+    videoRef,
+    skipTimes,
+    guest ? NO_SKIP : skipModes,
+    skipLookupDone,
+    (kind) =>
+      notify({
+        text: t(kind === 'intro' ? 'videoPlayer.skippedIntro' : kind === 'outro' ? 'videoPlayer.skippedEnding' : 'playerEnd.skippedRecap'),
+      }),
+    fallbackSeconds
   );
 
   useWatchProgress(videoRef, {
@@ -381,8 +415,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const panelOpen = subtitleSettingsOpen || settingsOpen || partyOpen || overlayOpen;
   const chrome = useAutoHide((media.playing || engine.rebuffering) && engine.phase === 'ready' && !panelOpen, CHROME_IDLE_MS);
 
+  // The end of the episode: the end card's countdown running out or the video ending, once.
+  const advanced = useRef(false);
+  const upNextRef = useRef<{ cancelled: () => boolean }>({ cancelled: () => false });
   const onEndedRef = useRef(onEnded);
-  onEndedRef.current = guest ? () => {} : onEnded;
+  onEndedRef.current = guest
+    ? () => false
+    : () => {
+        if (advanced.current || upNextRef.current.cancelled()) return false;
+        advanced.current = true;
+        const asked = onEnded();
+        if (asked) engine.pause();
+        return asked;
+      };
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -397,6 +442,30 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     video.addEventListener('ended', handleEnded);
     return () => video.removeEventListener('ended', handleEnded);
   }, []);
+
+  // The end card: from the ending's start (or the last seconds) until the episode is over.
+  const sleepEpisode = usePlayerStore((s) => s.sleepTimer?.kind === 'episode');
+  const upNextCardOn = usePlayerStore((s) => s.upNextCard);
+  const upNextSeconds = usePlayerStore((s) => s.upNextSeconds);
+  const endingSegment = useMemo(() => skipSegments(skipTimes).find((segment) => segment.kind === 'outro') ?? null, [skipTimes]);
+  const upNextAt = upNextStart({
+    duration: media.duration,
+    edStart: endingSegment?.start,
+    edEnd: endingSegment?.end,
+    mixedEdEnd: skipTimes?.mixed_outro_end,
+  });
+  const endCard = useUpNext({
+    videoRef,
+    start: upNextAt,
+    enabled: upNext !== null && upNextCardOn && !guest && !miniPlayer.mini && !sleepEpisode && engine.phase === 'ready',
+    auto: upNext?.auto === true,
+    seconds: upNextSeconds,
+    onDue: () => onEndedRef.current(),
+    onReach: () => {
+      if (!guest && upNext && (upNextCardOn || upNext.auto)) onLookAhead();
+    },
+  });
+  upNextRef.current = endCard;
 
   const seekTo = useCallback((time: number) => {
     const video = videoRef.current;
@@ -687,11 +756,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     holdEnd,
     confirmSkip: () => {
       if (guest) return false;
-      if (skip.countdown === null) return false;
-      skip.skipActive();
+      if (skip.countdown !== null) {
+        skip.skipActive();
+        return true;
+      }
+      // The end card: Enter plays what is next.
+      if (!endCard.shown || !upNext) return false;
+      upNext.play();
       return true;
     },
-    cancelSkip: skip.cancelCountdown,
+    cancelSkip: () => {
+      if (skip.cancelCountdown()) return true;
+      // The end card: Esc cancels the countdown, or hides a card that was only waiting.
+      if (!endCard.shown) return false;
+      if (endCard.left !== null) endCard.cancel();
+      else endCard.watchCredits();
+      return true;
+    },
     togglePlay: hostOnly(engine.togglePlay),
     seekBy: hostOnly(seekBy),
     volumeBy,
@@ -702,6 +783,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     skipSegment: hostOnly(skip.active ? skip.skipActive : skip.skipFallback),
     toggleMiniPlayer: miniPlayer.toggle,
   });
+
+  // Sleep timer: a minutes timer pauses the video when it runs out; the end-of-episode one is
+  // handled where the episode ends (Watch).
+  const sleepTimer = usePlayerStore((s) => s.sleepTimer);
+  const clearSleepTimer = useCallback(() => usePlayerStore.getState().setSleepTimer(null), []);
+  useSleepDue(
+    sleepTimer,
+    useCallback(() => {
+      clearSleepTimer();
+      if (videoRef.current && !videoRef.current.paused) engine.pause();
+      notify({ text: t('playerEnd.sleepPaused') });
+    }, [clearSleepTimer, engine, notify])
+  );
 
   // Embedded mpv: the page's choices applied to mpv.
   useEffect(() => {
@@ -1015,7 +1109,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       {skip.active && !failed && !miniPlayer.mini && !guest && (
-        <div className="absolute bottom-28 right-6 z-20 flex items-center gap-1">
+        <div className={`absolute right-6 z-20 flex items-center gap-1 ${endCard.shown ? 'bottom-[17.5rem]' : 'bottom-28'}`}>
           <button
             type="button"
             onClick={skip.skipActive}
@@ -1025,7 +1119,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 ? t('videoPlayer.skipNowWithKey')
                 : skip.active.kind === 'intro'
                   ? t('videoPlayer.skipIntroWithKey')
-                  : t('videoPlayer.skipEndingWithKey')
+                  : skip.active.kind === 'outro'
+                    ? t('videoPlayer.skipEndingWithKey')
+                    : t('playerEnd.skipRecapWithKey')
             }
             className="relative isolate h-10 overflow-hidden rounded-md border border-white/50 bg-black/70 px-4 text-[13px] font-semibold tabular-nums text-white cursor-pointer transition-colors hover:bg-black/90"
           >
@@ -1040,13 +1136,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {skip.countdown !== null ? (
               <Meme
                 spot="skipBtn"
-                plain={t(skip.active.kind === 'intro' ? 'videoPlayer.skipIntroIn' : 'videoPlayer.skipEndingIn', {
+                plain={t(SKIP_IN_KEY[skip.active.kind], {
                   seconds: countdownLabel(skip.countdown),
                 })}
                 vars={{ n: countdownLabel(skip.countdown) }}
               />
             ) : (
-              t(skip.active.kind === 'intro' ? 'videoPlayer.skipIntro' : 'videoPlayer.skipEnding')
+              t(SKIP_KEY[skip.active.kind])
             )}
           </button>
           {skip.countdown !== null && (
@@ -1064,7 +1160,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
       <span className="sr-only" aria-live="polite">
         {skip.countdown !== null && skip.active
-          ? t(skip.active.kind === 'intro' ? 'videoPlayer.skippingIntroAnnounce' : 'videoPlayer.skippingEndingAnnounce')
+          ? t(SKIP_ANNOUNCE_KEY[skip.active.kind])
           : ''}
       </span>
       {!skip.active && skip.fallbackShown && !failed && !miniPlayer.mini && !guest && (
@@ -1072,11 +1168,31 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           type="button"
           onClick={skip.skipFallback}
           onMouseDown={(e) => e.preventDefault()}
-          title={t('videoPlayer.fallbackSkipHint')}
-          className="absolute bottom-28 right-6 z-20 h-9 rounded-md border border-white/20 bg-black/70 px-4 text-[13px] font-medium text-white cursor-pointer transition-colors hover:bg-black/90"
+          title={t('playerEnd.fallbackSkipHint', { seconds: fallbackSeconds })}
+          className={`absolute right-6 z-20 h-9 rounded-md border border-white/20 bg-black/70 px-4 text-[13px] font-medium text-white cursor-pointer transition-colors hover:bg-black/90 ${endCard.shown ? 'bottom-[17.5rem]' : 'bottom-28'}`}
         >
-          {t('videoPlayer.fallbackSkip')}
+          {t('playerEnd.fallbackSkip', { seconds: fallbackSeconds })}
         </button>
+      )}
+
+      {endCard.shown && upNext && !failed && (
+        <UpNextCard
+          info={upNext}
+          left={endCard.left}
+          total={upNextSeconds}
+          onPlay={upNext.play}
+          onCancel={endCard.cancel}
+          onWatchCredits={endCard.watchCredits}
+        />
+      )}
+
+      {!guest && !miniPlayer.mini && (
+        <ResumeToast
+          videoRef={videoRef}
+          savedSeconds={start.time}
+          ready={engine.phase === 'ready'}
+          onStartOver={() => seekTo(0)}
+        />
       )}
 
       {pausedLong && !panelOpen && !miniPlayer.mini && (
@@ -1106,6 +1222,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       ) : (
         <>
           <PlayerTopBar title={animeTitle} meta={metaLine} onBack={onBack} visible={chrome.visible}>
+            <SleepChip timer={sleepTimer} onCancel={clearSleepTimer} />
             <PlayerClock videoRef={videoRef} />
             {!openExternally && (
               <IconButton
@@ -1211,6 +1328,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onClose={() => setSettingsOpen(false)}
         container={container}
         engine={engineKind}
+        anilistId={anilistId}
+        sleepLocked={guest}
         rate={media.rate}
         onRateChange={hostOnly(setRate)}
         qualityOptions={qualityOptions}

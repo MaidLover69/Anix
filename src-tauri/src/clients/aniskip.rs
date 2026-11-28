@@ -27,7 +27,7 @@ pub struct AniSkipResponse {
     pub results: Option<Vec<SkipResult>>,
 }
 
-/// Opening and ending intervals from an AniSkip v2 answer.
+/// Opening, ending, recap and mixed-ending intervals from an AniSkip v2 answer.
 pub fn skip_times_from_response(data: AniSkipResponse) -> SkipTimes {
     let mut times = SkipTimes::default();
     for res in data.results.unwrap_or_default() {
@@ -40,10 +40,28 @@ pub fn skip_times_from_response(data: AniSkipResponse) -> SkipTimes {
                 times.outro_start = Some(res.interval.start_time);
                 times.outro_end = Some(res.interval.end_time);
             }
+            "recap" => {
+                times.recap_start = Some(res.interval.start_time);
+                times.recap_end = Some(res.interval.end_time);
+            }
+            "mixed-ed" => {
+                times.mixed_outro_start = Some(res.interval.start_time);
+                times.mixed_outro_end = Some(res.interval.end_time);
+            }
             _ => {}
         }
     }
     times
+}
+
+/// The AniSkip v2 request for one episode of the given length.
+pub fn skip_times_url(mal_id: i64, episode_number: f64, duration_s: f64) -> String {
+    format!(
+        "https://api.aniskip.com/v2/skip-times/{}/{}?types[]=op&types[]=ed&types[]=recap&types[]=mixed-ed&episodeLength={}",
+        mal_id,
+        fmt_ep(episode_number),
+        duration_s.round() as i64
+    )
 }
 
 pub async fn fetch_skip_times(
@@ -56,12 +74,7 @@ pub async fn fetch_skip_times(
     }
 
     let client = http_client()?;
-    let url = format!(
-        "https://api.aniskip.com/v2/skip-times/{}/{}?types[]=op&types[]=ed&episodeLength={}",
-        mal_id,
-        fmt_ep(episode_number),
-        duration_s.round() as i64
-    );
+    let url = skip_times_url(mal_id, episode_number, duration_s);
 
     let response = client
         .get(&url)

@@ -10,6 +10,10 @@ interface SliderProps {
   keyStep?: number;
   /** Shown as a lighter fill behind the value (same unit as `value`). */
   buffered?: number;
+  /** Tinted spans behind the fill (same unit as `value`), e.g. an opening. */
+  ranges?: { start: number; end: number }[];
+  /** Shown above the pointer while it hovers or drags; not read by screen readers (use `valueText`). */
+  hoverLabel?: (value: number) => React.ReactNode;
   /** Accessible name. */
   label: string;
   valueText?: string;
@@ -33,6 +37,8 @@ export const Slider: React.FC<SliderProps> = ({
   step,
   keyStep,
   buffered,
+  ranges,
+  hoverLabel,
   label,
   valueText,
   onChange,
@@ -44,6 +50,8 @@ export const Slider: React.FC<SliderProps> = ({
   const draggingRef = useRef(false);
   const lastValueRef = useRef(value);
   const [dragging, setDragging] = useState(false);
+  // Value under a mouse pointer that is not pressed; null when it is away.
+  const [hover, setHover] = useState<number | null>(null);
 
   const span = max - min;
   const usable = !disabled && span > 0;
@@ -69,6 +77,7 @@ export const Slider: React.FC<SliderProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (hoverLabel && usable && e.pointerType !== 'touch') setHover(valueAt(e.clientX));
     if (!draggingRef.current) return;
     lastValueRef.current = valueAt(e.clientX);
     onChange(lastValueRef.current);
@@ -129,6 +138,7 @@ export const Slider: React.FC<SliderProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onPointerLeave={() => setHover(null)}
       onKeyDown={handleKeyDown}
       className={`group/slider relative flex h-4 items-center touch-none rounded-sm ${
         usable ? 'cursor-pointer' : 'opacity-50'
@@ -142,12 +152,30 @@ export const Slider: React.FC<SliderProps> = ({
           />
         )}
         <div className="absolute inset-y-0 left-0 rounded-full bg-accent-500" style={{ width: filled }} />
+        {ranges?.map((range) => (
+          <div
+            key={`${range.start}-${range.end}`}
+            aria-hidden="true"
+            className="absolute -inset-y-px bg-state-warning/60"
+            style={{ left: `${fraction(range.start) * 100}%`, width: `${(fraction(range.end) - fraction(range.start)) * 100}%` }}
+          />
+        ))}
         <div
           className={`absolute top-1/2 -ml-1.5 -mt-1.5 h-3 w-3 rounded-full bg-white shadow transition-transform duration-100 group-hover/slider:scale-125 group-focus-visible/slider:scale-125 ${
             dragging ? 'scale-125' : 'scale-75'
           }`}
           style={{ left: filled }}
         />
+        {hoverLabel && hover !== null && (
+          <div
+            aria-hidden="true"
+            // Slides from left-aligned at the start to right-aligned at the end, so it never leaves the bar.
+            className="pointer-events-none absolute bottom-full mb-3 whitespace-nowrap rounded-md bg-black/80 px-2 py-1 text-center text-xs tabular-nums text-white"
+            style={{ left: `${fraction(hover) * 100}%`, transform: `translateX(-${fraction(hover) * 100}%)` }}
+          >
+            {hoverLabel(hover)}
+          </div>
+        )}
       </div>
     </div>
   );

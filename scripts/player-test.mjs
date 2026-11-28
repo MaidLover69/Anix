@@ -294,3 +294,95 @@ console.log('stall watchdog: ok');
   assert.ok(playerContainerClass({ mpvPlaying: false, mini: false, fullscreen: false }).includes('bg-black'), 'a loading screen is black');
   console.log('player container class: ok');
 }
+
+// D1: seek pills add up: same direction within the window sums, a direction change or a pause starts over.
+{
+  const { stackSeek, SEEK_STACK_MS } = await import('../src/lib/seekStack.ts');
+  const a = stackSeek(null, 5, 1000);
+  assert.deepEqual(a, { total: 5, at: 1000 });
+  const b = stackSeek(a, 5, 1000 + SEEK_STACK_MS - 1);
+  assert.equal(b.total, 10, 'a second press inside the window adds up');
+  assert.equal(stackSeek(b, 5, b.at + 10).total, 15);
+  assert.equal(stackSeek(b, -5, b.at + 10).total, -5, 'the other direction starts a new sum');
+  assert.equal(stackSeek(b, 5, b.at + SEEK_STACK_MS + 1).total, 5, 'after the window it starts over');
+  assert.equal(stackSeek(stackSeek(null, 10, 0), 5, 100).total, 15, 'steps of different sizes add up');
+  console.log('seek pills add up: ok');
+}
+
+// D2: OP/ED ranges on the seek bar and the part name under the pointer.
+{
+  const { timelineRanges, rangeAt } = await import('../src/lib/timelineRanges.ts');
+  const skip = { intro_start: 90, intro_end: 180, outro_start: 1300, outro_end: 1500 };
+  const ranges = timelineRanges(skip, 1440);
+  assert.deepEqual(ranges, [
+    { kind: 'intro', start: 90, end: 180 },
+    { kind: 'outro', start: 1300, end: 1440 },
+  ], 'an ending past the duration is cut to it');
+  assert.deepEqual(timelineRanges(null, 1440), []);
+  assert.deepEqual(timelineRanges(skip, 0), [], 'nothing is drawn while the duration is unknown');
+  assert.deepEqual(timelineRanges({ intro_start: 10, intro_end: 10, outro_start: null, outro_end: null }, 100), [], 'empty or half ranges are dropped');
+  assert.equal(rangeAt(ranges, 100)?.kind, 'intro');
+  assert.equal(rangeAt(ranges, 180), null, 'the end is outside');
+  assert.equal(rangeAt(ranges, 90)?.kind, 'intro', 'the start is inside');
+  assert.equal(rangeAt(ranges, 5), null);
+  console.log('timeline ranges: ok');
+}
+
+// D3: A-B loop: one key sets A, then B, then clears; playback jumps back from B to A.
+{
+  const { NO_LOOP, cycleAbLoop, loopJump } = await import('../src/lib/abLoop.ts');
+  const a = cycleAbLoop(NO_LOOP, 30);
+  assert.deepEqual(a, { a: 30, b: null });
+  assert.equal(loopJump(a, 100), null, 'only A set: nothing loops yet');
+  assert.deepEqual(cycleAbLoop(a, 30.2), a, 'B too close to A is ignored');
+  assert.deepEqual(cycleAbLoop(a, 10), a, 'B before A is ignored');
+  const ab = cycleAbLoop(a, 50);
+  assert.deepEqual(ab, { a: 30, b: 50 });
+  assert.equal(loopJump(ab, 49.9), null);
+  assert.equal(loopJump(ab, 50), 30, 'at B it jumps to A');
+  assert.equal(loopJump(ab, 70), 30, 'past B (a seek out of the loop) jumps to A as well');
+  assert.deepEqual(cycleAbLoop(ab, 60), NO_LOOP, 'the third press clears it');
+  console.log('a-b loop: ok');
+}
+
+// D4: wheel over the picture: small touchpad deltas add up, a notch moves one step.
+{
+  const { wheelSteps, WHEEL_STEP, WHEEL_IDLE_MS } = await import('../src/lib/wheelVolume.ts');
+  let s = { sum: 0, at: 0 };
+  let r = wheelSteps(s, -3, 0, 0);
+  assert.equal(r.steps, 0, 'a small delta does nothing yet');
+  let steps = 0;
+  s = r.state;
+  for (let i = 1; i <= 30; i++) {
+    r = wheelSteps(s, -3, 0, i * 10);
+    s = r.state;
+    steps += r.steps;
+  }
+  assert.equal(steps, Math.floor((31 * 3) / WHEEL_STEP), 'touchpad deltas sum to whole steps (up is positive)');
+  r = wheelSteps({ sum: 0, at: 0 }, 100, 0, 5);
+  assert.ok(r.steps <= -1, 'a mouse notch down lowers the volume');
+  r = wheelSteps({ sum: 0, at: 0 }, -3, 1, 5);
+  assert.ok(r.steps >= 1, 'line-mode deltas are scaled up');
+  r = wheelSteps({ sum: WHEEL_STEP - 1, at: 0 }, -1, 0, WHEEL_IDLE_MS + 10);
+  assert.equal(r.steps, 0, 'an old partial sum is dropped after a pause');
+  r = wheelSteps({ sum: -(WHEEL_STEP - 1), at: 0 }, 5, 0, 10);
+  assert.equal(r.steps, 0, 'a reversed direction starts over');
+  console.log('wheel volume: ok');
+}
+
+// D5: small key helpers.
+{
+  const { digitFraction, signedSeconds, nudge } = await import('../src/lib/playerKeys.ts');
+  assert.equal(digitFraction('0'), 0);
+  assert.equal(digitFraction('9'), 0.9);
+  assert.equal(digitFraction('a'), null);
+  assert.equal(digitFraction('10'), null);
+  assert.equal(signedSeconds(300), '+0.3');
+  assert.equal(signedSeconds(-100), '-0.1');
+  assert.equal(signedSeconds(0), '0');
+  assert.equal(signedSeconds(1500), '+1.5');
+  assert.equal(nudge(4900, 100, -5000, 5000), 5000);
+  assert.equal(nudge(5000, 100, -5000, 5000), 5000, 'stays at the limit');
+  assert.equal(nudge(0.1 * 3 * 1000, -100, -5000, 5000), 200, 'float noise is rounded away');
+  console.log('player key helpers: ok');
+}

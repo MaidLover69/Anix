@@ -195,11 +195,25 @@ During playback:
 | <kbd>L</kbd> / <kbd>J</kbd> | Seek 10 seconds |
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Volume up / down (5%) |
 | <kbd>Shift</kbd> + <kbd>N</kbd> / <kbd>P</kbd> | Next / Previous episode |
+| <kbd>0</kbd> to <kbd>9</kbd> | Jump to 0 % to 90 % of the episode |
+| <kbd>Home</kbd> / <kbd>End</kbd> | Jump to the start / the end |
+| <kbd>Backspace</kbd> | Back to normal speed |
+| <kbd>C</kbd> | Subtitles on / off |
+| <kbd>Z</kbd> / <kbd>Shift</kbd> + <kbd>Z</kbd> | Subtitles 0.1 s earlier / later |
+| <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>G</kbd> | Subtitles smaller / bigger |
+| <kbd>R</kbd> / <kbd>T</kbd> | Subtitles up / down |
+| <kbd>A</kbd> | A-B loop: set the start, set the end, clear |
+| <kbd>I</kbd> | Mini-player |
 | <kbd>S</kbd> | Skip intro / outro (or +85 s when no skip times are known) |
 | <kbd>Enter</kbd> / <kbd>Esc</kbd> | Skip now / cancel while the skip countdown runs |
 | <kbd>Esc</kbd> | Exit fullscreen |
 
 Anywhere in the app: <kbd>Ctrl</kbd> + <kbd>K</kbd> opens search, <kbd>?</kbd> shows keyboard shortcuts.
+
+Mouse on the picture: double-click toggles fullscreen, the wheel changes the volume (2 % per step), the back / forward
+buttons go to the previous / next episode, and a right-click opens a small menu (play, fullscreen, subtitles, loop,
+copy the time, player settings). Click the time at the right end of the seek bar to switch between the total
+length and the time left.
 
 ---
 

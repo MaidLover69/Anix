@@ -1188,3 +1188,30 @@ async fn a_database_from_a_newer_version_opens_and_keeps_what_it_added() {
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM watch_history").await, 2);
     pool.close().await;
 }
+
+#[tokio::test]
+async fn bookmarks_table_is_added_to_an_older_database_without_losing_rows() {
+    let tmp = TempDir::new("bookmarks_migrate");
+    let path = tmp.db_path();
+
+    // A database from before bookmarks existed: the old history layout with a row in it.
+    let old = raw_pool(&path).await;
+    sqlx::query(OLD_WATCH_HISTORY).execute(&old).await.expect("old schema");
+    sqlx::query("INSERT INTO watch_history (anilist_id, episode_number, title, updated_at) VALUES (5, 2.0, 'Show', 1788549737000)")
+        .execute(&old)
+        .await
+        .expect("old row");
+    old.close().await;
+
+    let pool = db::init_db_at(&path).await.expect("migrate");
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM watch_history").await, 1);
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM episode_bookmarks").await, 0);
+    anix_lib::bookmarks::add(&pool, 5, 2.0, 90.0, "keep me").await.unwrap();
+    pool.close().await;
+
+    // Opening again only adds what is missing: the bookmark and the history row survive.
+    let pool = db::init_db_at(&path).await.expect("reopen");
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM episode_bookmarks").await, 1);
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM watch_history").await, 1);
+    pool.close().await;
+}

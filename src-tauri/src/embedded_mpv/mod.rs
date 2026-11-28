@@ -114,6 +114,10 @@ pub enum Action {
     /// mpv writes a screenshot into the screenshot folder. `name` is only a hint for the file
     /// name (cleaned here); the page never gives a path.
     Screenshot { subtitles: bool, name: String, position: f64 },
+    /// Jump to the start of the previous (-1) or next (1) subtitle line.
+    SubSeek { direction: i64 },
+    /// Shift the subtitle delay so the previous (-1) or next (1) line shows now.
+    SubStep { direction: i64 },
     SetSubScale { value: f64 },
     /// Text colour as `#RRGGBB`.
     SetSubColor { color: String },
@@ -172,6 +176,14 @@ fn font_name(name: &str) -> Result<&str, String> {
         return Err("A font name must be 1 to 100 characters without control characters".to_string());
     }
     Ok(name)
+}
+
+/// One line back or forward: anything else would skip lines the viewer never saw.
+fn line_step(direction: i64) -> Result<String, String> {
+    match direction {
+        -1 | 1 => Ok(direction.to_string()),
+        _ => Err("A subtitle step is one line back (-1) or forward (1)".to_string()),
+    }
 }
 
 fn yes_no(on: bool) -> String {
@@ -290,6 +302,8 @@ pub fn plan(action: &Action, proxy_base: &str) -> Result<Vec<Op>, String> {
             finite(*position, "The position")?;
             vec![Op::Screenshot { subtitles: *subtitles, name: name.clone(), position: *position }]
         }
+        Action::SubSeek { direction } => vec![Command(vec!["sub-seek".into(), line_step(*direction)?])],
+        Action::SubStep { direction } => vec![Command(vec!["sub-step".into(), line_step(*direction)?])],
         Action::SetSubScale { value } => {
             vec![Set("sub-scale", format!("{:.2}", finite(*value, "Subtitle size")?.clamp(0.3, 3.0)))]
         }

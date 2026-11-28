@@ -369,6 +369,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), AppError> {
     crate::catalogue::ids::create_tables(&mut tx).await?;
     crate::release_check::create_tables(&mut tx).await?;
     crate::notices::create_tables(&mut tx).await?;
+    crate::bookmarks::create_tables(&mut tx).await?;
     migrate_watchlist_status(&mut tx).await?;
     migrate_watchlist_episodes(&mut tx).await?;
     migrate_download_languages(&mut tx).await?;

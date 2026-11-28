@@ -1394,6 +1394,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
            them: by the chosen height, and at least above the control bar while it shows. */
         .anilili-video::-webkit-media-text-track-container {
           height: calc(100% - ${subtitleRaise}%) !important;
+          /* Undoes the picture's zoom, move and shape, so the cues keep their size and place. */
+          transform-origin: 0 0;
+          transform: ${extras.cueStyle};
         }
         .anilili-video.anilili-chrome-visible::-webkit-media-text-track-container {
           height: calc(100% - max(${subtitleRaise}%, 80px)) !important;

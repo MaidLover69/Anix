@@ -22,14 +22,14 @@ use crate::plugins::engine::{PluginError, PluginRuntime};
 use crate::plugins::intern;
 use crate::providers::languages::Languages;
 use crate::providers::common::{fix_url, fmt_ep, is_hls_url, json_id, json_number, subtitle_format};
-use crate::providers::resolution::{current_variant, current_wanted, order_streams, prefer_variant};
+use crate::providers::resolution::{current_variant, current_wanted, order_streams, prefer_variant, variant_of, VariantPref};
 use crate::providers::manager::{summarize_failures, verify_streams_in_order};
 use crate::providers::matching::{pick_best, Candidate};
 use crate::providers::AnimeProvider;
 use crate::web_session::SessionUse;
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Semaphore};
@@ -42,6 +42,9 @@ pub const EPISODES_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SERVER_TIMEOUT: Duration = Duration::from_secs(20);
 /// Servers of one plugin asked at the same time.
 const SERVER_CONCURRENCY: usize = 3;
+/// How long a verified server of the other subtitle kind waits for one of the preferred kind
+/// (Settings › Sources) before it is taken anyway.
+const VARIANT_GRACE: Duration = Duration::from_secs(3);
 /// Titles a search is repeated with before the anime counts as not found.
 const MAX_SEARCH_TITLES: usize = 4;
 /// The server name used when a plugin lists none.
@@ -364,6 +367,11 @@ fn parse_server(value: &Value, server: &str, category: &Category, allow_private:
     })
 }
 
+/// A stream's subtitle kind, counting one with tracks of its own as soft.
+fn kind_in(sources: &ServerSources, stream: &StreamItem) -> VariantPref {
+    variant_of(stream, sources.subtitles.get(&stream.url).is_some_and(|t| !t.is_empty()))
+}
+
 fn same_tracks(a: &[SubtitleItem], b: &[SubtitleItem]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.url == y.url)
 }
@@ -670,7 +678,8 @@ impl AnimeProvider for PluginProvider {
     /// Asks the plugin's servers side by side. The first server with a stream that passes the
     /// playback check wins; streams of the other servers that had answered by then are kept
     /// behind it as fallbacks when they come with the same subtitles, so the subtitles returned
-    /// belong to every stream returned.
+    /// belong to every stream returned. With a subtitle kind preferred (subs only), a server of
+    /// the other kind wins only when no server of the preferred kind verifies within VARIANT_GRACE.
     async fn get_sources_with(
         &self,
         episode: &EpisodeItem,
@@ -715,22 +724,53 @@ impl AnimeProvider for PluginProvider {
         let mut resolved: HashMap<usize, ServerSources> = HashMap::new();
         let mut failures: Vec<(usize, AppError)> = Vec::new();
         let mut winner: Option<(usize, Vec<StreamItem>)> = None;
-        while let Some(event) = events.recv().await {
+        // With a subtitle kind preferred, the first verified server of the other kind is held
+        // back for up to VARIANT_GRACE while a server that may still bring the preferred kind runs.
+        let mut unfinished: HashSet<usize> = (0..servers.len()).collect();
+        let mut held: Option<(usize, Vec<StreamItem>)> = None;
+        let mut deadline: Option<tokio::time::Instant> = None;
+        loop {
+            let event = match deadline {
+                Some(at) => tokio::time::timeout_at(at, events.recv()).await.ok().flatten(),
+                None => events.recv().await,
+            };
+            let Some(event) = event else { break };
             match event {
                 ServerEvent::Resolved(index, Ok(sources)) => {
                     resolved.insert(index, sources);
                 }
-                ServerEvent::Resolved(index, Err(error)) => failures.push((index, error)),
+                ServerEvent::Resolved(index, Err(error)) => {
+                    unfinished.remove(&index);
+                    failures.push((index, error));
+                }
                 ServerEvent::Verified(index, Ok(ordered)) => {
-                    winner = Some((index, ordered));
-                    break;
+                    unfinished.remove(&index);
+                    let kind = ordered.first().zip(resolved.get(&index)).map(|(s, sources)| kind_in(sources, s));
+                    let other_kind = variant != VariantPref::None && kind.is_some_and(|k| k != variant && k != VariantPref::None);
+                    if !other_kind {
+                        winner = Some((index, ordered));
+                        break;
+                    }
+                    if held.is_none() {
+                        held = Some((index, ordered));
+                        deadline = Some(tokio::time::Instant::now() + VARIANT_GRACE);
+                    }
                 }
                 ServerEvent::Verified(index, Err(reason)) => {
+                    unfinished.remove(&index);
                     resolved.remove(&index);
                     failures.push((index, self.error(format!("stream check failed: {}", reason))));
                 }
             }
+            // Stop holding once no running server can still bring the preferred kind.
+            let may_bring = |index: &usize| {
+                resolved.get(index).map_or(true, |sources| sources.streams.iter().any(|s| kind_in(sources, s) == variant))
+            };
+            if held.is_some() && !unfinished.iter().any(may_bring) {
+                break;
+            }
         }
+        let winner = winner.or(held);
         drop(tasks);
 
         let Some((winning, ordered)) = winner else {

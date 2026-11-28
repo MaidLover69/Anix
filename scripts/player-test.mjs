@@ -828,3 +828,34 @@ console.log('stall watchdog: ok');
   assert.deepEqual(pe.themeSongs([theme('OP1', 'OP', '  ')]), []);
   console.log('tracks: ok');
 }
+// fix-d: per-show choices split by sub/dub, Signs & Songs in other languages and in the fallback.
+{
+  const ss = await import('../src/lib/signsSongs.ts');
+  for (const label of ['Надписи', 'Надписи и песни', 'Песни', 'Carteles', 'Letreros', 'Letreiros', 'Panneaux', 'Schilder', 'SignsSongs', 'SignsAndSongs', 'English [SignsSongs]']) {
+    assert.equal(ss.isSignsAndSongs(label), true, label);
+  }
+  for (const label of ['Русский', 'Español', 'Português', 'Français', 'Deutsch', 'Signsongless']) {
+    assert.equal(ss.isSignsAndSongs(label), false, label);
+  }
+
+  const sc = await import('../src/lib/showChoices.ts');
+  const norm = (label) => ((label ?? '').toLowerCase().startsWith('english') ? 'en' : null);
+  const signsFirst = [{ id: 'ext:0', label: 'English [Signs]' }, { id: 'ext:1', label: 'English' }];
+  assert.equal(sc.matchOption(signsFirst, 'English [Full]', norm), 'ext:1', 'the language fallback skips Signs & Songs');
+  assert.equal(sc.matchOption([{ id: 'ext:0', label: 'English [Signs]' }], 'English [Full]', norm), null, 'only Signs & Songs left: nothing');
+  assert.equal(sc.matchOption(signsFirst, 'English (Signs & Songs)', norm), 'ext:0', 'a saved Signs & Songs choice may match one');
+  assert.equal(sc.matchOption(signsFirst, 'English [Signs]', norm), 'ext:0', 'the exact name still wins');
+
+  // Sub and dub keep their own choices; a dub keeps no subtitle choice (it starts with subtitles off).
+  let map = sc.withChoice({}, 7, { subtitle: 'English [Full]', audio: 'Japanese' }, 'sub');
+  assert.deepEqual(sc.choicesFor(map, 7, 'dub'), {}, 'a choice made on the sub is not the dub one');
+  map = sc.withChoice(map, 7, { subtitle: 'English', audio: 'English', delayMs: 300 }, 'dub');
+  assert.deepEqual(sc.choicesFor(map, 7, 'dub'), { audio: 'English', delayMs: 300 });
+  assert.deepEqual(sc.choicesFor(map, 7, 'sub'), { subtitle: 'English [Full]', audio: 'Japanese' });
+  assert.deepEqual(sc.forgetChoices(map, 7), {}, 'forgetting a show forgets both');
+
+  // A show with no saved delay starts at none, so one show's delay never runs into the next.
+  assert.equal(sc.startDelayMs({ delayMs: 2000 }), 2000);
+  assert.equal(sc.startDelayMs({}), 0);
+  console.log('fix-d tracks: ok');
+}

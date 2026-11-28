@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { choicesFor, matchOption, SUBTITLES_OFF_CHOICE } from '../lib/showChoices';
+import { choicesFor, matchOption, startDelayMs, SUBTITLES_OFF_CHOICE } from '../lib/showChoices';
 import { normalizeLanguage } from '../lib/languages';
 import { usePlayerStore } from '../stores/playerStore';
 import { SUBTITLES_OFF } from './useSubtitleTracks';
@@ -25,6 +25,7 @@ interface ShowChoicesOptions {
  * Per-show memory of the viewer's audio track, subtitle track and subtitle delay (see
  * `showChoices.ts`). A saved choice is applied once per episode, when the episode has a track
  * of that name; the language ranking stays the base when nothing is saved or nothing matches.
+ * With no saved delay an episode starts with none, so one show's delay never carries over.
  * Returns what to call when the viewer picks a track by hand.
  */
 export function useShowChoices(o: ShowChoicesOptions) {
@@ -72,8 +73,9 @@ export function useShowChoices(o: ShowChoicesOptions) {
       }
     }
     if (delayInit.current.key !== now.episodeKey) {
-      delayInit.current = { key: now.episodeKey, last: saved.delayMs ?? now.delayMs };
-      if (saved.delayMs !== undefined && saved.delayMs !== now.delayMs) now.setDelayMs(saved.delayMs);
+      const delayMs = startDelayMs(saved);
+      delayInit.current = { key: now.episodeKey, last: delayMs };
+      if (delayMs !== now.delayMs) now.setDelayMs(delayMs);
     }
   }, [o.ready, o.episodeKey, o.subtitleOptions, o.audioTracks]);
 

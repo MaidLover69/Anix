@@ -12,6 +12,8 @@ import { defaultSubtitleIndex, SUBTITLES_OFF } from './useSubtitleTracks';
 import type { SubtitleOption } from './useSubtitleTracks';
 import { t } from '../i18n';
 import { pickHeight } from '../lib/resolution';
+import { latchStart } from '../lib/startLatch';
+import type { StartLatch } from '../lib/startLatch';
 import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../lib/mpvSubtitles';
 
 /** The hidden hardware decoding self-test's stored result. */
@@ -164,6 +166,11 @@ export interface MpvEngineOptions {
   onFail: (message: string) => void;
 }
 
+type StartValues = Pick<
+  MpvEngineOptions,
+  'startAt' | 'startVerified' | 'autoplay' | 'preferredAudioLanguages' | 'wantedHeight' | 'subtitleLanguages' | 'startSubtitlesOff'
+>;
+
 export interface MpvEngine extends PlayerEngine {
   subtitleOptions: SubtitleOption[];
   selectedSubtitle: string;
@@ -210,8 +217,15 @@ export function useMpvEngine({
   const pendingSecondary = useRef<string | null>(null);
   /** The resume check waits for the file's duration, which mpv reports after it loaded. */
   const resumeCheck = useRef(false);
-  // Read once, when loading first begins (as the web engine does).
-  const startRef = useRef({ startAt, startVerified, autoplay, preferredAudioLanguages, wantedHeight, subtitleLanguages, startSubtitlesOff });
+  // Read once, when loading first begins (as the web engine does): the saved position is not
+  // known at the first render, so what is read now is replaced until `enabled`.
+  const startLatch = useRef<StartLatch<StartValues> | null>(null);
+  startLatch.current = latchStart(
+    startLatch.current,
+    { startAt, startVerified, autoplay, preferredAudioLanguages, wantedHeight, subtitleLanguages, startSubtitlesOff },
+    enabled
+  );
+  const startRef = { get current() { return startLatch.current!.value; } };
 
   // The page is see-through while mpv plays under it; playback stops when leaving.
   useEffect(() => {

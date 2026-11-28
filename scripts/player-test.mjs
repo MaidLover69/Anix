@@ -344,6 +344,11 @@ console.log('stall watchdog: ok');
   assert.equal(rangeAt(ranges, 180), null, 'the end is outside');
   assert.equal(rangeAt(ranges, 90)?.kind, 'intro', 'the start is inside');
   assert.equal(rangeAt(ranges, 5), null);
+  assert.deepEqual(
+    timelineRanges({ intro_start: 90, intro_end: 180, outro_start: null, outro_end: null, recap_start: 0, recap_end: 60 }, 1440).map((r) => r.kind),
+    ['recap', 'intro'],
+    'the recap is drawn too, in time order'
+  );
   console.log('timeline ranges: ok');
 }
 
@@ -404,4 +409,91 @@ console.log('stall watchdog: ok');
   assert.equal(nudge(5000, 100, -5000, 5000), 5000, 'stays at the limit');
   assert.equal(nudge(0.1 * 3 * 1000, -100, -5000, 5000), 200, 'float noise is rounded away');
   console.log('player key helpers: ok');
+}
+
+// c-endflow: the end of an episode (up next, still watching, sleep timer, resume toast, skip modes).
+{
+  const up = await import('../src/lib/upNext.ts');
+  assert.equal(up.upNextStart({ duration: 1440 }), 1420, 'no ED times: the last 20 s');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1180, edEnd: 1440 }), 1296, 'never before 90 %, so the episode still counts as watched');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430 }), 1330, 'the card comes with the ending');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1440 }), 1330, 'an ending to the very end');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1200, edEnd: 1260 }), 1420, 'post-credits scene: wait for the real end');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 300, edEnd: 390 }), 1420, 'an ending far from the end is not trusted');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430, mixedEdEnd: 1380 }), 1380, 'not over story content');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430, mixedEdEnd: 1000 }), 1330, 'a mixed ending that ended earlier changes nothing');
+  assert.equal(up.upNextStart({ duration: 0 }), null, 'no length known');
+  assert.equal(up.upNextStart({ duration: 40 }), null, 'a clip has no end card');
+  assert.equal(up.hasPostCredits(1440, 1260), true);
+  assert.equal(up.hasPostCredits(1440, 1430), false);
+  assert.equal(up.hasPostCredits(1440, null), false);
+  assert.equal(up.upNextLeft(0, 3000, 10), 7);
+  assert.equal(up.upNextLeft(0, 99000, 10), 0, 'never below zero');
+  assert.deepEqual([up.normalizeUpNextSeconds(5), up.normalizeUpNextSeconds(15), up.normalizeUpNextSeconds(7), up.normalizeUpNextSeconds('x')], [5, 15, 10, 10]);
+  const order = [
+    { node: { id: 1 }, side: false, current: false },
+    { node: { id: 2 }, side: false, current: true },
+    { node: { id: 3 }, side: true, current: false },
+    { node: { id: 4 }, side: false, current: false },
+  ];
+  assert.equal(up.sequelEntry(order)?.node.id, 4, 'a side story is not the sequel');
+  assert.equal(up.sequelEntry(order.slice(0, 2)), null, 'no sequel');
+  assert.equal(up.sequelEntry([]), null);
+
+  const sw = await import('../src/lib/stillWatching.ts');
+  assert.equal(sw.askStillWatching(2, 3), false);
+  assert.equal(sw.askStillWatching(3, 3), true, 'after 3 auto-advances the 4th boundary asks');
+  assert.equal(sw.askStillWatching(99, 0), false, 'off never asks');
+  assert.equal(sw.afterAutoAdvance(1, false), 2);
+  assert.equal(sw.afterAutoAdvance(1, true), 1, 'queued episodes do not count');
+  assert.deepEqual([sw.normalizeStillWatching(0), sw.normalizeStillWatching(5), sw.normalizeStillWatching(4), sw.normalizeStillWatching(undefined)], [0, 5, 3, 3]);
+
+  const sl = await import('../src/lib/sleepTimer.ts');
+  const timer = sl.startSleepMinutes(15, 1000);
+  assert.deepEqual(timer, { kind: 'minutes', endsAt: 1000 + 15 * 60_000 });
+  assert.equal(sl.sleepLeftMs(timer, 1000 + 60_000), 14 * 60_000);
+  assert.equal(sl.sleepLeftMs({ kind: 'episode' }, 0), null);
+  assert.equal(sl.sleepLeftMs(null, 0), null);
+  assert.equal(sl.sleepDue(timer, timer.endsAt - 1), false);
+  assert.equal(sl.sleepDue(timer, timer.endsAt), true);
+  assert.equal(sl.sleepDue({ kind: 'episode' }, 1e12), false, 'the end-of-episode timer fires at the boundary, not by the clock');
+  assert.equal(sl.formatSleepLeft(61_000), '1:01');
+  assert.equal(sl.formatSleepLeft(59_001), '1:00');
+  assert.equal(sl.formatSleepLeft(0), '0:00');
+  assert.equal(sl.formatSleepLeft(60 * 60_000), '60:00');
+
+  const rt = await import('../src/lib/resumeToast.ts');
+  assert.equal(rt.showResumeToast(754, 755), true);
+  assert.equal(rt.showResumeToast(0, 0), false, 'nothing was resumed');
+  assert.equal(rt.showResumeToast(3, 3), false, 'a few seconds is not a resume');
+  assert.equal(rt.showResumeToast(754, 0), false, 'the engine started from the beginning');
+
+  const sm = await import('../src/lib/skipMode.ts');
+  assert.deepEqual(sm.resolveSkipModes(undefined, { intro: true, outro: false }), { intro: 'auto', outro: 'button', recap: 'button' }, 'old on/off values carry over');
+  assert.deepEqual(sm.resolveSkipModes({ intro: 'off', recap: 'auto' }, { intro: true, outro: true }), { intro: 'off', outro: 'auto', recap: 'auto' }, 'a chosen mode wins over the old switch');
+  assert.equal(sm.resolveSkipModes({ intro: 'bogus' }, { intro: false, outro: false }).intro, 'button', 'a bad stored value is ignored');
+  assert.equal(sm.clampFallbackSeconds(85), 85);
+  assert.equal(sm.clampFallbackSeconds(10), 60);
+  assert.equal(sm.clampFallbackSeconds(500), 120);
+  assert.equal(sm.clampFallbackSeconds(87), 85, 'steps of 5');
+  assert.equal(sm.clampFallbackSeconds('x'), 85);
+  assert.equal(sm.fallbackSecondsFor({ 5: 100 }, 5), 100);
+  assert.equal(sm.fallbackSecondsFor({ 5: 100 }, 6), 85);
+  assert.equal(sm.fallbackSecondsFor(undefined, 6), 85);
+  assert.deepEqual(sm.withFallbackSeconds({ 5: 100 }, 5, 85), {}, 'the default is not stored');
+  assert.deepEqual(sm.withFallbackSeconds({}, 7, 95), { 7: 95 });
+  let big = {};
+  for (let i = 1; i <= 205; i++) big = sm.withFallbackSeconds(big, i, 90);
+  assert.equal(Object.keys(big).length, 200, 'the map stays bounded');
+  assert.ok(!(1 in big) && 205 in big, 'the oldest entries make room');
+
+  const ep = await import('../src/lib/episodeProgress.ts');
+  const rows = [[1, 720_000, 1_440_000], [2.5, 1_440_000, 1_440_000]];
+  assert.equal(ep.progressFor(rows, 1), 0.5);
+  assert.equal(ep.progressFor(rows, 2.5), 1);
+  assert.equal(ep.progressFor(rows, 3), 0);
+  assert.equal(ep.progressFor([[1, 5, 0]], 1), 0, 'no length known');
+  assert.equal(ep.progressFor(undefined, 1), 0);
+
+  console.log('end of episode: ok');
 }

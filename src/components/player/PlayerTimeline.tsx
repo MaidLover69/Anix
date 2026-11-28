@@ -8,7 +8,7 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { t } from '../../i18n';
 
 const partName = (range: TimelineRange | null) =>
-  range ? t(range.kind === 'intro' ? 'playerInput.opening' : 'playerInput.ending') : null;
+  range ? t(range.kind === 'intro' ? 'playerInput.opening' : range.kind === 'outro' ? 'playerInput.ending' : 'playerEnd.partRecap') : null;
 
 interface PlayerTimelineProps {
   videoRef: RefObject<HTMLVideoElement>;

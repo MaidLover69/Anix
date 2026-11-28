@@ -13,6 +13,8 @@ import { ReleaseCheckSettings } from '../components/settings/ReleaseCheckSetting
 import { LanguagePreferences } from '../components/settings/LanguagePreferences';
 import { AppLanguageRow } from '../components/setup/AppLanguage';
 import { audioOnlyLabel, pluginLanguageSummary } from '../lib/languages';
+import { usePlayerStore } from '../stores/playerStore';
+import { resolveSkipModes } from '../lib/skipMode';
 import { HealthBadge, HealthDot, PluginDirectory, UpdateBadge } from '../components/settings/PluginTools';
 import { PluginConfigDialog } from '../components/settings/PluginConfigDialog';
 import { ServerOrder } from '../components/settings/ServerOrder';
@@ -682,6 +684,9 @@ export const Settings: React.FC = () => {
   const accountsQuery = useAccountStatus();
   const { theme, setTheme } = useTheme();
   const flatpak = useDesktopStatus().data?.flatpak === true;
+  // Intro and ending: automatic or a button; "off" is chosen in the player's settings.
+  const storedSkipModes = usePlayerStore((s) => s.skipModes);
+  const setSkipMode = usePlayerStore((s) => s.setSkipMode);
 
   if (settingsQuery.isLoading) {
     return (
@@ -704,6 +709,7 @@ export const Settings: React.FC = () => {
     );
   }
 
+  const skipModes = resolveSkipModes(storedSkipModes, { intro: settings.skip_intro, outro: settings.skip_outro });
   const updateSetting = <K extends keyof AppSettings>(
     key: K,
     value: AppSettings[K],
@@ -802,8 +808,8 @@ export const Settings: React.FC = () => {
               <Switch
                 aria-labelledby={labelId}
                 aria-describedby={hintId}
-                checked={settings.skip_intro}
-                onChange={(checked) => updateSetting('skip_intro', checked)}
+                checked={skipModes.intro === 'auto'}
+                onChange={(checked) => setSkipMode('intro', checked ? 'auto' : 'button')}
               />
             )}
           </Row>
@@ -812,8 +818,8 @@ export const Settings: React.FC = () => {
               <Switch
                 aria-labelledby={labelId}
                 aria-describedby={hintId}
-                checked={settings.skip_outro}
-                onChange={(checked) => updateSetting('skip_outro', checked)}
+                checked={skipModes.outro === 'auto'}
+                onChange={(checked) => setSkipMode('outro', checked ? 'auto' : 'button')}
               />
             )}
           </Row>

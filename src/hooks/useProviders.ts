@@ -68,7 +68,11 @@ export interface EpisodeSourcesRequest {
   enabled?: boolean;
 }
 
-export function useEpisodeSources({
+/**
+ * The query of one episode's streams. `useEpisodeSources` and the player's look-ahead at the next
+ * episode both use it, so the look-ahead's answer is the very entry the next screen reads.
+ */
+export function episodeSourcesQuery({
   anilistId,
   malId,
   episodeNumber,
@@ -76,11 +80,10 @@ export function useEpisodeSources({
   titleRomaji,
   provider,
   fallbackToAny = false,
-  enabled = true,
 }: EpisodeSourcesRequest) {
-  return useQuery<SourcesResult>({
+  return {
     queryKey: ['episodeSources', anilistId, episodeNumber, category, provider ?? 'auto', fallbackToAny],
-    queryFn: async () => {
+    queryFn: async (): Promise<SourcesResult> => {
       const request = { anilistId, malId, episodeNumber, category, titleRomaji };
       if (provider && fallbackToAny) {
         try {
@@ -93,7 +96,6 @@ export function useEpisodeSources({
       }
       return await invoke<SourcesResult>('get_episode_sources', { ...request, provider });
     },
-    enabled,
     // Stream URLs are fetched once per visit. A background refetch would hand the player
     // new URLs and restart playback, so only an explicit retry refetches.
     staleTime: Infinity,
@@ -101,7 +103,11 @@ export function useEpisodeSources({
     retry: false,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
-  });
+  };
+}
+
+export function useEpisodeSources(request: EpisodeSourcesRequest) {
+  return useQuery<SourcesResult>({ ...episodeSourcesQuery(request), enabled: request.enabled ?? true });
 }
 
 /** AniSkip intro/outro times. `durationS` is the episode length AniSkip matches against. */

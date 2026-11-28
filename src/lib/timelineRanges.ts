@@ -1,12 +1,12 @@
 import type { SkipTimes } from '../types';
 
 export interface TimelineRange {
-  kind: 'intro' | 'outro';
+  kind: 'intro' | 'outro' | 'recap';
   start: number;
   end: number;
 }
 
-/** The opening and ending to tint on the seek bar, cut to the duration; empty ones are left out. */
+/** The opening, ending and recap to tint on the seek bar, in time order, cut to the duration; empty ones are left out. */
 export function timelineRanges(skip: SkipTimes | null | undefined, duration: number): TimelineRange[] {
   if (!skip || !(duration > 0)) return [];
   const ranges: TimelineRange[] = [];
@@ -18,7 +18,8 @@ export function timelineRanges(skip: SkipTimes | null | undefined, duration: num
   };
   add('intro', skip.intro_start, skip.intro_end);
   add('outro', skip.outro_start, skip.outro_end);
-  return ranges;
+  add('recap', skip.recap_start ?? null, skip.recap_end ?? null);
+  return ranges.sort((a, b) => a.start - b.start);
 }
 
 /** The range `time` is inside (its start counts, its end does not). */

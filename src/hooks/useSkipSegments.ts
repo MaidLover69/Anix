@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { SkipTimes } from '../types';
 import { countdownLeft, fallbackSkipTarget, SKIP_COUNTDOWN_SECONDS } from '../components/player/playerLogic';
+import type { SkipKind, SkipMode } from '../lib/skipMode';
 
-export type SkipKind = 'intro' | 'outro';
+export type { SkipKind } from '../lib/skipMode';
 
 export interface SkipSegment {
   kind: SkipKind;
@@ -13,10 +14,11 @@ export interface SkipSegment {
 
 /** True when the provider or AniSkip supplied at least one usable segment. */
 export function hasSkipTimes(skip: SkipTimes | null | undefined): skip is SkipTimes {
-  return toSegments(skip).length > 0;
+  return skipSegments(skip).length > 0;
 }
 
-function toSegments(skip: SkipTimes | null | undefined): SkipSegment[] {
+/** The skippable parts a provider or AniSkip supplied, whatever their mode. */
+export function skipSegments(skip: SkipTimes | null | undefined): SkipSegment[] {
   if (!skip) return [];
   const segments: SkipSegment[] = [];
   const add = (kind: SkipKind, start: number | null, end: number | null) => {
@@ -26,30 +28,34 @@ function toSegments(skip: SkipTimes | null | undefined): SkipSegment[] {
   };
   add('intro', skip.intro_start, skip.intro_end);
   add('outro', skip.outro_start, skip.outro_end);
+  add('recap', skip.recap_start ?? null, skip.recap_end ?? null);
   return segments;
 }
 
-export interface AutoSkip {
-  intro: boolean;
-  outro: boolean;
-}
+export type SkipModes = Record<SkipKind, SkipMode>;
 
 /**
- * Tracks which intro/outro segment the playhead is in. A segment whose kind is switched on in
- * `auto` is jumped after a 3-second countdown on the button (Enter skips at once, cancelling
- * keeps playing); each one only once. Without skip times, `fallback` offers a fixed jump in
- * the first minutes (`lookupDone` keeps it away while the skip times are still being asked for).
+ * Tracks which intro/ending/recap segment the playhead is in. A part set to "off" in `modes` is
+ * not offered; one set to "auto" is jumped after a 3-second countdown on the button (Enter skips
+ * at once, cancelling keeps playing); each one only once. Without skip times, `fallback` offers a
+ * fixed jump of `fallbackSeconds` in the first minutes (`lookupDone` keeps it away while the
+ * skip times are still being asked for; an intro set to "off" turns it off too).
  */
 export function useSkipSegments(
   videoRef: RefObject<HTMLVideoElement>,
   skip: SkipTimes | null | undefined,
-  auto: AutoSkip,
+  modes: SkipModes,
   lookupDone: boolean,
-  onAutoSkip?: (kind: SkipKind) => void
+  onAutoSkip?: (kind: SkipKind) => void,
+  fallbackSeconds?: number
 ) {
+  const all = useMemo(
+    () => skipSegments(skip),
+    [skip?.intro_start, skip?.intro_end, skip?.outro_start, skip?.outro_end, skip?.recap_start, skip?.recap_end]
+  );
   const segments = useMemo(
-    () => toSegments(skip),
-    [skip?.intro_start, skip?.intro_end, skip?.outro_start, skip?.outro_end]
+    () => all.filter((segment) => modes[segment.kind] !== 'off'),
+    [all, modes.intro, modes.outro, modes.recap]
   );
   const [active, setActive] = useState<SkipSegment | null>(null);
   /** Seconds left of the countdown, or null when none runs. */
@@ -59,11 +65,13 @@ export function useSkipSegments(
   const fallbackUsed = useRef(false);
   // When the running countdown started (ms), moved forward while paused so pausing holds it.
   const countdownRef = useRef<{ kind: SkipKind; startedAt: number; pausedAt: number | null } | null>(null);
-  const autoRef = useRef(auto);
-  autoRef.current = auto;
+  const modesRef = useRef(modes);
+  modesRef.current = modes;
+  const fallbackSecondsRef = useRef(fallbackSeconds);
+  fallbackSecondsRef.current = fallbackSeconds;
   const onAutoSkipRef = useRef(onAutoSkip);
   onAutoSkipRef.current = onAutoSkip;
-  const hasTimes = segments.length > 0;
+  const hasTimes = all.length > 0;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -77,7 +85,12 @@ export function useSkipSegments(
     const check = () => {
       const time = video.currentTime;
       const segment = segments.find((s) => time >= s.start && time < s.end - 0.5) ?? null;
-      setFallbackShown(!fallbackUsed.current && lookupDone && fallbackSkipTarget(time, video.duration, hasTimes) !== null);
+      setFallbackShown(
+        !fallbackUsed.current &&
+          lookupDone &&
+          modesRef.current.intro !== 'off' &&
+          fallbackSkipTarget(time, video.duration, hasTimes, fallbackSecondsRef.current) !== null
+      );
 
       const running = countdownRef.current;
       if (running && running.kind !== segment?.kind) {
@@ -87,7 +100,7 @@ export function useSkipSegments(
       }
       if (
         segment &&
-        autoRef.current[segment.kind] &&
+        modesRef.current[segment.kind] === 'auto' &&
         !handled.current.has(segment.kind) &&
         !countdownRef.current &&
         !video.paused &&
@@ -143,6 +156,7 @@ export function useSkipSegments(
     };
   }, [videoRef, segments, hasTimes, lookupDone]);
 
+
   const skipActive = useCallback(() => {
     const video = videoRef.current;
     if (!video || !active) return;
@@ -166,7 +180,7 @@ export function useSkipSegments(
   const skipFallback = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    const target = fallbackSkipTarget(video.currentTime, video.duration, hasTimes);
+    const target = fallbackSkipTarget(video.currentTime, video.duration, hasTimes, fallbackSecondsRef.current);
     if (target !== null) video.currentTime = target;
     fallbackUsed.current = true;
     setFallbackShown(false);

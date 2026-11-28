@@ -41,9 +41,9 @@ const FALLBACK_SKIP_UNTIL = 180;
 const FALLBACK_MIN_DURATION = 600;
 
 /** Where "Skip +85 s" jumps to, or null when it is not offered. */
-export function fallbackSkipTarget(time: number, duration: number, hasSkipTimes: boolean): number | null {
+export function fallbackSkipTarget(time: number, duration: number, hasSkipTimes: boolean, seconds: number = FALLBACK_SKIP_SECONDS): number | null {
   if (hasSkipTimes || !(duration >= FALLBACK_MIN_DURATION) || !(time >= 0) || time >= FALLBACK_SKIP_UNTIL) return null;
-  return time + FALLBACK_SKIP_SECONDS;
+  return time + seconds;
 }
 
 /** After this long paused, the title and episode are shown over the picture. */

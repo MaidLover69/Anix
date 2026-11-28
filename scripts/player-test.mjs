@@ -250,7 +250,7 @@ console.log('player tests passed');
   const run = (samples) => {
     let watch = null;
     return samples.map((s, i) => {
-      const next = watchStall(watch, { now: i * 500, phase: 'ready', wantsPlay: true, paused: false, rebuffering: false, duration: 1560, ...s });
+      const next = watchStall(watch, { now: i * 500, phase: 'ready', wantsPlay: true, paused: false, rebuffering: false, duration: 1560, mayMissEnd: true, ...s });
       watch = next.watch;
       return next;
     });
@@ -266,6 +266,10 @@ console.log('player tests passed');
   assert.ok(!run(Array.from({ length: 30 }, () => ({ time: 1559.99, duration: NaN }))).some((r) => r.ended));
   // Still moving towards the end is not an end yet.
   assert.ok(!run(Array.from({ length: 4 }, (_, i) => ({ time: 1558.5 + i * 0.5 }))).some((r) => r.ended));
+  // Embedded mpv reports its own end: a freeze in its last second is a stall (with the offer), never an end.
+  const mpvEnd = run(Array.from({ length: STALL_MS / 500 + 2 }, () => ({ time: 1559.99, mayMissEnd: false })));
+  assert.ok(!mpvEnd.some((r) => r.ended), 'mpv: no synthetic end');
+  assert.equal(mpvEnd[STALL_MS / 500].stuck, true, 'mpv: stuck at the end after STALL_MS');
 }
 console.log('stall watchdog: ok');
 
@@ -414,6 +418,26 @@ console.log('stall watchdog: ok');
   assert.equal(r.steps, 0, 'an old partial sum is dropped after a pause');
   r = wheelSteps({ sum: -(WHEEL_STEP - 1), at: 0 }, 5, 0, 10);
   assert.equal(r.steps, 0, 'a reversed direction starts over');
+  // One mouse notch is one step (2 %), however fast: WebKitGTK sends 148.5 px, other wheels 100 or 120.
+  for (const notch of [148.5, 120, 100]) {
+    s = { sum: 0, at: 0 };
+    steps = 0;
+    for (let i = 0; i < 8; i++) {
+      r = wheelSteps(s, -notch, 0, i * 30);
+      s = r.state;
+      steps += r.steps;
+    }
+    assert.equal(steps, 8, `8 fast notches of ${notch} px are 8 steps`);
+  }
+  // A touchpad still needs a notch's worth of small deltas for one step.
+  s = { sum: 0, at: 0 };
+  steps = 0;
+  for (let i = 0; i < 60; i++) {
+    r = wheelSteps(s, -3, 0, i * 10);
+    s = r.state;
+    steps += r.steps;
+  }
+  assert.equal(steps, 1, '180 px of touchpad deltas is one step');
   console.log('wheel volume: ok');
 }
 

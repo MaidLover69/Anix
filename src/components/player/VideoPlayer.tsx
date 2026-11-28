@@ -31,7 +31,7 @@ import {
   SKIP_COUNTDOWN_SECONDS,
   stepSpeed,
 } from './playerLogic';
-import { watchStall } from '../../lib/stall';
+import { END_SLACK_S, watchStall } from '../../lib/stall';
 import type { StallWatch } from '../../lib/stall';
 import { SecondarySubtitle } from './SecondarySubtitle';
 import type { FeedbackMessage } from './PlayerFeedback';
@@ -529,9 +529,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = guest
     ? () => false
-    : loopsEpisode
+    : loopsEpisode || abLoop.b !== null
       ? () => {
-          seekTo(0);
+          // An A-B loop whose B lies past where playback ended goes back to A, not on.
+          seekTo(abLoop.b !== null ? (abLoop.a ?? 0) : 0);
           engine.play();
           return false;
         }
@@ -920,9 +921,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (target === null) return notify({ text: t('playerTracks.noLines') });
     seekTo(target);
   };
+  // Jumping to a line seeks, so in a watch party only the host may.
+  const lineBy = hostOnly(subtitleLineBy);
   const syncSubtitles = (which: 'this' | 'next') => {
     if (subtitles.selectedId === SUBTITLES_OFF) return notify({ text: t('playerTracks.turnOnFirst') });
-    if (isMpv) return sendMpv({ action: 'sub_step', direction: which === 'next' ? 1 : -1 });
+    // libass counts from the line on screen: 0 is that line (or the last one), as lastLineStart.
+    if (isMpv) return sendMpv({ action: 'sub_step', direction: which === 'next' ? 1 : 0 });
     const now = videoRef.current?.currentTime ?? 0;
     const starts = webLineStarts();
     const line = which === 'next' ? nextLineStart(starts, now) : lastLineStart(starts, now);
@@ -1007,7 +1011,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     subtitleDelayBy,
     subtitleSizeBy,
     subtitleHeightBy,
-    subtitleLineBy,
+    subtitleLineBy: lineBy,
     syncSubtitles,
     addBookmark: hostOnly(() => addBookmark()),
     cycleAbLoop: hostOnly(toggleAbLoop),
@@ -1271,18 +1275,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // in embedded mpv, to use the web player; a stalled stream otherwise just spins forever.
   const [stuck, setStuck] = useState(false);
   const stallOffered = useRef<string | null>(null);
+  /** The stall watchdog ended the episode itself (the element never reported `ended`). */
+  const endedHere = useRef(false);
   const loadId = `${episodeNumber}:${loadKey}`;
   const wantsPlay = engine.wantsPlay;
+  const pauseEngine = engine.pause;
   const enginePhase = engine.phase;
   const holdingNow = useRef(false);
   holdingNow.current = engine.rebuffering;
   useEffect(() => {
     setStuck(false);
-    if (openExternally || enginePhase === 'error' || stallOffered.current === loadId) return;
+    // Runs after the offer is spent too: the synthetic end below still has to fire.
+    if (openExternally || enginePhase === 'error') return;
     let watch: StallWatch | null = null;
     const timer = window.setInterval(() => {
       const video = videoRef.current;
-      if (!video || stallOffered.current === loadId) return;
+      if (!video) return;
+      const web = video instanceof HTMLMediaElement;
       const next = watchStall(watch, {
         now: Date.now(),
         time: video.currentTime,
@@ -1291,21 +1300,47 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         paused: video.paused,
         rebuffering: holdingNow.current,
         duration: video.duration,
+        mayMissEnd: web,
       });
       watch = next.watch;
       // The web player stopped at the end without `ended` (seeked into the last segment): send it,
-      // once, so progress, autoplay and the end card all see a normal end.
-      if (next.ended && video instanceof HTMLMediaElement) {
+      // once, so progress, autoplay and the end card all see a normal end. The engine's pause
+      // drops the wish to play (and a rebuffer hold), so the next ticks do not end it again.
+      if (next.ended && web) {
         watch = null;
-        video.pause();
+        endedHere.current = true;
+        pauseEngine();
         video.dispatchEvent(new Event('ended'));
         return;
       }
       // Keeps watching: a stall that clears itself must not use up the offer for a later one.
-      if (next.stuck) setStuck(true);
+      if (next.stuck && stallOffered.current !== loadId) setStuck(true);
     }, 500);
     return () => window.clearInterval(timer);
-  }, [loadId, enginePhase, openExternally, wantsPlay]);
+  }, [loadId, enginePhase, openExternally, wantsPlay, pauseEngine]);
+  // After a synthetic end the element is not `ended` and sits a hair before the end, so Play
+  // would resume the frozen frame: it starts the episode over, as after a real end.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const onPlay = () => {
+      if (!endedHere.current) return;
+      endedHere.current = false;
+      // A loop that already sought back (its `seeking` may come after `play`) stays where it went.
+      if (video.currentTime >= video.duration - END_SLACK_S) video.currentTime = 0;
+    };
+    const clear = () => {
+      endedHere.current = false;
+    };
+    video.addEventListener('play', onPlay);
+    video.addEventListener('seeking', clear);
+    video.addEventListener('loadstart', clear);
+    return () => {
+      video.removeEventListener('play', onPlay);
+      video.removeEventListener('seeking', clear);
+      video.removeEventListener('loadstart', clear);
+    };
+  }, []);
   // Only the user's answer to the bar spends this load's offer.
   const spendStallOffer = () => {
     stallOffered.current = loadId;
@@ -1570,8 +1605,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           episodeTitle={episodeTitle}
           meta={metaLine}
           // Read when the pause screen appears, which an `ended` pause leads to.
-          cleared={fun && videoRef.current?.ended === true}
-          continued={fun && videoRef.current?.ended === true && next !== null}
+          cleared={fun && (videoRef.current?.ended === true || endedHere.current)}
+          continued={fun && (videoRef.current?.ended === true || endedHere.current) && next !== null}
           extras={<PauseExtras anilistId={anilistId} malId={malId} />}
         />
       )}
@@ -1711,8 +1746,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         tools={
           <SubtitleTools
             onPickFile={pickSubtitleFile}
-            onPreviousLine={() => subtitleLineBy(-1)}
-            onNextLine={() => subtitleLineBy(1)}
+            onPreviousLine={() => lineBy(-1)}
+            onNextLine={() => lineBy(1)}
             onSync={syncSubtitles}
             onForget={() => {
               showChoices.forget();

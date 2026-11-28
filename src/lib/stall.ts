@@ -20,6 +20,8 @@ export interface StallSample {
   rebuffering: boolean;
   /** Length of the episode, seconds (NaN or 0 while unknown). */
   duration?: number;
+  /** The engine can stop at its end without reporting `ended` (the web element); mpv reports its own. */
+  mayMissEnd?: boolean;
 }
 export interface StallWatch {
   phase: StallSample['phase'];
@@ -39,7 +41,7 @@ export function watchStall(prev: StallWatch | null, s: StallSample): { watch: St
     return { watch: fresh, stuck: false, ended: false };
   }
   const duration = s.duration ?? NaN;
-  const atEnd = s.phase === 'ready' && Number.isFinite(duration) && duration > 0 && s.time >= duration - END_SLACK_S;
+  const atEnd = !!s.mayMissEnd && s.phase === 'ready' && Number.isFinite(duration) && duration > 0 && s.time >= duration - END_SLACK_S;
   const still = s.now - prev.since;
   if (atEnd) return { watch: prev, stuck: false, ended: still >= END_STALL_MS };
   return { watch: prev, stuck: still >= (s.phase === 'loading' ? LOAD_STALL_MS : STALL_MS), ended: false };

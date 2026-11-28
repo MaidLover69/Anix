@@ -90,7 +90,7 @@ export type MpvAction =
   | { action: 'set_secondary_sub_track'; id: number | null }
   | { action: 'set_sub_delay'; seconds: number }
   | { action: 'sub_seek'; direction: 1 | -1 }
-  | { action: 'sub_step'; direction: 1 | -1 }
+  | { action: 'sub_step'; direction: 1 | 0 | -1 }
   | { action: 'set_sub_scale'; value: number }
   | { action: 'set_audio_delay'; seconds: number }
   | { action: 'frame_step' }
@@ -263,6 +263,8 @@ export function useMpvEngine({
     enabled
   );
   const startRef = { get current() { return startLatch.current!.value; } };
+  /** Play or pause asked for since loading began (null: none); the next stream after a failed one keeps it. */
+  const pausedChoice = useRef<boolean | null>(null);
 
   // The page is see-through while mpv plays under it; playback stops when leaving.
   useEffect(() => {
@@ -305,7 +307,7 @@ export function useMpvEngine({
     const url = buildProxyUrl(proxyBase, stream);
     // The stand-in reopens this stream itself for a replay after the end.
     media.src = url;
-    sendMpv({ action: 'set_pause', paused: !start.autoplay });
+    sendMpv({ action: 'set_pause', paused: pausedChoice.current ?? !start.autoplay });
     mpvAction({ action: 'load', url, start: start.startAt > 0 ? start.startAt : null }).catch(
       (e) => onFailRef.current(String(e))
     );
@@ -499,14 +501,20 @@ export function useMpvEngine({
 
   const selectAudioTrack = useCallback((id: number) => sendMpv({ action: 'set_audio_track', id }), []);
 
-  const play = useCallback(() => void media?.play(), [media]);
-  const pause = useCallback(() => media?.pause(), [media]);
+  const play = useCallback(() => {
+    pausedChoice.current = false;
+    void media?.play();
+  }, [media]);
+  const pause = useCallback(() => {
+    pausedChoice.current = true;
+    media?.pause();
+  }, [media]);
   const togglePlay = useCallback(() => {
     if (!media) return;
     // After the end, play() opens the stream again from the start.
-    if (media.paused || media.ended) media.play();
-    else media.pause();
-  }, [media]);
+    if (media.paused || media.ended) play();
+    else pause();
+  }, [media, play, pause]);
   const noop = useCallback(() => {}, []);
   // mpv's own pause flag is the user's choice; waiting for its cache does not set it.
   const wantsPlay = useCallback(() => !!media && !media.paused, [media]);

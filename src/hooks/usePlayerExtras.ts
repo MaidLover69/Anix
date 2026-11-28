@@ -5,7 +5,7 @@ import { fetchMpvChapters, mpvAction, sendMpv } from './useEmbeddedMpv';
 import { useDialogueBoost } from './useDialogueBoost';
 import { useStoredChoice } from './useStoredChoice';
 import { usePlayerStore } from '../stores/playerStore';
-import { cssFilter, NO_ADJUST, NO_VIEW, PAN_STEP, panBy, stepZoom, viewTransform } from '../lib/pictureAdjust';
+import { cssFilter, cueTransform, NO_ADJUST, NO_VIEW, PAN_STEP, panBy, stepZoom, viewTransform } from '../lib/pictureAdjust';
 import type { PictureView } from '../lib/pictureAdjust';
 import { migrateSoundMode, mpvPreset, SOUND_MODES, webBoost } from '../lib/soundMode';
 import type { SoundMode } from '../lib/soundMode';
@@ -104,22 +104,32 @@ export function usePlayerExtras({ videoRef, elementRef, isMpv, episodeKey, title
 
   // The web player draws these with CSS; embedded mpv is sent them above.
   const [ratio, setRatio] = useState(Number.NaN);
+  // The `<video>` box (layout size, the transform does not change it), for the cue inverse.
+  const [box, setBox] = useState<[number, number]>([0, 0]);
   useEffect(() => {
     const video = elementRef.current;
     if (!video) return;
     const read = () => setRatio(video.videoHeight > 0 ? video.videoWidth / video.videoHeight : Number.NaN);
+    const measure = () => setBox([video.clientWidth, video.clientHeight]);
     read();
+    measure();
     video.addEventListener('loadedmetadata', read);
     video.addEventListener('resize', read);
+    const observer = new ResizeObserver(measure);
+    observer.observe(video);
     return () => {
       video.removeEventListener('loadedmetadata', read);
       video.removeEventListener('resize', read);
+      observer.disconnect();
     };
-  }, [elementRef]);
+    // isMpv: the `<video>` mounts only when the web player takes over (e.g. mpv fell back).
+  }, [elementRef, isMpv]);
   const videoStyle = useMemo<CSSProperties | undefined>(() => {
     if (isMpv) return undefined;
     return { transform: viewTransform(view, ratio), filter: cssFilter(adjust) };
   }, [isMpv, view, ratio, adjust]);
+  // mpv draws its own subtitles; only the web player's cues sit inside the transformed `<video>`.
+  const cueStyle = isMpv ? 'none' : cueTransform(view, ratio, box[0], box[1]);
 
   const resetAdjust = useCallback(() => usePlayerStore.getState().setPictureAdjust(NO_ADJUST), []);
 
@@ -193,6 +203,7 @@ export function usePlayerExtras({ videoRef, elementRef, isMpv, episodeKey, title
     resetView,
     resetAdjust,
     videoStyle,
+    cueStyle,
     frameStep,
     screenshot,
     savedAt,

@@ -588,6 +588,24 @@ console.log('stall watchdog: ok');
   // 21:9 for a 4:3 picture: wider than the box allows, so the height shrinks.
   assert.equal(p.viewTransform({ ...z, aspect: '21_9' }, 4 / 3), 'scale(1, 0.5714)');
   assert.equal(p.viewTransform({ ...z, aspect: '16_9' }, Number.NaN), 'none', 'unknown size: no change');
+  // The subtitle area gets the inverse, so the cues keep their size and place while the
+  // picture is zoomed, moved or reshaped: applying it after the picture's own transform
+  // (centre origin) brings every point of a 1000x500 player back where it was.
+  assert.equal(p.cueTransform(z, 16 / 9, 1000, 500), 'none');
+  assert.equal(p.cueTransform({ ...z, zoom: 2 }, 16 / 9, 0, 0), 'none', 'size not known yet');
+  const back = (view, ratio, [x, y]) => {
+    const m = /^matrix\((.+)\)$/.exec(p.cueTransform(view, ratio, 1000, 500))[1].split(',').map(Number);
+    const [cx, cy] = [m[0] * x + m[4], m[3] * y + m[5]];
+    const move = /translate\((-?[\d.]+)%, (-?[\d.]+)%\)/.exec(p.viewTransform(view, ratio)) ?? [0, 0, 0];
+    const scale = /scale\(([\d.]+), ([\d.]+)\)/.exec(p.viewTransform(view, ratio)) ?? [0, 1, 1];
+    return [500 + (move[1] / 100) * 1000 + scale[1] * (cx - 500), 250 + (move[2] / 100) * 500 + scale[2] * (cy - 250)];
+  };
+  for (const view of [{ ...z, zoom: 2 }, { ...z, zoom: 3, panX: 0.4, panY: -0.6 }, { ...z, aspect: '4_3' }]) {
+    for (const point of [[0, 0], [500, 460], [1000, 500]]) {
+      const [x, y] = back(view, 16 / 9, point);
+      assert.ok(Math.abs(x - point[0]) < 0.5 && Math.abs(y - point[1]) < 0.5, `${JSON.stringify(view)} ${point} -> ${x},${y}`);
+    }
+  }
   console.log('picture helpers: ok');
 }
 {

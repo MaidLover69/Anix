@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 pub const MAX_PNG_BYTES: usize = 32 * 1024 * 1024;
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 const MAX_NAME_CHARS: usize = 80;
+/// Leaves room for " - 1h02m05s (1000).png" within the 255-byte file name limit.
+const MAX_NAME_BYTES: usize = 200;
 const FOLDER: &str = "Anix";
 
 /// A file name part that cannot hold a path, a dot or a control character.
@@ -20,7 +22,10 @@ pub fn sanitize_name(hint: &str) -> String {
         .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '\'' | '(' | ')') { c } else { ' ' })
         .collect();
     let name = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    let name: String = name.chars().take(MAX_NAME_CHARS).collect();
+    let mut name: String = name.chars().take(MAX_NAME_CHARS).collect();
+    while name.len() > MAX_NAME_BYTES {
+        name.pop();
+    }
     let name = name.trim().to_string();
     if name.is_empty() { FOLDER.to_string() } else { name }
 }

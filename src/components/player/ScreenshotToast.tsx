@@ -22,6 +22,8 @@ export const ScreenshotToast: React.FC<ScreenshotToastProps> = ({ savedAt, onOpe
   return (
     <div
       role="status"
+      // The player root is left to right; the text in this card follows the page.
+      dir={document.documentElement.dir || 'ltr'}
       className="absolute bottom-28 left-4 z-30 flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-[13px] text-white"
     >
       <span>{t('playerPicture.shotSaved')}</span>

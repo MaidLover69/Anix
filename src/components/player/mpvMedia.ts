@@ -1,4 +1,5 @@
 import type { MpvAction, MpvEvent, MpvTrack } from '../../hooks/useEmbeddedMpv';
+import { clampLevel } from '../../lib/volumeBoost.ts';
 
 /** The part of `TimeRanges` the timeline reads. */
 interface Ranges {
@@ -84,7 +85,7 @@ export class MpvMedia extends EventTarget {
   }
   set volume(value: number) {
     if (!Number.isFinite(value)) return;
-    this.level = Math.min(1, Math.max(0, value));
+    this.level = clampLevel(value);
     this.send({ action: 'set_volume', value: this.level * 100 });
     this.fire('volumechange');
   }
@@ -216,7 +217,7 @@ export class MpvMedia extends EventTarget {
         return this.fire('progress');
       case 'volume':
         if (number === null) return;
-        this.level = Math.min(1, Math.max(0, number / 100));
+        this.level = clampLevel(number / 100);
         return this.fire('volumechange');
       case 'mute':
         this.silent = value === true;

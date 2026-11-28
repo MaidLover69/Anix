@@ -31,6 +31,12 @@ export interface PlayerShortcutActions {
   subtitleSizeBy: (direction: 1 | -1) => void;
   /** `R` / `T`: subtitles up (1) or down (-1). */
   subtitleHeightBy: (direction: 1 | -1) => void;
+  /** `.` / `,`: the next / previous frame, while paused. */
+  frameStep: (direction: 1 | -1) => void;
+  /** `Shift+S`: a screenshot. */
+  screenshot: () => void;
+  /** `Shift+I`: the stats overlay. */
+  toggleStats: () => void;
   /** `A`: set loop start, set loop end, clear. */
   cycleAbLoop: () => void;
   /** Enter / Esc while the skip countdown runs; true when there was one. */
@@ -153,12 +159,19 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
           else if (!e.repeat) a.toggleMute();
           break;
         case 's':
-          if (e.shiftKey) handled = false;
-          else if (!e.repeat) a.skipSegment();
+          if (e.repeat) break;
+          if (e.shiftKey) a.screenshot();
+          else a.skipSegment();
           break;
         case 'i':
+          if (e.repeat) break;
+          if (e.shiftKey) a.toggleStats();
+          else a.toggleMiniPlayer();
+          break;
+        case '.':
+        case ',':
           if (e.shiftKey) handled = false;
-          else if (!e.repeat) a.toggleMiniPlayer();
+          else a.frameStep(key === '.' ? 1 : -1);
           break;
         case 'j':
           a.seekBy(-10);

@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { MpvMedia } from '../components/player/mpvMedia';
 import type { Anime4kPreset } from '../lib/anime4k';
+import type { AspectChoice } from '../lib/pictureAdjust';
+import type { Chapter } from '../lib/timelineRanges';
 import { buildProxyUrl } from '../lib/streamProxy';
 import type { StreamItem, SubtitleItem } from '../types';
 import { preferredAudioTrack } from '../components/player/playerLogic';
@@ -86,6 +88,14 @@ export type MpvAction =
   | { action: 'set_secondary_sub_track'; id: number | null }
   | { action: 'set_sub_delay'; seconds: number }
   | { action: 'set_sub_scale'; value: number }
+  | { action: 'set_audio_delay'; seconds: number }
+  | { action: 'frame_step' }
+  | { action: 'frame_back_step' }
+  | { action: 'set_zoom'; factor: number }
+  | { action: 'set_pan'; x: number; y: number }
+  | { action: 'set_aspect'; aspect: AspectChoice }
+  | { action: 'set_picture'; brightness: number; contrast: number; saturation: number; gamma: number }
+  | { action: 'screenshot'; subtitles: boolean; name: string; position: number }
   | { action: 'set_sub_color'; color: string }
   | { action: 'set_sub_back_color'; color: string; opacity: number }
   | { action: 'set_sub_border_style'; boxed: boolean }
@@ -116,6 +126,25 @@ export function mpvAction(action: MpvAction): Promise<void> {
 export function sendMpv(action: MpvAction): void {
   mpvAction(action).catch((e) => console.warn('embedded mpv:', action.action, e));
 }
+
+/** `embedded_mpv_stats`: a fixed list of facts about the playing video. */
+export interface MpvStats {
+  width: number | null;
+  height: number | null;
+  video_codec: string | null;
+  fps: number | null;
+  video_bitrate: number | null;
+  audio_codec: string | null;
+  audio_bitrate: number | null;
+  cache_seconds: number | null;
+  dropped_frames: number | null;
+  hwdec: string | null;
+}
+
+export const fetchMpvStats = () => invoke<MpvStats>('embedded_mpv_stats');
+
+/** The chapters of the open file; empty for most streams. */
+export const fetchMpvChapters = () => invoke<Chapter[]>('embedded_mpv_chapters');
 
 export interface MpvTrack {
   id: number | null;

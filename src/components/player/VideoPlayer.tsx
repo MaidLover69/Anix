@@ -7,7 +7,7 @@ import { formatTime, sameEpisode } from './format';
 import { IconButton } from './IconButton';
 import { MiniPlayerChrome } from './MiniPlayerChrome';
 import { MpvMedia } from './mpvMedia';
-import { AUDIO_MODES, PlayerControls } from './PlayerControls';
+import { PlayerControls } from './PlayerControls';
 import type { EpisodeStep } from './PlayerControls';
 import { PlayerSettingsPanel } from './PlayerSettingsPanel';
 import { PauseDetails, PlayerClock } from './PlayerTopBar';
@@ -44,7 +44,10 @@ import { SubtitleSettingsModal } from '../SubtitleSettingsModal';
 import { WatchPartyDialog } from '../party/WatchPartyDialog';
 import { errorMessage } from '../ui/ErrorState';
 import { useAutoHide } from '../../hooks/useAutoHide';
-import { useDialogueBoost } from '../../hooks/useDialogueBoost';
+import { usePlayerExtras } from '../../hooks/usePlayerExtras';
+import { StatsOverlay } from './StatsOverlay';
+import { ScreenshotToast } from './ScreenshotToast';
+import { clampLevel, elementVolume, levelFromElement, stepLevel } from '../../lib/volumeBoost';
 import { sendMpv, useMpvEngine } from '../../hooks/useEmbeddedMpv';
 import { useLanguagePrefs } from '../../hooks/useLanguagePrefs';
 import { useResumePosition } from '../../hooks/useLibrary';
@@ -58,7 +61,6 @@ import { usePlayerShortcuts } from '../../hooks/usePlayerShortcuts';
 import { useSkipTimes } from '../../hooks/useProviders';
 import { useFunMode, useMemeLevel, useSettings } from '../../hooks/useSettings';
 import { Meme, useHighModule } from '../meme/Meme';
-import { useStoredChoice } from '../../hooks/useStoredChoice';
 import { useSubtitleDrop } from '../../hooks/useSubtitleDrop';
 import { useDesktopStatus } from '../../hooks/useSystem';
 import { hasSkipTimes, useSkipSegments } from '../../hooks/useSkipSegments';
@@ -67,7 +69,7 @@ import { SUBTITLES_OFF, useSubtitleTracks } from '../../hooks/useSubtitleTracks'
 import { useWatchProgress } from '../../hooks/useWatchProgress';
 import { useWatchParty } from '../../hooks/useWatchParty';
 import { usePlayerStore } from '../../stores/playerStore';
-import { t } from '../../i18n';
+import { t, type TKey } from '../../i18n';
 import type { SourcesResult } from '../../types';
 
 export interface VideoPlayerProps {
@@ -364,8 +366,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   );
   const secondarySrc = isMpv || webSecondaryId === SUBTITLES_OFF ? null : webSubtitles.fileSrc(webSecondaryId);
 
-  const [audioMode, setAudioMode] = useStoredChoice('player-audio-mode', AUDIO_MODES, 'normal');
-  useDialogueBoost(elementRef, !isMpv && audioMode === 'boost');
+  const volumeLevel = usePlayerStore((s) => s.volume);
+  const extras = usePlayerExtras({
+    videoRef,
+    elementRef,
+    isMpv,
+    episodeKey: `${episodeNumber}:${loadKey}`,
+    title: animeTitle,
+    episodeNumber,
+    notify,
+  });
 
   const miniPlayer = useMiniPlayer();
   const [pictureInPicture] = useState(() => supportsPictureInPicture(document.createElement('video')));
@@ -449,16 +459,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const setVolume = useCallback((volume: number) => {
     const video = videoRef.current;
     if (!video) return;
-    const next = Math.min(1, Math.max(0, Math.round(volume * 100) / 100));
-    video.volume = next;
+    // The level goes up to 130 %. An element takes at most 1 (the rest is a Web Audio gain), so the
+    // store gets the level first; embedded mpv takes all of it.
+    const next = clampLevel(Math.round(volume * 100) / 100);
+    usePlayerStore.getState().setVolume(next, video.muted);
+    video.volume = isMpv ? next : elementVolume(next);
     if (next > 0 && video.muted) video.muted = false;
-  }, []);
+  }, [isMpv]);
 
   const volumeBy = useCallback(
     (delta: number) => {
       const video = videoRef.current;
       if (!video) return;
-      const next = Math.min(1, Math.max(0, (video.muted ? 0 : video.volume) + delta));
+      const next = stepLevel(video.muted ? 0 : usePlayerStore.getState().volume, delta);
       setVolume(next);
       notify({ text: t('videoPlayer.volumePercent', { percent: Math.round(next * 100) }) });
     },
@@ -471,7 +484,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (video.muted || video.volume === 0) {
       video.muted = false;
       if (video.volume === 0) video.volume = 0.5;
-      notify({ text: t('videoPlayer.volumePercent', { percent: Math.round(video.volume * 100) }) });
+      notify({ text: t('videoPlayer.volumePercent', { percent: Math.round(levelFromElement(video.volume, usePlayerStore.getState().volume) * 100) }) });
     } else {
       video.muted = true;
       notify({ text: t('videoPlayer.muted') });
@@ -791,6 +804,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     toggleSubtitles,
     jumpTo: hostOnly(jumpTo),
     resetSpeed: hostOnly(resetSpeed),
+    frameStep: hostOnly(extras.frameStep),
+    screenshot: () => void extras.screenshot(isMpv),
+    toggleStats: extras.toggleStats,
     subtitleDelayBy,
     subtitleSizeBy,
     subtitleHeightBy,
@@ -884,6 +900,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       onSelect: hostOnly(toggleAbLoop),
     },
     { label: t('playerInput.menuCopyTime'), onSelect: copyTime },
+    ...(isMpv ? [{ label: t('playerPicture.menuShotSubs'), onSelect: () => void extras.screenshot(true) }] : []),
+    { label: t(isMpv ? 'playerPicture.menuShotVideo' : 'playerPicture.menuShot'), onSelect: () => void extras.screenshot(false) },
+    { label: t('playerPicture.menuStats'), checked: extras.statsOpen, onSelect: extras.toggleStats },
     { label: t('playerInput.menuSettings'), onSelect: () => setSettingsOpen(true) },
   ];
   const seekRanges = useMemo(
@@ -911,9 +930,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   useEffect(() => {
     if (isMpv) sendMpv({ action: 'set_sub_font', name: subtitleFont || null });
   }, [isMpv, subtitleFont]);
-  useEffect(() => {
-    if (isMpv) sendMpv({ action: 'set_audio_preset', preset: audioMode === 'boost' ? 'dialogue' : 'none' });
-  }, [isMpv, audioMode]);
   useEffect(() => {
     if (isMpv) sendMpv({ action: 'set_fit', fit: screenFit });
   }, [isMpv, screenFit]);
@@ -1085,6 +1101,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           crossOrigin="anonymous"
           playsInline
           {...pictureProps}
+          style={extras.videoStyle}
           className={`anilili-video h-full w-full bg-black ${objectFitClass(screenFit)} ${
             chrome.visible ? 'anilili-chrome-visible' : ''
           }`}
@@ -1344,11 +1361,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onTogglePlay={hostOnly(engine.togglePlay)}
             onSeek={hostOnly(seekTo)}
             ranges={seekRanges}
+            chapters={extras.chapters}
             onSeekBy={hostOnly(seekBy)}
             previous={guest ? null : previous}
             next={guest ? null : next}
             locked={guest}
-            volume={media.volume}
+            volume={volumeLevel}
             muted={media.muted}
             onVolumeChange={setVolume}
             onToggleMute={toggleMute}
@@ -1365,6 +1383,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           />
         </>
       )}
+
+      {extras.statsOpen && !miniPlayer.mini && (
+        <StatsOverlay
+          engine={engineKind}
+          videoRef={videoRef}
+          server={providerName}
+          levelBitrate={engine.levels.find((level) => level.id === engine.activeLevel)?.bitrate}
+          onClose={extras.toggleStats}
+        />
+      )}
+      {!miniPlayer.mini && <ScreenshotToast savedAt={extras.savedAt} onOpenFolder={extras.openShotFolder} onDismiss={extras.dismissSaved} />}
 
       {progressLine && !chrome.visible && !miniPlayer.mini && !failed && !loading && <PlayerProgressLine videoRef={videoRef} />}
 
@@ -1419,11 +1448,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         qualityOptions={qualityOptions}
         quality={String(engine.selectedLevel)}
         onQualityChange={(value) => engine.selectLevel(Number(value))}
-        audioMode={audioMode}
-        onAudioModeChange={(mode) => {
-          setAudioMode(mode);
-          notify({ text: mode === 'boost' ? t('videoPlayer.dialogueBoostOn') : t('videoPlayer.dialogueBoostOff') });
+        soundMode={extras.soundMode}
+        onSoundModeChange={(mode) => {
+          extras.setSoundMode(mode);
+          notify({ text: t('playerPicture.soundChanged', { mode: t(`playerPicture.sound${mode[0].toUpperCase()}${mode.slice(1)}` as TKey) }) });
         }}
+        extras={{ ...extras, onSeekChapter: hostOnly(seekTo) }}
         loopEpisode={loopEpisode}
         onLoopEpisodeChange={hostOnly(toggleLoopEpisode)}
       />

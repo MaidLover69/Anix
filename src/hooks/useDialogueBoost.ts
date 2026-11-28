@@ -8,6 +8,9 @@ interface AudioGraph {
   gain: GainNode;
 }
 
+/** Make-up gain after the compressor. */
+const BOOST_GAIN = 1.6;
+
 type AudioContextClass = typeof AudioContext;
 
 function audioContextClass(): AudioContextClass | null {
@@ -22,13 +25,16 @@ function audioContextClass(): AudioContextClass | null {
  * An element can be connected to Web Audio only once and then always plays through it, so the
  * graph is built the first time the boost is switched on and is bypassed when it is off. It is
  * only connected while its context is running; a suspended context would silence the video.
+ * Volume above 100 % uses the same graph: a plain gain, connected only once the level goes past 100.
  * The stream proxy answers with `Access-Control-Allow-Origin: *` and the element is
  * `crossOrigin="anonymous"`, so the audio is not withheld as cross-origin.
  */
-export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled: boolean) {
+export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled: boolean, extraGain = 1) {
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
-  const applyRef = useRef<(on: boolean) => void>(() => {});
+  const extraRef = useRef(extraGain);
+  extraRef.current = extraGain;
+  const applyRef = useRef<(on: boolean, extra: number) => void>(() => {});
 
   useEffect(() => {
     const video = videoRef.current;
@@ -38,7 +44,11 @@ export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled:
     let graph: AudioGraph | null = null;
     let context: AudioContext | null = null;
     let wantBoost = enabledRef.current;
+    // The part of the volume above 100 %. Audio is routed through Web Audio only while it, or
+    // the dialogue boost, is wanted: an element that was never connected plays directly.
+    let extra = extraRef.current;
     let disposed = false;
+    const needed = () => wantBoost || extra > 1;
 
     const route = () => {
       if (!graph) return;
@@ -46,9 +56,13 @@ export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled:
       source.disconnect();
       compressor.disconnect();
       gain.disconnect();
+      gain.gain.value = (wantBoost ? BOOST_GAIN : 1) * extra;
       if (wantBoost) {
         source.connect(compressor);
         compressor.connect(gain);
+        gain.connect(context.destination);
+      } else if (extra > 1) {
+        source.connect(gain);
         gain.connect(context.destination);
       } else {
         source.connect(context.destination);
@@ -56,7 +70,7 @@ export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled:
     };
 
     const build = async () => {
-      if (graph || !wantBoost || disposed) return;
+      if (graph || !needed() || disposed) return;
       try {
         context = context ?? new Context();
         if (context.state !== 'running') await context.resume();
@@ -68,7 +82,7 @@ export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled:
         compressor.attack.value = 0.005;
         compressor.release.value = 0.25;
         const gain = context.createGain();
-        gain.gain.value = 1.6;
+        gain.gain.value = BOOST_GAIN;
         const source = context.createMediaElementSource(video);
         graph = { context, source, compressor, gain };
         route();
@@ -88,8 +102,9 @@ export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled:
 
     void build();
     video.addEventListener('play', resume);
-    applyRef.current = (on) => {
+    applyRef.current = (on, gain) => {
       wantBoost = on;
+      extra = gain;
       if (graph) route();
       else void build();
     };
@@ -102,5 +117,5 @@ export function useDialogueBoost(videoRef: RefObject<HTMLVideoElement>, enabled:
     };
   }, [videoRef]);
 
-  useEffect(() => applyRef.current(enabled), [enabled]);
+  useEffect(() => applyRef.current(enabled, extraGain), [enabled, extraGain]);
 }

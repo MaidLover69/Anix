@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { backgroundCss, cueRule, fontFamilyCss, isHexColor, migrateLegacyBackground, rgbaCss } from '../src/lib/subtitleStyle.ts';
 import { MpvMedia } from '../src/components/player/mpvMedia.ts';
-import { LOAD_STALL_MS, STALL_MS, watchStall } from '../src/lib/stall.ts';
+import { END_STALL_MS, LOAD_STALL_MS, STALL_MS, watchStall } from '../src/lib/stall.ts';
 import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../src/lib/mpvSubtitles.ts';
 
 /** A stand-in with a record of what it sent to mpv and which events it fired. */
@@ -243,6 +243,29 @@ console.log('player tests passed');
   assert.equal(twice[limit], true);
   assert.equal(twice[limit + 1 + 5 + limit], true);
   assert.equal(twice[limit + 1 + 2], false, 'moving again is not stuck');
+}
+// A web stream seeked into its last segment can stop a hair before its end without firing
+// `ended` (hls.js never closes the stream): that is the end of the episode, not a stall.
+{
+  const run = (samples) => {
+    let watch = null;
+    return samples.map((s, i) => {
+      const next = watchStall(watch, { now: i * 500, phase: 'ready', wantsPlay: true, paused: false, rebuffering: false, duration: 1560, ...s });
+      watch = next.watch;
+      return next;
+    });
+  };
+  const atEnd = run(Array.from({ length: 30 }, () => ({ time: 1559.99 })));
+  const firstEnd = atEnd.findIndex((r) => r.ended);
+  assert.equal(firstEnd, END_STALL_MS / 500, 'ends once it has sat at the end for END_STALL_MS');
+  assert.ok(!atEnd.some((r) => r.stuck), 'never offered as stuck');
+  // Frozen mid-episode is a stall, never an end.
+  assert.ok(!run(Array.from({ length: 30 }, () => ({ time: 700 }))).some((r) => r.ended));
+  // Paused by the user at the end, or no known length: not an end.
+  assert.ok(!run(Array.from({ length: 30 }, () => ({ time: 1559.99, paused: true, wantsPlay: false }))).some((r) => r.ended));
+  assert.ok(!run(Array.from({ length: 30 }, () => ({ time: 1559.99, duration: NaN }))).some((r) => r.ended));
+  // Still moving towards the end is not an end yet.
+  assert.ok(!run(Array.from({ length: 4 }, (_, i) => ({ time: 1558.5 + i * 0.5 }))).some((r) => r.ended));
 }
 console.log('stall watchdog: ok');
 

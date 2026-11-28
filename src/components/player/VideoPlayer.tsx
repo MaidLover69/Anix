@@ -1145,11 +1145,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         wantsPlay: wantsPlay(),
         paused: video.paused,
         rebuffering: holdingNow.current,
+        duration: video.duration,
       });
       watch = next.watch;
+      // The web player stopped at the end without `ended` (seeked into the last segment): send it,
+      // once, so progress, autoplay and the end card all see a normal end.
+      if (next.ended && video instanceof HTMLMediaElement) {
+        watch = null;
+        video.pause();
+        video.dispatchEvent(new Event('ended'));
+        return;
+      }
       // Keeps watching: a stall that clears itself must not use up the offer for a later one.
       if (next.stuck) setStuck(true);
-    }, 1000);
+    }, 500);
     return () => window.clearInterval(timer);
   }, [loadId, enginePhase, openExternally, wantsPlay]);
   // Only the user's answer to the bar spends this load's offer.

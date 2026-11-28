@@ -27,6 +27,7 @@ pub mod providers;
 pub mod release_check;
 pub mod release_parser;
 pub mod reminders;
+pub mod screenshots;
 pub mod state;
 pub mod stream_proxy;
 pub mod system;
@@ -337,6 +338,10 @@ pub fn run() {
             // Embedded mpv player
             embedded_mpv::embedded_mpv,
             embedded_mpv::embedded_mpv_status,
+            embedded_mpv::embedded_mpv_stats,
+            embedded_mpv::embedded_mpv_chapters,
+            screenshots::save_screenshot,
+            screenshots::open_screenshot_folder,
             embedded_mpv::embedded_mpv_answer,
             system::fast_drawing::fast_drawing_status,
             system::fast_drawing::fast_drawing_set,

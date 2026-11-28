@@ -22,12 +22,10 @@ import {
 import { IconButton } from './IconButton';
 import { Meme, useMemeText, type MemeSpot } from '../meme/Meme';
 import { PlayerTimeline } from './PlayerTimeline';
-import type { TimelineRange } from '../../lib/timelineRanges';
+import type { Chapter, TimelineRange } from '../../lib/timelineRanges';
+import { BOOST_FROM, MAX_LEVEL } from '../../lib/volumeBoost';
 import { Slider } from './Slider';
 import { t } from '../../i18n';
-
-export type AudioMode = 'normal' | 'boost';
-export const AUDIO_MODES: readonly AudioMode[] = ['normal', 'boost'];
 
 export interface EpisodeStep {
   /** Tooltip, for example "Next: Episode 6 (Shift+N)". */
@@ -45,6 +43,8 @@ interface PlayerControlsProps {
   onSeek: (time: number) => void;
   /** Opening and ending tinted on the seek bar. */
   ranges?: TimelineRange[];
+  /** Chapter starts of a local file, drawn as ticks. */
+  chapters?: Chapter[];
   onSeekBy: (seconds: number) => void;
 
   /** Null at the first / last episode. */
@@ -103,6 +103,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   onTogglePlay,
   onSeek,
   ranges,
+  chapters,
   onSeekBy,
   previous,
   next,
@@ -142,7 +143,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         className={`flex flex-col gap-1 px-4 pb-3 ${visible ? 'pointer-events-auto' : ''}`}
         onMouseDown={(e) => e.preventDefault()}
       >
-        <PlayerTimeline videoRef={videoRef} duration={duration} onSeek={onSeek} ranges={ranges} locked={locked} />
+        <PlayerTimeline videoRef={videoRef} duration={duration} onSeek={onSeek} ranges={ranges} chapters={chapters} locked={locked} />
 
         <div className="flex items-center justify-between gap-2">
           {/* Three groups on each side: episode and play, seek, volume | the four big panels (Episodes,
@@ -216,7 +217,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                 className="w-20"
                 label={t('playerControls.volume')}
                 value={shownVolume}
-                max={1}
+                max={MAX_LEVEL}
+                warnFrom={BOOST_FROM}
                 keyStep={0.05}
                 valueText={`${Math.round(shownVolume * 100)}%`}
                 onChange={onVolumeChange}

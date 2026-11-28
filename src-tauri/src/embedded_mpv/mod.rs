@@ -10,6 +10,7 @@
 //! be detected from the page); see [`policy`] for the rules.
 
 pub mod ffi;
+pub mod inspect;
 #[cfg(target_os = "linux")]
 mod layer;
 pub mod policy;
@@ -63,6 +64,19 @@ pub enum Fit {
     Fill,
 }
 
+/// The aspect ratios the picture may be forced to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Aspect {
+    #[serde(rename = "original")]
+    Original,
+    #[serde(rename = "16_9")]
+    Wide16x9,
+    #[serde(rename = "4_3")]
+    Standard4x3,
+    #[serde(rename = "21_9")]
+    Ultra21x9,
+}
+
 /// Everything the page may ask the player to do.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -85,6 +99,21 @@ pub enum Action {
     /// The second subtitle, drawn at the top.
     SetSecondarySubTrack { id: Option<i64> },
     SetSubDelay { seconds: f64 },
+    /// Audio later (positive) or earlier, up to 5 seconds either way.
+    SetAudioDelay { seconds: f64 },
+    /// One frame on / back; the page only asks while paused (checked again when it runs).
+    FrameStep,
+    FrameBackStep,
+    /// 1 is the picture's own size; 0.5 to 4.
+    SetZoom { factor: f64 },
+    /// Shift as a fraction of the picture's size, -1 to 1 on each axis.
+    SetPan { x: f64, y: f64 },
+    SetAspect { aspect: Aspect },
+    /// Each from -100 to 100; 0 is unchanged.
+    SetPicture { brightness: f64, contrast: f64, saturation: f64, gamma: f64 },
+    /// mpv writes a screenshot into the screenshot folder. `name` is only a hint for the file
+    /// name (cleaned here); the page never gives a path.
+    Screenshot { subtitles: bool, name: String, position: f64 },
     SetSubScale { value: f64 },
     /// Text colour as `#RRGGBB`.
     SetSubColor { color: String },
@@ -113,6 +142,8 @@ pub enum Op {
     CommandAsync(Vec<String>),
     /// `glsl-shaders` for a preset; the folder is only known to the running app.
     Shaders(Anime4k),
+    /// A screenshot into the screenshot folder, which is only known to the running app.
+    Screenshot { subtitles: bool, name: String, position: f64 },
 }
 
 fn finite(value: f64, what: &str) -> Result<f64, String> {
@@ -222,6 +253,42 @@ pub fn plan(action: &Action, proxy_base: &str) -> Result<Vec<Op>, String> {
         Action::SetSecondarySubTrack { id } => vec![Set("secondary-sid", track(*id)?)],
         Action::SetSubDelay { seconds } => {
             vec![Set("sub-delay", format!("{:.3}", finite(*seconds, "Subtitle delay")?.clamp(-600.0, 600.0)))]
+        }
+        Action::SetAudioDelay { seconds } => {
+            vec![Set("audio-delay", format!("{:.3}", finite(*seconds, "Audio delay")?.clamp(-5.0, 5.0)))]
+        }
+        Action::FrameStep => vec![Command(vec!["frame-step".into()])],
+        Action::FrameBackStep => vec![Command(vec!["frame-back-step".into()])],
+        Action::SetZoom { factor } => {
+            // mpv's video-zoom is a power of two: 0 is the normal size, 1 is twice as big.
+            vec![Set("video-zoom", format!("{:.4}", finite(*factor, "Zoom")?.clamp(0.5, 4.0).log2()))]
+        }
+        Action::SetPan { x, y } => vec![
+            Set("video-pan-x", format!("{:.4}", finite(*x, "Pan")?.clamp(-1.0, 1.0))),
+            Set("video-pan-y", format!("{:.4}", finite(*y, "Pan")?.clamp(-1.0, 1.0))),
+        ],
+        Action::SetAspect { aspect } => vec![Set(
+            "video-aspect-override",
+            match aspect {
+                Aspect::Original => "-1",
+                Aspect::Wide16x9 => "16:9",
+                Aspect::Standard4x3 => "4:3",
+                Aspect::Ultra21x9 => "21:9",
+            }
+            .to_string(),
+        )],
+        Action::SetPicture { brightness, contrast, saturation, gamma } => {
+            let level = |value: f64, what: &str| Ok::<_, String>(format!("{}", finite(value, what)?.clamp(-100.0, 100.0).round() as i32));
+            vec![
+                Set("brightness", level(*brightness, "Brightness")?),
+                Set("contrast", level(*contrast, "Contrast")?),
+                Set("saturation", level(*saturation, "Saturation")?),
+                Set("gamma", level(*gamma, "Gamma")?),
+            ]
+        }
+        Action::Screenshot { subtitles, name, position } => {
+            finite(*position, "The position")?;
+            vec![Op::Screenshot { subtitles: *subtitles, name: name.clone(), position: *position }]
         }
         Action::SetSubScale { value } => {
             vec![Set("sub-scale", format!("{:.2}", finite(*value, "Subtitle size")?.clamp(0.3, 3.0)))]
@@ -333,6 +400,16 @@ impl Player {
             Op::Shaders(preset) => {
                 let dir = SHADER_DIR.get().ok_or("The Anime4K shaders are not installed")?;
                 self.set("glsl-shaders", &policy::shader_list(dir, *preset)?)
+            }
+            Op::Screenshot { subtitles, name, position } => {
+                let (path, _file) = crate::screenshots::reserve(&crate::screenshots::screenshot_dir()?, name, *position)?;
+                let mode = if *subtitles { "subtitles" } else { "video" };
+                let result = self.apply(&Op::Command(vec!["screenshot-to-file".into(), path.to_string_lossy().into_owned(), mode.into()]));
+                if result.is_err() {
+                    // The reserved empty file would stay behind.
+                    let _ = std::fs::remove_file(&path);
+                }
+                result
             }
             Op::Command(args) | Op::CommandAsync(args) => {
                 let owned: Vec<CString> = args
@@ -1196,12 +1273,30 @@ pub async fn embedded_mpv(action: Action) -> Result<(), String> {
             *MARGINS.lock().unwrap_or_else(|p| p.into_inner()) =
                 margins(*x, *y, *width, *height, *viewport_width, *viewport_height)?;
         }
+        // mpv's frame steps pause the video by themselves; asking while it plays is a mistake.
+        Action::FrameStep | Action::FrameBackStep if player.get("pause").as_deref() != Some("yes") => {
+            return Err("Frame steps only work while paused".to_string());
+        }
         _ => {}
     }
     for op in ops {
         player.apply(&op)?;
     }
     Ok(())
+}
+
+/// Facts about the playing video for the "stats for nerds" overlay: a fixed list of properties.
+#[tauri::command]
+pub async fn embedded_mpv_stats() -> Result<inspect::Stats, String> {
+    let player = PLAYER.get().ok_or("The embedded player is not running")?;
+    Ok(inspect::stats_from(|name| player.get(name)))
+}
+
+/// The chapters of the open file (empty for most streams).
+#[tauri::command]
+pub async fn embedded_mpv_chapters() -> Result<Vec<inspect::Chapter>, String> {
+    let player = PLAYER.get().ok_or("The embedded player is not running")?;
+    Ok(inspect::chapters_from(|name| player.get(name)))
 }
 
 /// The answer to "Is the video player showing correctly?". Anything but Keep restarts the app

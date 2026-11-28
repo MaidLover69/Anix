@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { RefObject } from 'react';
 import { Slider } from './Slider';
 import { formatTime } from './format';
 import { rangeAt } from '../../lib/timelineRanges';
-import type { TimelineRange } from '../../lib/timelineRanges';
+import { chapterAt, chapterTicks } from '../../lib/timelineRanges';
+import type { Chapter, TimelineRange } from '../../lib/timelineRanges';
 import { usePlayerStore } from '../../stores/playerStore';
 import { t } from '../../i18n';
 
@@ -17,18 +18,21 @@ interface PlayerTimelineProps {
   onSeek: (time: number) => void;
   /** Opening and ending, tinted on the bar and named when the pointer is over them. */
   ranges?: TimelineRange[];
+  /** Chapter starts (embedded mpv, local files), drawn as ticks and named when the pointer is over them. */
+  chapters?: Chapter[];
   /** Shown but not movable (a watch party guest follows the host). */
   locked?: boolean;
 }
 
 const NO_RANGES: TimelineRange[] = [];
+const NO_CHAPTERS: Chapter[] = [];
 const TIME_EVENTS = ['timeupdate', 'seeking', 'seeked', 'progress', 'loadedmetadata', 'emptied'] as const;
 
 /**
  * Timecodes and seek bar. This is the only component that follows the playhead, so the
  * several `timeupdate` events per second re-render nothing else.
  */
-export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ videoRef, duration, onSeek, ranges = NO_RANGES, locked = false }) => {
+export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ videoRef, duration, onSeek, ranges = NO_RANGES, chapters = NO_CHAPTERS, locked = false }) => {
   const [time, setTime] = useState(0);
   const [buffered, setBuffered] = useState(0);
   // Position under the pointer while dragging; the seek happens on release.
@@ -60,6 +64,11 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
   const showRemaining = usePlayerStore((state) => state.showRemaining);
   const setShowRemaining = usePlayerStore((state) => state.setShowRemaining);
   const here = partName(rangeAt(ranges, shown));
+  const ticks = useMemo(() => chapterTicks(chapters, duration), [chapters, duration]);
+  const chapterName = (at: number) => {
+    const index = chapterAt(chapters, at);
+    return index < 0 ? null : chapters[index].title || t('playerPicture.chapterNumber', { number: index + 1 });
+  };
   const position = { time: formatTime(shown), duration: formatTime(duration) };
 
   return (
@@ -73,8 +82,9 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
         keyStep={5}
         buffered={buffered}
         ranges={ranges}
+        ticks={ticks}
         hoverLabel={(value) => {
-          const part = partName(rangeAt(ranges, value));
+          const part = partName(rangeAt(ranges, value)) ?? chapterName(value);
           return (
             <>
               {part && <span className="block text-[11px] font-medium text-white/80">{part}</span>}

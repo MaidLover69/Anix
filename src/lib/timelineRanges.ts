@@ -26,3 +26,24 @@ export function timelineRanges(skip: SkipTimes | null | undefined, duration: num
 export function rangeAt(ranges: TimelineRange[], time: number): TimelineRange | null {
   return ranges.find((range) => time >= range.start && time < range.end) ?? null;
 }
+
+/** A chapter of a local file (embedded mpv reads them; streams have none). */
+export interface Chapter {
+  title: string;
+  time: number;
+}
+
+/** Where to draw ticks: chapter starts inside the episode (the first chapter's start is no tick). */
+export function chapterTicks(chapters: Chapter[], duration: number): number[] {
+  if (!(duration > 0)) return [];
+  return chapters.map((c) => c.time).filter((time) => time > 0 && time < duration).sort((a, b) => a - b);
+}
+
+/** The index of the chapter `time` is in, or -1. */
+export function chapterAt(chapters: Chapter[], time: number): number {
+  let found = -1;
+  chapters.forEach((chapter, index) => {
+    if (chapter.time <= time) found = index;
+  });
+  return found;
+}

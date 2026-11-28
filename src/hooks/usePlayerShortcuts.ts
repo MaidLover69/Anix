@@ -31,6 +31,12 @@ export interface PlayerShortcutActions {
   subtitleSizeBy: (direction: 1 | -1) => void;
   /** `R` / `T`: subtitles up (1) or down (-1). */
   subtitleHeightBy: (direction: 1 | -1) => void;
+  /** `;` / `'`: the previous (-1) or next (1) subtitle line. */
+  subtitleLineBy: (direction: 1 | -1) => void;
+  /** `Y`: the line showing (or the last one) starts now; `Shift+Y`: the next line does. */
+  syncSubtitles: (which: 'this' | 'next') => void;
+  /** `B`: a bookmark at this time. */
+  addBookmark: () => void;
   /** `A`: set loop start, set loop end, clear. */
   cycleAbLoop: () => void;
   /** Enter / Esc while the skip countdown runs; true when there was one. */
@@ -133,6 +139,18 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
           break;
         case 'z':
           a.subtitleDelayBy(e.shiftKey ? 1 : -1);
+          break;
+        case 'y':
+          if (!e.repeat) a.syncSubtitles(e.shiftKey ? 'next' : 'this');
+          break;
+        case ';':
+        case "'":
+          if (e.shiftKey) handled = false;
+          else a.subtitleLineBy(key === ';' ? -1 : 1);
+          break;
+        case 'b':
+          if (e.shiftKey) handled = false;
+          else if (!e.repeat) a.addBookmark();
           break;
         case 'r':
         case 't':

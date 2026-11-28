@@ -5,6 +5,7 @@ import type { StreamItem, SubtitleItem } from '../types';
 import type { MediaTrackOption } from './usePlayerEngine';
 import { useLanguagePrefs } from './useLanguagePrefs';
 import { normalizeLanguage } from '../lib/languages';
+import { defaultSubtitleIndex as pickDefaultSubtitle } from '../lib/signsSongs';
 import { t } from '../i18n';
 
 export const SUBTITLES_OFF = 'off';
@@ -47,17 +48,9 @@ interface SubtitleTracksOptions {
   localFiles?: LocalSubtitle[];
 }
 
-/** Index of the first file in the most wanted subtitle language, else the provider's default; -1 for none. */
+/** Index of the file to show first (see `signsSongs.ts`: Signs & Songs files are never picked); -1 for none. */
 export function defaultSubtitleIndex(subtitles: SubtitleItem[], wanted: string[]): number {
-  if (subtitles.length === 0) return -1;
-  const codes = subtitles.map((sub) => normalizeLanguage(sub.language));
-  let index = -1;
-  for (const code of wanted) {
-    index = codes.indexOf(code);
-    if (index !== -1) break;
-  }
-  if (index === -1) index = subtitles.findIndex((sub) => sub.is_default);
-  return index === -1 ? 0 : index;
+  return pickDefaultSubtitle(subtitles, wanted, normalizeLanguage);
 }
 
 function defaultSelection(subtitles: SubtitleItem[], wanted: string[]): string {

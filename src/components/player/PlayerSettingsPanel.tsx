@@ -92,6 +92,8 @@ interface PlayerSettingsPanelProps {
   /** Play this episode again when it ends (for this episode only). */
   loopEpisode: boolean;
   onLoopEpisodeChange: () => void;
+  /** More sections of the panel (bookmarks). */
+  extraSections?: React.ReactNode;
 }
 
 /** "Settings" of the Now playing panel: speed, quality, screen, sound, upscaling, skipping. */
@@ -111,6 +113,7 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   onAudioModeChange,
   loopEpisode,
   onLoopEpisodeChange,
+  extraSections,
 }) => {
   const screenFit = usePlayerStore((s) => s.screenFit);
   const setScreenFit = usePlayerStore((s) => s.setScreenFit);
@@ -254,6 +257,8 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
           <p className="text-xs text-text-muted">{t('playerEnd.stillWatchingHint')}</p>
         </div>
       </PanelSection>
+
+      {extraSections}
 
       <PanelSection title={t('playerEnd.sleepTitle')}>
         <div role="group" aria-label={t('playerEnd.sleepTitle')} className="flex flex-wrap gap-1.5">

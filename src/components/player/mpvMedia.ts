@@ -20,6 +20,7 @@ export class MpvMedia extends EventTarget {
   private level = 1;
   private silent = false;
   private rate = 1;
+  private subDelay = 0;
   private cachedUntil = 0;
   private message: string | null = null;
   /** mpv holds playback to fill its cache: a stall, not a pause. */
@@ -96,6 +97,11 @@ export class MpvMedia extends EventTarget {
     this.silent = value;
     this.send({ action: 'set_mute', muted: value });
     this.fire('volumechange');
+  }
+
+  /** mpv's subtitle delay in seconds, as last reported. */
+  get subtitleDelay(): number {
+    return this.subDelay;
   }
 
   get playbackRate(): number {
@@ -221,6 +227,11 @@ export class MpvMedia extends EventTarget {
       case 'mute':
         this.silent = value === true;
         return this.fire('volumechange');
+      case 'sub-delay':
+        // mpv changed it itself (a sub-step); the page follows (`VideoPlayer`).
+        if (number === null) return;
+        this.subDelay = number;
+        return this.fire('subdelaychange');
       case 'speed':
         if (number === null || number === this.rate) return;
         this.rate = number;

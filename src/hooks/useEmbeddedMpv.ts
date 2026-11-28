@@ -14,6 +14,8 @@ import { t } from '../i18n';
 import { pickHeight } from '../lib/resolution';
 import { latchStart } from '../lib/startLatch';
 import type { StartLatch } from '../lib/startLatch';
+import { normalizeLanguage } from '../lib/languages';
+import { avoidSignsSongs } from '../lib/signsSongs';
 import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../lib/mpvSubtitles';
 
 /** The hidden hardware decoding self-test's stored result. */
@@ -85,6 +87,8 @@ export type MpvAction =
   | { action: 'set_sub_track'; id: number | null }
   | { action: 'set_secondary_sub_track'; id: number | null }
   | { action: 'set_sub_delay'; seconds: number }
+  | { action: 'sub_seek'; direction: 1 | -1 }
+  | { action: 'sub_step'; direction: 1 | -1 }
   | { action: 'set_sub_scale'; value: number }
   | { action: 'set_sub_color'; color: string }
   | { action: 'set_sub_back_color'; color: string; opacity: number }
@@ -409,6 +413,12 @@ export function useMpvEngine({
       const wanted = wantedSubtitle.current;
       const fix = wanted === undefined ? undefined : subtitleCorrection(tracks, wanted, subtitleUrlRef.current);
       if (fix !== undefined) sendMpv({ action: 'set_sub_track', id: fix });
+      return;
+    }
+    // mpv's own pick may be a Signs & Songs track; a full one of the wanted language is shown instead.
+    const better = avoidSignsSongs(tracks, startRef.current.subtitleLanguages, normalizeLanguage);
+    if (better !== null) {
+      sendMpv({ action: 'set_sub_track', id: better });
       return;
     }
     const shown = fileSubtitleTracks(tracks).find((t) => t.selected);

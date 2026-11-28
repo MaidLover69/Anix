@@ -41,6 +41,14 @@ import type { PlayerStatusAction } from './PlayerStatus';
 import { PlayerTopBar } from './PlayerTopBar';
 import { backgroundCss, cueRule, fontFamilyCss } from '../../lib/subtitleStyle';
 import { SubtitleSettingsModal } from '../SubtitleSettingsModal';
+import { SubtitleTools } from './SubtitleTools';
+import { BookmarksSection } from './BookmarksSection';
+import { PauseExtras } from './PauseExtras';
+import { useBookmarks } from '../../hooks/useBookmarks';
+import { useRewindSubs } from '../../hooks/useRewindSubs';
+import { useShowChoices } from '../../hooks/useShowChoices';
+import { bookmarkTicks, nearBookmark } from '../../lib/bookmarks';
+import { lastLineStart, linesFrom, nextLineStart, previousLineStart, syncedDelayMs } from '../../lib/subtitleLines';
 import { WatchPartyDialog } from '../party/WatchPartyDialog';
 import { errorMessage } from '../ui/ErrorState';
 import { useAutoHide } from '../../hooks/useAutoHide';
@@ -69,12 +77,12 @@ import { UpNextCard } from './UpNextCard';
 import type { UpNextInfo } from './UpNextCard';
 import { ResumeToast } from './ResumeToast';
 import { SleepChip, useSleepDue } from './SleepChip';
-import { SUBTITLES_OFF, useSubtitleTracks } from '../../hooks/useSubtitleTracks';
+import { defaultSubtitleIndex, SUBTITLES_OFF, useSubtitleTracks } from '../../hooks/useSubtitleTracks';
 import { useWatchProgress } from '../../hooks/useWatchProgress';
 import { useWatchParty } from '../../hooks/useWatchParty';
 import { usePlayerStore } from '../../stores/playerStore';
 import { t } from '../../i18n';
-import type { SourcesResult } from '../../types';
+import type { SourcesResult, SubtitleItem } from '../../types';
 
 export interface VideoPlayerProps {
   anilistId: number;
@@ -151,6 +159,7 @@ interface ExternalPlayerProgress {
 
 /** A watch party guest follows the host's position, so it skips nothing by itself. */
 const NO_SKIP: SkipModes = { intro: 'off', outro: 'off', recap: 'off' };
+const NO_SUBTITLES: SubtitleItem[] = [];
 
 /** The bars and the cursor hide after this long without mouse or keyboard activity. */
 const CHROME_IDLE_MS = 2500;
@@ -283,10 +292,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     preferredAudioLanguages,
     wantedHeight,
   });
+  // Subtitle files the viewer picked from disk join the provider's, for this load of the sources.
+  const [pickedState, setPickedState] = useState<{ from: SourcesResult; items: SubtitleItem[] }>({ from: sources, items: [] });
+  const pickedSubtitles = pickedState.from === sources ? pickedState.items : NO_SUBTITLES;
+  const allSubtitles = useMemo(
+    () => (pickedSubtitles.length === 0 ? sources.subtitles : [...sources.subtitles, ...pickedSubtitles]),
+    [sources.subtitles, pickedSubtitles]
+  );
   const mpvEngine = useMpvEngine({
     media: mpvMedia,
     streams: sources.streams,
-    subtitles: sources.subtitles,
+    subtitles: allSubtitles,
     proxyBase,
     enabled: isMpv && !resume.isPending,
     startAt: start.time,
@@ -359,7 +375,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const webSubtitles = useSubtitleTracks({
     videoRef: elementRef,
-    subtitles: sources.subtitles,
+    subtitles: allSubtitles,
     stream: engine.stream,
     proxyBase,
     usesHls: engine.usesHls,
@@ -375,6 +391,55 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     : webSubtitles;
   const selectSubtitle = subtitles.select;
   selectSubtitleRef.current = selectSubtitle;
+
+  // A subtitle file from disk: the backend opens the picker and hands back a proxy link, so
+  // the page never sees a path and both engines load it like a provider's file.
+  const [pickedSelect, setPickedSelect] = useState<string | null>(null);
+  const pickSubtitleFile = async () => {
+    try {
+      const item = await invoke<SubtitleItem | null>('pick_subtitle_file');
+      if (!item) return;
+      const known = allSubtitles.findIndex((sub) => sub.url === item.url);
+      if (known === -1) setPickedState({ from: sources, items: [...pickedSubtitles, item] });
+      setPickedSelect(`ext:${known === -1 ? allSubtitles.length : known}`);
+    } catch (err) {
+      notify({ text: t('playerTracks.pickFailed', { error: errorMessage(err) }), tone: 'error' });
+    }
+  };
+  // Shown once the list has the new file (mpv adds it by its position in the list).
+  useEffect(() => {
+    const option = pickedSelect === null ? undefined : subtitles.options.find((o) => o.id === pickedSelect);
+    if (!option) return;
+    setPickedSelect(null);
+    selectSubtitle(option.id);
+    notify({ text: t('videoPlayer.subtitlesNamed', { name: option.label }) });
+  }, [pickedSelect, subtitles.options, selectSubtitle, notify]);
+
+  // Per-show choices, and "rewind shows subtitles" (a short jump back shows them for 10 s).
+  const episodeLoad = `${anilistId}:${episodeNumber}:${loadKey}`;
+  const showChoices = useShowChoices({
+    anilistId,
+    episodeKey: episodeLoad,
+    ready: engine.phase === 'ready',
+    subtitleOptions: subtitles.options,
+    selectedSubtitle: subtitles.selectedId,
+    selectSubtitle,
+    audioTracks: engine.audioTracks,
+    audioTrack: engine.audioTrack,
+    selectAudioTrack: engine.selectAudioTrack,
+    delayMs: subtitleDelayMs,
+    setDelayMs: (delayMs) => usePlayerStore.getState().setSubtitleDelayMs(delayMs),
+  });
+  const wantedSubtitle = defaultSubtitleIndex(allSubtitles, languagePrefs.sub);
+  const rewindOn = usePlayerStore((s) => s.rewindSubtitles);
+  const rewindSubs = useRewindSubs({
+    enabled: rewindOn,
+    selectedId: subtitles.selectedId,
+    optionIds: subtitles.options.map((o) => o.id),
+    fallbackId: wantedSubtitle >= 0 ? `ext:${wantedSubtitle}` : null,
+    select: selectSubtitle,
+    resetKey: episodeLoad,
+  });
 
   // The optional second subtitle, from the same files, drawn at the top of the picture.
   const [webSecondaryId, setWebSecondaryId] = useState(SUBTITLES_OFF);
@@ -509,6 +574,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const video = videoRef.current;
       if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
       video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + seconds));
+      if (seconds < 0) rewindSubs();
       // Presses in a row show one pill with their sum.
       const stacked = stackSeek(seekStackRef.current, seconds, Date.now());
       seekStackRef.current = stacked;
@@ -517,7 +583,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         side: stacked.total > 0 ? 'right' : 'left',
       });
     },
-    [notify]
+    [notify, rewindSubs]
   );
 
   // Volume and mute are written to the element only; the UI follows its `volumechange`.
@@ -590,6 +656,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const handleSelectSubtitle = useCallback(
     (id: string) => {
       selectSubtitle(id);
+      showChoices.rememberSubtitle(id);
       const option = subtitles.options.find((o) => o.id === id);
       notify({
         text:
@@ -600,7 +667,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               : t('videoPlayer.subtitlesOn'),
       });
     },
-    [selectSubtitle, subtitles.options, notify]
+    [selectSubtitle, showChoices.rememberSubtitle, subtitles.options, notify]
   );
 
   const handleSubtitleError = useCallback(() => {
@@ -653,7 +720,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (!stream) return;
     // The subtitle shown here goes first so the external player starts with it.
     const selected = subtitles.selectedId.startsWith('ext:') ? Number(subtitles.selectedId.slice(4)) : -1;
-    const ordered = sources.subtitles
+    const ordered = allSubtitles
       .map((sub, index) => ({ sub, index }))
       .sort((a, b) => Number(b.index === selected) - Number(a.index === selected))
       .map(({ sub }) => ({ url: sub.url, language: sub.language }));
@@ -811,6 +878,37 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     player.setSubtitleDelayMs(next);
     notify({ text: t('playerInput.subtitleDelay', { seconds: signedSeconds(next) }) });
   };
+  // Subtitle lines. mpv does the jump and the sync itself (`sub-seek`, `sub-step`) and reports
+  // the new delay (see the listener below); the web player reads the cues of the shown track.
+  const webLineStarts = (): number[] => {
+    const tracks = videoRef.current?.textTracks;
+    for (let i = 0; tracks && i < tracks.length; i++) {
+      const cues = tracks[i].mode === 'showing' ? tracks[i].cues : null;
+      if (cues) return linesFrom(Array.from(cues, (cue) => cue.startTime));
+    }
+    return [];
+  };
+  const subtitleLineBy = (direction: 1 | -1) => {
+    if (subtitles.selectedId === SUBTITLES_OFF) return notify({ text: t('playerTracks.turnOnFirst') });
+    if (isMpv) return sendMpv({ action: 'sub_seek', direction });
+    const now = videoRef.current?.currentTime ?? 0;
+    const starts = webLineStarts();
+    const target = direction < 0 ? previousLineStart(starts, now) : nextLineStart(starts, now);
+    if (target === null) return notify({ text: t('playerTracks.noLines') });
+    seekTo(target);
+  };
+  const syncSubtitles = (which: 'this' | 'next') => {
+    if (subtitles.selectedId === SUBTITLES_OFF) return notify({ text: t('playerTracks.turnOnFirst') });
+    if (isMpv) return sendMpv({ action: 'sub_step', direction: which === 'next' ? 1 : -1 });
+    const now = videoRef.current?.currentTime ?? 0;
+    const starts = webLineStarts();
+    const line = which === 'next' ? nextLineStart(starts, now) : lastLineStart(starts, now);
+    if (line === null) return notify({ text: t('playerTracks.noLines') });
+    const player = usePlayerStore.getState();
+    const next = syncedDelayMs(player.subtitleDelayMs, line, now);
+    player.setSubtitleDelayMs(next);
+    notify({ text: t('playerInput.subtitleDelay', { seconds: signedSeconds(next) }) });
+  };
   const subtitleSizeBy = (direction: 1 | -1) => {
     const player = usePlayerStore.getState();
     const next = nudge(player.subtitleFontSize, direction * 2, 12, 40);
@@ -823,6 +921,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     player.setSubtitleRaise(next);
     notify({ text: t('playerInput.subtitleHeight', { value: next }) });
   };
+  // Bookmarks of this episode: the host adds, deletes and jumps (a guest follows the host's position).
+  const bookmarkStore = useBookmarks(anilistId, episodeNumber);
+  const addBookmark = (label = '') => {
+    const seconds = videoRef.current?.currentTime ?? 0;
+    if (nearBookmark(bookmarkStore.bookmarks, seconds)) return notify({ text: t('playerTracks.bookmarkExists') });
+    bookmarkStore.add.mutate(
+      { seconds, label },
+      {
+        onSuccess: () => notify({ text: t('playerTracks.bookmarkAdded', { time: formatTime(seconds) }) }),
+        onError: (err) => notify({ text: t('playerTracks.bookmarkFailed', { error: errorMessage(err) }), tone: 'error' }),
+      }
+    );
+  };
+  const seekTicks = useMemo(() => bookmarkTicks(bookmarkStore.bookmarks, media.duration), [bookmarkStore.bookmarks, media.duration]);
   const toggleAbLoop = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -869,6 +981,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     subtitleDelayBy,
     subtitleSizeBy,
     subtitleHeightBy,
+    subtitleLineBy,
+    syncSubtitles,
+    addBookmark: hostOnly(() => addBookmark()),
     cycleAbLoop: hostOnly(toggleAbLoop),
     speedBy: hostOnly(speedBy),
     holdStart: hostOnly(holdStart),
@@ -970,6 +1085,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       label: t(abLoop.a === null ? 'playerInput.menuLoopA' : abLoop.b === null ? 'playerInput.menuLoopB' : 'playerInput.menuLoopClear'),
       onSelect: hostOnly(toggleAbLoop),
     },
+    { label: t('playerTracks.menuBookmark'), onSelect: hostOnly(() => addBookmark()) },
     { label: t('playerInput.menuCopyTime'), onSelect: copyTime },
     { label: t('playerInput.menuSettings'), onSelect: () => setSettingsOpen(true) },
   ];
@@ -992,9 +1108,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   );
 
   // Embedded mpv: the page's choices applied to mpv.
+  const delaySentAt = useRef(0);
   useEffect(() => {
-    if (isMpv) sendMpv({ action: 'set_sub_delay', seconds: subtitleDelayMs / 1000 });
+    if (!isMpv) return;
+    delaySentAt.current = Date.now();
+    sendMpv({ action: 'set_sub_delay', seconds: subtitleDelayMs / 1000 });
   }, [isMpv, subtitleDelayMs]);
+  // A delay mpv changed by itself (sub-step) becomes the page's. shortcut: an echo of the page's
+  // own value is told apart by arriving within half a second of sending; upgrade to a request id if that ever misfires.
+  useEffect(() => {
+    if (!mpvMedia) return;
+    const onDelay = () => {
+      const ms = Math.max(-SUBTITLE_DELAY_LIMIT_MS, Math.min(SUBTITLE_DELAY_LIMIT_MS, Math.round(mpvMedia.subtitleDelay * 1000)));
+      const player = usePlayerStore.getState();
+      if (Date.now() - delaySentAt.current < 500 || ms === player.subtitleDelayMs) return;
+      player.setSubtitleDelayMs(ms);
+      notify({ text: t('playerInput.subtitleDelay', { seconds: signedSeconds(ms) }) });
+    };
+    mpvMedia.addEventListener('subdelaychange', onDelay);
+    return () => mpvMedia.removeEventListener('subdelaychange', onDelay);
+  }, [mpvMedia, notify]);
   useEffect(() => {
     // The web player's default text size is 20 px.
     if (isMpv) sendMpv({ action: 'set_sub_scale', value: subtitleFontSize / 20 });
@@ -1398,6 +1531,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           // Read when the pause screen appears, which an `ended` pause leads to.
           cleared={fun && videoRef.current?.ended === true}
           continued={fun && videoRef.current?.ended === true && next !== null}
+          extras={<PauseExtras anilistId={anilistId} malId={malId} />}
         />
       )}
 
@@ -1466,6 +1600,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onTogglePlay={hostOnly(engine.togglePlay)}
             onSeek={hostOnly(seekTo)}
             ranges={seekRanges}
+            bookmarkTicks={seekTicks}
             onSeekBy={hostOnly(seekBy)}
             previous={guest ? null : previous}
             next={guest ? null : next}
@@ -1512,11 +1647,27 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onSelectSecondary={setSecondaryId}
         audioTracks={engine.audioTracks}
         selectedAudioTrackId={engine.audioTrack}
-        onSelectAudioTrack={engine.selectAudioTrack}
+        onSelectAudioTrack={(id) => {
+          engine.selectAudioTrack(id);
+          showChoices.rememberAudio(id);
+        }}
         category={category}
         onToggleCategory={hostOnly(onToggleCategory)}
         container={container}
         engine={engineKind}
+        tools={
+          <SubtitleTools
+            onPickFile={pickSubtitleFile}
+            onPreviousLine={() => subtitleLineBy(-1)}
+            onNextLine={() => subtitleLineBy(1)}
+            onSync={syncSubtitles}
+            onForget={() => {
+              showChoices.forget();
+              notify({ text: t('playerTracks.forgot') });
+            }}
+            hasSaved={showChoices.hasSaved}
+          />
+        }
       />
 
       <WatchPartyDialog
@@ -1550,6 +1701,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         }}
         loopEpisode={loopEpisode}
         onLoopEpisodeChange={hostOnly(toggleLoopEpisode)}
+        extraSections={
+          <BookmarksSection
+            bookmarks={bookmarkStore.bookmarks}
+            onAdd={hostOnly(addBookmark)}
+            onJump={hostOnly(seekTo)}
+            onDelete={hostOnly((id: number) => bookmarkStore.remove.mutate(id))}
+          />
+        }
       />
     </div>
   );

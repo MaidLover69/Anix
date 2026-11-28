@@ -3,7 +3,7 @@ use crate::clients::anilist::MediaHint;
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{check_public_url, public_http_client, public_no_redirect_client};
 use crate::error::AppError;
-use crate::providers::resolution::{order_streams, prefer_variant, wanted_height, VariantPref, VARIANT, WANTED};
+use crate::providers::resolution::{order_streams, prefer_variant, wanted_height, VariantPref, HOLD_UNTIL, VARIANT, WANTED};
 use crate::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
 use crate::providers::common::{fmt_ep, is_hls_url, with_session_allowance, SESSION_LOOKUP_ALLOWANCE};
 use crate::providers::languages::{plan_tiers, prefer_subtitles, served_language, LanguagePrefs, Languages, Tier};
@@ -889,6 +889,14 @@ impl Inner {
         })
     }
 
+    /// The subtitle kind preferred for `category`: only for subs, a dub has no kind to choose.
+    fn variant_for(&self, category: &Category) -> VariantPref {
+        match (category, &self.variant) {
+            (Category::Sub, Some(source)) => VariantPref::from_setting(&source()),
+            _ => VariantPref::None,
+        }
+    }
+
     async fn try_provider(
         self: Arc<Self>,
         provider: Arc<dyn AnimeProvider>,
@@ -898,6 +906,8 @@ impl Inner {
         category: Category,
         access: SessionUse,
     ) -> Result<SourcesResult, AppError> {
+        // The attempt's own limit (see `race`), less a moment to hand a held stream over.
+        let hold_until = tokio::time::Instant::now() + SOURCES_TIMEOUT - Duration::from_secs(1);
         let name = provider.name();
         let Some(asked) = asked_category(provider.as_ref(), &category) else {
             return Err(AppError::provider(name, "no dub"));
@@ -916,13 +926,9 @@ impl Inner {
         };
 
         let wanted = self.resolution.as_ref().and_then(|source| wanted_height(&source()));
-        // Only for subs: a dub has no subtitle kind to choose.
-        let variant = match (&category, &self.variant) {
-            (Category::Sub, Some(source)) => VariantPref::from_setting(&source()),
-            _ => VariantPref::None,
-        };
+        let variant = self.variant_for(&category);
         let lookup = provider.get_sources_with(&episode, asked.clone(), access);
-        let sources = WANTED.scope(wanted, VARIANT.scope(variant, lookup)).await;
+        let sources = WANTED.scope(wanted, VARIANT.scope(variant, HOLD_UNTIL.scope(hold_until, lookup))).await;
         self.note_outcome(provider.site(), &sources);
         let mut sources = sources?;
         if sources.streams.is_empty() {
@@ -1001,6 +1007,12 @@ impl Inner {
 
         // Earlier providers in the user's order win over later ones that answer only a moment
         // sooner; `pending` holds the first answer while earlier ones get `ORDER_GRACE`.
+        // A plugin may hold a verified stream back for VARIANT_GRACE while waiting for the
+        // preferred subtitle kind; an earlier provider gets that long too, so the order decides.
+        let order_grace = match self.variant_for(category) {
+            VariantPref::None => ORDER_GRACE,
+            _ => ORDER_GRACE + crate::plugins::provider::VARIANT_GRACE,
+        };
         let mut running: Vec<usize> = wave.to_vec();
         let mut pending: Option<(usize, SourcesResult)> = None;
         let mut grace_until: Option<tokio::time::Instant> = None;
@@ -1029,7 +1041,7 @@ impl Inner {
                     if pending.as_ref().is_none_or(|(held, _)| idx < *held) {
                         pending = Some((idx, sources));
                     }
-                    grace_until.get_or_insert_with(|| tokio::time::Instant::now() + ORDER_GRACE);
+                    grace_until.get_or_insert_with(|| tokio::time::Instant::now() + order_grace);
                 }
                 Ok((idx, Err((reason, refused)))) => {
                     let provider = &lineup[idx];

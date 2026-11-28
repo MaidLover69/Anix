@@ -1,11 +1,13 @@
 /**
  * "Signs & Songs" tracks only translate on-screen text and lyrics. They are never picked
  * automatically (the viewer can still choose one by hand). The words below are the labels
- * fansub releases use: signs, songs, S&S, forced, karaoke, lyrics and OP/ED.
+ * fansub releases use: signs, songs, S&S, forced, karaoke, lyrics and OP/ED, written together
+ * ("SignsSongs") too, and the usual words in Russian, Spanish, Portuguese, French and German.
  * `normalize` turns a label into a language code (`normalizeLanguage`); it is passed in so
  * this file stays free of the translation tables.
  */
-const SIGNS_SONGS = /(^|[^\p{L}])(signs?|songs?|forced|karaoke|lyrics?|s\s*&\s*s|op\s*\/\s*ed)(?![\p{L}])/iu;
+const SIGNS_SONGS =
+  /(^|[^\p{L}])(signs?|songs?|forced|karaoke|lyrics?|s\s*&\s*s|op\s*\/\s*ed|signs?(?:and)?songs?|надписи|песни|carteles|letreros|letreiros|panneaux|schilder)(?![\p{L}])/iu;
 
 type Normalize = (label: string | null | undefined) => string | null;
 

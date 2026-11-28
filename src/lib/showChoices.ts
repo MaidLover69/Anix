@@ -4,6 +4,7 @@
  * apply only when the next episode has a track of that name. Speed is not kept.
  * `normalize` is `normalizeLanguage`, passed in to keep this file free of the translation tables.
  */
+import { isSignsAndSongs } from './signsSongs.ts';
 
 export interface ShowChoices {
   /** The audio track's label. */
@@ -25,7 +26,10 @@ export const SUBTITLES_OFF_CHOICE = '\u0000off';
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** The id of the option named `saved` (exactly, else in the same language), or null. */
+/**
+ * The id of the option named `saved` (exactly, else in the same language), or null. The
+ * language fallback skips Signs & Songs tracks unless the saved one was one.
+ */
 export function matchOption(
   options: { id: string; label: string }[],
   saved: string | undefined,
@@ -35,25 +39,42 @@ export function matchOption(
   const exact = options.find((o) => same(o.label, saved));
   if (exact) return exact.id;
   const wanted = normalize(saved);
-  return wanted ? (options.find((o) => normalize(o.label) === wanted)?.id ?? null) : null;
+  const signs = isSignsAndSongs(saved);
+  return wanted ? (options.find((o) => normalize(o.label) === wanted && isSignsAndSongs(o.label) === signs)?.id ?? null) : null;
 }
 
-/** Not a bare number: an object lists number-like keys in number order, which would hide which show is oldest. */
-const keyOf = (anilistId: number) => `show-${anilistId}`;
+export type ChoiceCategory = 'sub' | 'dub';
 
-export function choicesFor(map: ShowChoiceMap | undefined, anilistId: number): ShowChoices {
-  return map?.[keyOf(anilistId)] ?? {};
+/**
+ * Sub and dub keep their own choices. Not a bare number: an object lists number-like keys in
+ * number order, which would hide which show is oldest.
+ */
+const keyOf = (anilistId: number, category: ChoiceCategory) => `show-${anilistId}-${category}`;
+
+export function choicesFor(map: ShowChoiceMap | undefined, anilistId: number, category: ChoiceCategory = 'sub'): ShowChoices {
+  return map?.[keyOf(anilistId, category)] ?? {};
 }
 
-/** The map with `patch` merged into this show's choices (the show moves to the newest place). */
-export function withChoice(map: ShowChoiceMap | undefined, anilistId: number, patch: ShowChoices): ShowChoiceMap {
+/** The subtitle delay a new episode starts with: the show's saved one, else none. */
+export const startDelayMs = (saved: ShowChoices) => saved.delayMs ?? 0;
+
+/**
+ * The map with `patch` merged into this show's choices (the show moves to the newest place).
+ * A dub keeps no subtitle choice: it always starts with subtitles off.
+ */
+export function withChoice(
+  map: ShowChoiceMap | undefined,
+  anilistId: number,
+  patch: ShowChoices,
+  category: ChoiceCategory = 'sub'
+): ShowChoiceMap {
   if (!Number.isInteger(anilistId)) return map ?? {};
-  const key = keyOf(anilistId);
+  const key = keyOf(anilistId, category);
   const { [key]: old, ...rest } = map ?? {};
   const merged: ShowChoices = { ...old, ...patch };
   const clean: ShowChoices = {};
   if (merged.audio) clean.audio = merged.audio.slice(0, MAX_CHOICE_LABEL);
-  if (merged.subtitle) clean.subtitle = merged.subtitle.slice(0, MAX_CHOICE_LABEL);
+  if (merged.subtitle && category === 'sub') clean.subtitle = merged.subtitle.slice(0, MAX_CHOICE_LABEL);
   if (merged.delayMs !== undefined && Number.isFinite(merged.delayMs) && merged.delayMs !== 0) {
     clean.delayMs = Math.max(-DELAY_LIMIT_MS, Math.min(DELAY_LIMIT_MS, Math.round(merged.delayMs)));
   }
@@ -62,9 +83,9 @@ export function withChoice(map: ShowChoiceMap | undefined, anilistId: number, pa
   return Object.fromEntries(entries.slice(Math.max(0, entries.length - MAX_SHOW_CHOICES)));
 }
 
+/** Forgets both the sub and the dub choices of the show. */
 export function forgetChoices(map: ShowChoiceMap | undefined, anilistId: number): ShowChoiceMap {
-  const key = keyOf(anilistId);
-  if (!map || !(key in map)) return map ?? {};
-  const { [key]: _gone, ...rest } = map;
-  return rest;
+  const keys = [keyOf(anilistId, 'sub'), keyOf(anilistId, 'dub')];
+  if (!map || !keys.some((key) => key in map)) return map ?? {};
+  return Object.fromEntries(Object.entries(map).filter(([key]) => !keys.includes(key)));
 }

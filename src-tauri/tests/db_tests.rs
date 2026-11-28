@@ -460,6 +460,31 @@ async fn unmarking_an_episode_drops_its_watch_days() {
     assert_eq!(db::get_watched_episodes(&pool, 303).await.unwrap(), vec![1.0]);
 }
 
+/// Bookmarks copied from a stand-in id keep the per-episode cap: the AniList id's own stay.
+#[tokio::test]
+async fn merged_stand_in_bookmarks_keep_the_per_episode_cap() {
+    use anix_lib::bookmarks::{self, MAX_BOOKMARKS_PER_EPISODE};
+    use anix_lib::catalogue::ids::{self, ExtIds, Site};
+    let pool = memory_db().await;
+    let real = 154_587;
+    let stand_in = ids::synthetic_id(Site::Mal, 52_991).unwrap() as i32;
+    for i in 0..MAX_BOOKMARKS_PER_EPISODE - 1 {
+        bookmarks::add(&pool, real, 1.0, i as f64, "own").await.unwrap();
+    }
+    for i in 0..3 {
+        bookmarks::add(&pool, stand_in, 1.0, 500.0 + i as f64, "stand-in").await.unwrap();
+    }
+    bookmarks::add(&pool, stand_in, 2.0, 5.0, "stand-in").await.unwrap();
+    ids::remember(&pool, &ExtIds { anilist: Some(real as i64), mal: Some(52_991), ..Default::default() }, 1).await.unwrap();
+    db::merge_stand_in_ids(&pool).await.unwrap();
+
+    let first = bookmarks::list(&pool, real, 1.0).await.unwrap();
+    assert_eq!(first.len(), MAX_BOOKMARKS_PER_EPISODE, "only up to the cap");
+    assert_eq!(first.iter().filter(|b| b.label == "own").count(), MAX_BOOKMARKS_PER_EPISODE - 1);
+    assert_eq!(bookmarks::list(&pool, real, 2.0).await.unwrap().len(), 1, "other episodes are copied");
+    assert_eq!(bookmarks::list(&pool, stand_in, 1.0).await.unwrap().len(), 3, "the stand-in rows stay");
+}
+
 #[tokio::test]
 async fn stand_in_rows_are_merged_into_the_anilist_id_once_it_is_known() {
     use anix_lib::catalogue::ids::{self, ExtIds, Site};

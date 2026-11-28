@@ -468,6 +468,7 @@ async fn merge_stand_ins(conn: &mut SqliteConnection) -> Result<(), AppError> {
     .execute(&mut *conn)
     .await?;
 
+    let bookmarks_before = crate::bookmarks::last_id(&mut *conn).await?;
     for (table, key) in ANIME_KEYED_TABLES {
         let columns: Vec<String> = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
             .fetch_all(&mut *conn)
@@ -500,6 +501,8 @@ async fn merge_stand_ins(conn: &mut SqliteConnection) -> Result<(), AppError> {
         .execute(&mut *conn)
         .await?;
     }
+    // Copied bookmarks keep the per-episode cap, like those added by hand.
+    crate::bookmarks::drop_over_cap(&mut *conn, bookmarks_before).await?;
     sqlx::query("UPDATE catalogue_merged_ids SET merged_at = ?1 WHERE merged_at = 0")
         .bind(current_unix_millis())
         .execute(&mut *conn)

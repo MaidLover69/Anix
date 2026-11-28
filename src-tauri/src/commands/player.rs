@@ -412,11 +412,7 @@ pub async fn read_subtitle_file(path: String) -> Result<String, String> {
     if bytes.contains(&0) {
         return Err("That file is not a subtitle file".to_string());
     }
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(e) => encoding_rs::WINDOWS_1252.decode(e.as_bytes()).0.into_owned(),
-    };
-    let vtt = crate::stream_proxy::subtitle_to_vtt(&text);
+    let vtt = crate::stream_proxy::subtitle_to_vtt(&crate::stream_proxy::decode_subtitle_text(bytes));
     if !vtt.contains("-->") {
         return Err("No subtitle lines were found in that file".to_string());
     }

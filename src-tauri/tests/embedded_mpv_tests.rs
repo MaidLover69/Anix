@@ -502,8 +502,11 @@ fn subtitle_line_jumps_take_only_one_step_either_way() {
     let step = |direction| plan(&action(&format!(r#"{{"action":"sub_step","direction":{direction}}}"#)), BASE);
     assert_eq!(step(1).unwrap(), vec![Op::Command(vec!["sub-step".into(), "1".into()])]);
     assert_eq!(step(-1).unwrap(), vec![Op::Command(vec!["sub-step".into(), "-1".into()])]);
-    // Zero is no step, and a big number would skip lines the viewer never saw.
-    for direction in [0, 2, -2, 100, i64::MAX] {
+    // Sub-step 0 is the line on screen (or the last one) starting now; a seek of 0 goes nowhere.
+    assert_eq!(step(0).unwrap(), vec![Op::Command(vec!["sub-step".into(), "0".into()])]);
+    assert!(seek(0).is_err(), "sub-seek 0 must be refused");
+    // A big number would skip lines the viewer never saw.
+    for direction in [2, -2, 100, i64::MAX, i64::MIN] {
         assert!(seek(direction).is_err(), "sub-seek {direction} must be refused");
         assert!(step(direction).is_err(), "sub-step {direction} must be refused");
     }

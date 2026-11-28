@@ -1450,3 +1450,71 @@ async fn the_preferred_subtitle_kind_wins_across_servers_and_no_preference_does_
     assert_eq!(first(&fallback), "soft/master.m3u8");
     assert!(started.elapsed() < std::time::Duration::from_secs(2), "no full grace: {:?}", started.elapsed());
 }
+
+/// A plugin holding a verified stream for its preferred-kind server stops at the attempt's
+/// time limit and hands over what it has, so the found stream is never thrown away as "timed out".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_stream_is_handed_over_before_the_attempt_runs_out() {
+    use anix_lib::models::AnimeQuery;
+    use anix_lib::providers::resolution::{VariantPref, HOLD_UNTIL, VARIANT};
+    use anix_lib::web_session::SessionUse;
+    let site = variant_fixture(Arc::new(Mutex::new(false))).await;
+    let registry = open(&scratch_dir("kinds-bound"));
+    registry.add_repo(&site.url("/repo/index.json")).await.unwrap();
+    let provider = registry.providers().into_iter().find(|p| p.name() == "kinds").unwrap();
+    let data = provider.get_episodes(&AnimeQuery::new(77, None, Some("Test Show"))).await.unwrap();
+    let episode = data.sub[0].clone();
+
+    let started = std::time::Instant::now();
+    let limit = tokio::time::Instant::now() + std::time::Duration::from_millis(300);
+    let lookup = provider.get_sources_with(&episode, Category::Sub, SessionUse::Existing);
+    let sources = VARIANT.scope(VariantPref::Hard, HOLD_UNTIL.scope(limit, lookup)).await.unwrap();
+    assert!(sources.streams[0].url.contains("/hls/soft/"), "the held soft stream: {:?}", sources.streams[0].url);
+    assert!(started.elapsed() < HARD_DELAY, "the hold ended at the limit: {:?}", started.elapsed());
+}
+
+/// Two plugins in the user's order: the first holds its soft stream while its hard server is
+/// still coming; the second answers at once. The first one's answer still wins.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plugin_holding_for_the_preferred_kind_keeps_its_place_in_the_users_order() {
+    const SLOW_HARD: std::time::Duration = std::time::Duration::from_millis(1500);
+    let site = Site::start(move |request: &Req| {
+        let base = format!("http://{}", request.header("host"));
+        let stream = |kind: &str, subtitles: serde_json::Value| {
+            Resp::json(json!({
+                "server": kind, "headers": { "Referer": format!("{}/site/", base) },
+                "videoSources": [{ "url": format!("{}/hls/{}/master.m3u8", base, kind), "type": "m3u8", "quality": "1080p", "label": kind, "subtitles": subtitles }]
+            }))
+        };
+        let soft_subs = || json!([{ "id": "en", "url": format!("{}/subs/en.vtt", base), "language": "English" }]);
+        let entry = |id: &str| json!({
+            "id": id, "name": id, "version": "1.0.0", "type": "onlinestream-provider", "language": "javascript",
+            "payloadURI": format!("plugins/{id}.js"), "userConfig": { "fields": [{ "name": "base", "default": base }] }
+        });
+        match request.route() {
+            "/repo/index.json" => Resp::json(json!([entry("first"), entry("second")])),
+            "/repo/plugins/first.js" => Resp::new(200, "text/javascript", FIXTURE_PLUGIN.replace("['alpha', 'beta']", "['soft', 'hard']")),
+            "/repo/plugins/second.js" => Resp::new(200, "text/javascript", FIXTURE_PLUGIN.replace("['alpha', 'beta']", "['plain']")),
+            "/site/search" => Resp::json(json!([{ "id": "right", "title": "Test Show", "year": 2020 }])),
+            "/site/episodes" => Resp::json(json!([{ "id": format!("{}|1", request.query("id")), "number": 1, "url": format!("{}/site/watch/1", base) }])),
+            "/site/server/soft" => stream("soft", soft_subs()),
+            "/site/server/plain" => stream("plain", soft_subs()),
+            "/site/server/hard" => {
+                std::thread::sleep(SLOW_HARD);
+                stream("hard", json!([]))
+            }
+            route if route.ends_with("/master.m3u8") => Resp::new(200, "application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nmedia.m3u8\n"),
+            route if route.ends_with("/media.m3u8") => Resp::new(200, "application/vnd.apple.mpegurl", "#EXTM3U\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n"),
+            route if route.ends_with("/seg0.ts") => Resp::new(200, "video/mp2t", vec![0x47u8; 188]),
+            _ => Resp::status(404),
+        }
+    })
+    .await;
+    let registry = open(&scratch_dir("kinds-order"));
+    registry.add_repo(&site.url("/repo/index.json")).await.unwrap();
+    let manager = manager(&registry).with_variant_preference_source(Arc::new(|| "hard".to_string()));
+    assert_eq!(manager.provider_names(), ["first", "second"]);
+    let sources = manager.get_sources_for_episode(77, None, 1.0, "sub", Some("Test Show".to_string()), None).await.unwrap();
+    assert_eq!(sources.provider.as_deref(), Some("first"), "the user's order decides");
+    assert!(sources.streams[0].url.contains("/hls/hard/"), "{:?}", sources.streams[0].url);
+}

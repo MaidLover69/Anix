@@ -79,10 +79,17 @@ tokio::task_local! {
     /// The height the current lookup wants, for a source that verifies its own streams and must
     /// order them before it does. Set around `get_sources_with`; read once before spawning.
     pub static WANTED: Option<u32>;
+    /// The latest moment the current attempt may hold a verified stream back while waiting
+    /// for the preferred subtitle kind: its time limit, less a moment to hand the stream over.
+    pub static HOLD_UNTIL: tokio::time::Instant;
 }
 
 pub fn current_variant() -> VariantPref {
     VARIANT.try_with(|v| *v).unwrap_or_default()
+}
+
+pub fn current_hold_until() -> Option<tokio::time::Instant> {
+    HOLD_UNTIL.try_with(|at| *at).ok()
 }
 
 pub fn current_wanted() -> Option<u32> {

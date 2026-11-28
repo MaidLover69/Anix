@@ -669,8 +669,17 @@ fn handle_local_video(request: Request, key: &str) {
     )));
 }
 
-/// A sidecar subtitle of a local file, as WebVTT.
-fn handle_local_subtitle(request: Request, key: &str) {
+/// Subtitle file bytes as text: UTF-8, else Windows-1252 (older European fansub files).
+pub fn decode_subtitle_text(bytes: Vec<u8>) -> String {
+    match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => encoding_rs::WINDOWS_1252.decode(e.as_bytes()).0.into_owned(),
+    }
+}
+
+/// A local subtitle file (a sidecar or a picked one), as WebVTT, or `raw` as the file itself
+/// in UTF-8 (mpv reads every format and keeps ASS styling).
+fn handle_local_subtitle(request: Request, key: &str, raw: bool) {
     use crate::local_media::{playable_path, PlayableKind};
 
     let Some(path) = playable_path(PlayableKind::Subtitle, key) else {
@@ -684,20 +693,24 @@ fn handle_local_subtitle(request: Request, key: &str) {
     }
     match std::fs::read(&path) {
         Ok(bytes) => {
-            let vtt = subtitle_to_vtt(&String::from_utf8_lossy(&bytes));
-            respond_bytes(request, 200, "text/vtt; charset=utf-8", vtt.into_bytes())
+            let text = decode_subtitle_text(bytes);
+            if raw {
+                return respond_bytes(request, 200, "text/plain; charset=utf-8", text.into_bytes());
+            }
+            respond_bytes(request, 200, "text/vtt; charset=utf-8", subtitle_to_vtt(&text).into_bytes())
         }
         Err(_) => respond_text(request, 404, "Not found"),
     }
 }
 
 /// `local/<key>` or `localsub/<key>` routed to its handler; any other endpoint is given back.
-fn route_local(request: Request, endpoint: &str) -> Option<Request> {
+/// `raw_subtitle` serves a subtitle file as it is instead of as WebVTT.
+fn route_local(request: Request, endpoint: &str, raw_subtitle: bool) -> Option<Request> {
     if let Some(key) = endpoint.strip_prefix("local/") {
         handle_local_video(request, key);
         None
     } else if let Some(key) = endpoint.strip_prefix("localsub/") {
-        handle_local_subtitle(request, key);
+        handle_local_subtitle(request, key, raw_subtitle);
         None
     } else {
         Some(request)
@@ -731,7 +744,7 @@ fn handle_request(request: Request, token: &str, proxy_base: &str, upstream: Ups
     // Playback keeps the background plugin check waiting.
     crate::providers::manager::note_lookup();
 
-    let Some(request) = route_local(request, endpoint) else {
+    let Some(request) = route_local(request, endpoint, false) else {
         return;
     };
 
@@ -755,7 +768,8 @@ fn handle_request(request: Request, token: &str, proxy_base: &str, upstream: Ups
         if !allowed {
             return respond_text(request, 404, "Not found");
         }
-        if let Some(request) = route_local(request, own) {
+        // mpv loads subtitles through `proxy` and reads the file itself.
+        if let Some(request) = route_local(request, own, endpoint == "proxy") {
             respond_text(request, 404, "Not found");
         }
         return;

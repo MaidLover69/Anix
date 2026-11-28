@@ -22,7 +22,7 @@ use crate::plugins::engine::{PluginError, PluginRuntime};
 use crate::plugins::intern;
 use crate::providers::languages::Languages;
 use crate::providers::common::{fix_url, fmt_ep, is_hls_url, json_id, json_number, subtitle_format};
-use crate::providers::resolution::{current_variant, current_wanted, order_streams, prefer_variant, variant_of, VariantPref};
+use crate::providers::resolution::{current_hold_until, current_variant, current_wanted, order_streams, prefer_variant, variant_of, VariantPref};
 use crate::providers::manager::{summarize_failures, verify_streams_in_order};
 use crate::providers::matching::{pick_best, Candidate};
 use crate::providers::AnimeProvider;
@@ -44,7 +44,7 @@ pub const SERVER_TIMEOUT: Duration = Duration::from_secs(20);
 const SERVER_CONCURRENCY: usize = 3;
 /// How long a verified server of the other subtitle kind waits for one of the preferred kind
 /// (Settings › Sources) before it is taken anyway.
-const VARIANT_GRACE: Duration = Duration::from_secs(3);
+pub const VARIANT_GRACE: Duration = Duration::from_secs(3);
 /// Titles a search is repeated with before the anime counts as not found.
 const MAX_SEARCH_TITLES: usize = 4;
 /// The server name used when a plugin lists none.
@@ -696,6 +696,7 @@ impl AnimeProvider for PluginProvider {
         // Task-locals do not reach spawned tasks: read once here and move the value in.
         let wanted = current_wanted();
         let variant = current_variant();
+        let hold_until = current_hold_until();
         let (events_tx, mut events) = mpsc::unbounded_channel::<ServerEvent>();
         let permits = Arc::new(Semaphore::new(SERVER_CONCURRENCY));
         let mut tasks = JoinSet::new();
@@ -753,7 +754,8 @@ impl AnimeProvider for PluginProvider {
                     }
                     if held.is_none() {
                         held = Some((index, ordered));
-                        deadline = Some(tokio::time::Instant::now() + VARIANT_GRACE);
+                        let grace = tokio::time::Instant::now() + VARIANT_GRACE;
+                        deadline = Some(hold_until.map_or(grace, |at| grace.min(at)));
                     }
                 }
                 ServerEvent::Verified(index, Err(reason)) => {
@@ -764,7 +766,7 @@ impl AnimeProvider for PluginProvider {
             }
             // Stop holding once no running server can still bring the preferred kind.
             let may_bring = |index: &usize| {
-                resolved.get(index).map_or(true, |sources| sources.streams.iter().any(|s| kind_in(sources, s) == variant))
+                resolved.get(index).is_none_or(|sources| sources.streams.iter().any(|s| kind_in(sources, s) == variant))
             };
             if held.is_some() && !unfinished.iter().any(may_bring) {
                 break;

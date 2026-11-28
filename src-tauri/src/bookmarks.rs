@@ -47,10 +47,40 @@ fn check_episode(anilist_id: i32, episode: f64) -> Result<(), AppError> {
     Ok(())
 }
 
+/// A label `add` would refuse: one with a control character.
+fn bad_label(row: &serde_json::Value) -> bool {
+    row.get("label").and_then(|l| l.as_str()).is_some_and(|l| l.chars().any(char::is_control))
+}
+
+/// The highest row id now; rows added after it get higher ones (the ids only grow).
+pub(crate) async fn last_id(conn: &mut SqliteConnection) -> Result<i64, AppError> {
+    Ok(sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM episode_bookmarks").fetch_one(conn).await?)
+}
+
+/// Removes the rows added after `before` that took an episode past its cap; the older ones
+/// (the profile's own) stay.
+pub(crate) async fn drop_over_cap(conn: &mut SqliteConnection, before: i64) -> Result<(), AppError> {
+    sqlx::query(
+        "DELETE FROM episode_bookmarks WHERE id > ?1 AND id IN (
+             SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY anilist_id, episode_number ORDER BY id) AS n
+                             FROM episode_bookmarks) WHERE n > ?2)",
+    )
+    .bind(before)
+    .bind(MAX_BOOKMARKS_PER_EPISODE as i64)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Restores bookmarks from a backup's rows (a JSON array): adds those this profile lacks (by
 /// anime, episode, time and label) with fresh row ids, so the profile's own bookmarks stay even
-/// where a row id is the same. Rows with values out of range are skipped.
+/// where a row id is the same. Rows `add` would refuse are skipped: values out of range, a
+/// label with a control character, and those past an episode's cap.
 pub async fn restore(conn: &mut SqliteConnection, rows_json: &str) -> Result<(), AppError> {
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(rows_json).map_err(|_| AppError::Parse("The backup's bookmarks are damaged.".to_string()))?;
+    let rows = serde_json::Value::Array(rows.into_iter().filter(|row| !bad_label(row)).collect()).to_string();
+    let before = last_id(&mut *conn).await?;
     sqlx::query(sqlx::AssertSqlSafe(format!(
         r#"
         INSERT INTO episode_bookmarks (anilist_id, episode_number, position_ms, label, created_at)
@@ -70,10 +100,10 @@ pub async fn restore(conn: &mut SqliteConnection, rows_json: &str) -> Result<(),
         max_ms = (MAX_SECONDS * 1000.0) as i64,
         max_label = MAX_LABEL_CHARS
     )))
-    .bind(rows_json)
-    .execute(conn)
+    .bind(rows)
+    .execute(&mut *conn)
     .await?;
-    Ok(())
+    drop_over_cap(conn, before).await
 }
 
 pub async fn list(pool: &SqlitePool, anilist_id: i32, episode: f64) -> Result<Vec<Bookmark>, AppError> {

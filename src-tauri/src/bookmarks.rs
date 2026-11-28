@@ -47,6 +47,35 @@ fn check_episode(anilist_id: i32, episode: f64) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Restores bookmarks from a backup's rows (a JSON array): adds those this profile lacks (by
+/// anime, episode, time and label) with fresh row ids, so the profile's own bookmarks stay even
+/// where a row id is the same. Rows with values out of range are skipped.
+pub async fn restore(conn: &mut SqliteConnection, rows_json: &str) -> Result<(), AppError> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        r#"
+        INSERT INTO episode_bookmarks (anilist_id, episode_number, position_ms, label, created_at)
+        SELECT b.a, b.e, b.p, b.l, b.c FROM (
+            SELECT json_extract(value, '$.anilist_id') AS a, json_extract(value, '$.episode_number') AS e,
+                   json_extract(value, '$.position_ms') AS p, COALESCE(json_extract(value, '$.label'), '') AS l,
+                   COALESCE(json_extract(value, '$.created_at'), 0) AS c
+            FROM json_each(?1)
+        ) AS b
+        WHERE typeof(b.a) = 'integer' AND b.a <> 0
+          AND typeof(b.e) IN ('integer', 'real') AND b.e >= 0
+          AND typeof(b.p) = 'integer' AND b.p BETWEEN 0 AND {max_ms}
+          AND typeof(b.l) = 'text' AND length(b.l) <= {max_label}
+          AND NOT EXISTS (SELECT 1 FROM episode_bookmarks AS o
+                          WHERE o.anilist_id = b.a AND o.episode_number = b.e AND o.position_ms = b.p AND o.label = b.l)
+        "#,
+        max_ms = (MAX_SECONDS * 1000.0) as i64,
+        max_label = MAX_LABEL_CHARS
+    )))
+    .bind(rows_json)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn list(pool: &SqlitePool, anilist_id: i32, episode: f64) -> Result<Vec<Bookmark>, AppError> {
     check_episode(anilist_id, episode)?;
     let rows = sqlx::query(

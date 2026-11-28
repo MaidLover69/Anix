@@ -2,6 +2,7 @@
 //! when sealed with a passphrase.
 
 use anix_lib::backup;
+use anix_lib::bookmarks;
 use anix_lib::db;
 use anix_lib::models::{CustomPlaylistItem, HistoryEntry};
 use serde_json::{json, Value};
@@ -86,6 +87,8 @@ async fn filled() -> Profile {
         added_at: 0,
     };
     db::add_items_to_custom_playlist(pool, &[item(1.0), item(2.0)]).await.unwrap();
+    bookmarks::add(pool, 1, 1.0, 95.5, "The fight").await.unwrap();
+    bookmarks::add(pool, 1, 2.0, 12.0, "").await.unwrap();
 
     let settings = json!({
         "theme": "mocha",
@@ -319,4 +322,24 @@ fn backup_file_name_dates_land_on_the_right_civil_day() {
     // 2100 is not a leap year: 28 February is followed by 1 March.
     assert_eq!(civil_date(47_540), "2100-02-28");
     assert_eq!(civil_date(47_541), "2100-03-01");
+}
+
+#[tokio::test]
+async fn restoring_bookmarks_adds_the_missing_ones_and_keeps_the_profiles_own() {
+    let source = filled().await;
+    let made = backup::create(&source.pool, &source.settings_path(), json!([]), None).await.unwrap();
+    let target = Profile::new().await;
+    // The target's own bookmark has the same row id as the backup's first one, but is another bookmark.
+    let own = bookmarks::add(&target.pool, 7, 3.0, 40.0, "Mine").await.unwrap();
+    assert_eq!(own.id, 1);
+
+    backup::restore(&target.pool, &target.settings_path(), &made, None).await.unwrap();
+    assert_eq!(bookmarks::list(&target.pool, 7, 3.0).await.unwrap().len(), 1, "the profile's own bookmark stays");
+    let first = bookmarks::list(&target.pool, 1, 1.0).await.unwrap();
+    assert_eq!((first.len(), first[0].position_ms, first[0].label.as_str()), (1, 95_500, "The fight"));
+    assert_eq!(count(&target.pool, "episode_bookmarks").await, 3);
+
+    // Restoring the same file again adds nothing twice.
+    backup::restore(&target.pool, &target.settings_path(), &made, None).await.unwrap();
+    assert_eq!(count(&target.pool, "episode_bookmarks").await, 3);
 }

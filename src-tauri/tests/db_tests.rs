@@ -488,6 +488,7 @@ async fn stand_in_rows_are_merged_into_the_anilist_id_once_it_is_known() {
         .execute(&pool)
         .await
         .unwrap();
+    anix_lib::bookmarks::add(&pool, stand_in, 2.0, 300.0, "Stand-in mark").await.unwrap();
     // And some under the real id: an older, shorter episode 2, and a finished episode 4.
     db::update_watch_progress(&pool, &history(real, 2.0, 60_000, duration, 2_000)).await.unwrap();
     db::update_watch_progress(&pool, &history(real, 4.0, 1_430_000, duration, 1_500)).await.unwrap();
@@ -516,6 +517,8 @@ async fn stand_in_rows_are_merged_into_the_anilist_id_once_it_is_known() {
         assert_eq!(continuing.iter().map(|e| e.anilist_id).collect::<Vec<_>>(), vec![real]);
         assert_eq!(db::get_watchlist(&pool).await.unwrap().iter().map(|e| e.anilist_id).collect::<Vec<_>>(), vec![real]);
         assert!(db::is_in_watchlist(&pool, real).await.unwrap());
+        let marks = anix_lib::bookmarks::list(&pool, real, 2.0).await.unwrap();
+        assert_eq!(marks.iter().map(|m| (m.position_ms, m.label.as_str())).collect::<Vec<_>>(), vec![(300_000, "Stand-in mark")]);
         assert_eq!(db::list_notification_bells(&pool).await.unwrap().iter().map(|b| b.media_id).collect::<Vec<_>>(), vec![real as i64]);
         assert!(db::get_watched_history(&pool).await.unwrap().iter().all(|row| row.anilist_id == real));
         assert_eq!(

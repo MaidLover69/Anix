@@ -401,7 +401,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), AppError> {
 /// The user's own data keyed by an anime id, as (table, id column). Links come before files
 /// (files refer to their link). Downloads, playlist items and the tracker queue are left out:
 /// their rows are single things (a file, a playlist entry, a push) that a copy would double.
-const ANIME_KEYED_TABLES: [(&str, &str); 9] = [
+const ANIME_KEYED_TABLES: [(&str, &str); 10] = [
     ("watch_history", "anilist_id"),
     ("watch_events", "anilist_id"),
     ("watchlist", "anilist_id"),
@@ -411,6 +411,7 @@ const ANIME_KEYED_TABLES: [(&str, &str); 9] = [
     ("release_checks", "media_id"),
     ("local_media_links", "anilist_id"),
     ("local_media_files", "anilist_id"),
+    ("episode_bookmarks", "anilist_id"),
 ];
 
 /// Copies what the user did under a stand-in id (an anime first known without its AniList id)

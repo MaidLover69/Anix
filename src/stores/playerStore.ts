@@ -3,6 +3,11 @@ import { persist } from 'zustand/middleware';
 import type { CustomPlaylistItem } from '../types';
 import type { ScreenFit } from '../components/player/playerLogic';
 import type { Anime4kPreset } from '../lib/anime4k';
+import { DEFAULT_STILL_WATCHING, normalizeStillWatching } from '../lib/stillWatching';
+import { DEFAULT_UP_NEXT_SECONDS, normalizeUpNextSeconds } from '../lib/upNext';
+import { SKIP_MODES, withFallbackSeconds } from '../lib/skipMode';
+import type { SkipKind, SkipMode } from '../lib/skipMode';
+import type { SleepTimer } from '../lib/sleepTimer';
 
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_BACKGROUND_OPACITY, DEFAULT_SUBTITLE_COLOR, isHexColor, migrateLegacyBackground } from '../lib/subtitleStyle';
 
@@ -33,7 +38,21 @@ interface PlayerState {
   /** A 2 px progress line at the bottom edge while the controls are hidden. */
   progressLine: boolean;
 
+  // End of an episode.
+  /** The "up next" card in the last seconds / the ending. */
+  upNextCard: boolean;
+  /** Countdown of the card, seconds. */
+  upNextSeconds: number;
+  /** Auto-advanced episodes without any input before "Still watching?" asks; 0 is Off. */
+  stillWatchingAfter: number;
+  /** What each skippable part does; a part not listed follows the old Settings switches. */
+  skipModes: Partial<Record<SkipKind, SkipMode>>;
+  /** Length of the jump offered when no skip times are known, per anime id; absent is 85 s. */
+  fallbackSeconds: Record<string, number>;
+
   // Kept for the running session only.
+  /** Sleep timer; not kept across launches. */
+  sleepTimer: SleepTimer;
   playbackRate: number;
   subtitleDelayMs: number;
   /** The window is the compact always-on-top mini-player. */
@@ -61,6 +80,12 @@ interface PlayerState {
   setShowRemaining: (show: boolean) => void;
   setProgressLine: (show: boolean) => void;
   setMiniPlayer: (mini: boolean) => void;
+  setUpNextCard: (on: boolean) => void;
+  setUpNextSeconds: (seconds: number) => void;
+  setStillWatchingAfter: (count: number) => void;
+  setSkipMode: (kind: SkipKind, mode: SkipMode) => void;
+  setFallbackSeconds: (anilistId: number, seconds: number) => void;
+  setSleepTimer: (timer: SleepTimer) => void;
   setCustomQueue: (items: CustomPlaylistItem[], startIndex?: number, playlistName?: string) => void;
   clearCustomQueue: () => void;
   jumpToCustomQueueIndex: (index: number) => CustomPlaylistItem | null;
@@ -85,6 +110,13 @@ export const usePlayerStore = create<PlayerState>()(
       showRemaining: false,
       progressLine: false,
 
+      upNextCard: true,
+      upNextSeconds: DEFAULT_UP_NEXT_SECONDS,
+      stillWatchingAfter: DEFAULT_STILL_WATCHING,
+      skipModes: {},
+      fallbackSeconds: {},
+
+      sleepTimer: null,
       playbackRate: 1,
       subtitleDelayMs: 0,
       miniPlayer: false,
@@ -114,6 +146,15 @@ export const usePlayerStore = create<PlayerState>()(
       setSubtitleDelayMs: (subtitleDelayMs) => set({ subtitleDelayMs }),
       setSecondarySubtitleFontSize: (secondarySubtitleFontSize) => set({ secondarySubtitleFontSize }),
       setMiniPlayer: (miniPlayer) => set({ miniPlayer }),
+      setUpNextCard: (upNextCard) => set({ upNextCard }),
+      setUpNextSeconds: (seconds) => set({ upNextSeconds: normalizeUpNextSeconds(seconds) }),
+      setStillWatchingAfter: (count) => set({ stillWatchingAfter: normalizeStillWatching(count) }),
+      setSkipMode: (kind, mode) => {
+        if (SKIP_MODES.includes(mode)) set({ skipModes: { ...get().skipModes, [kind]: mode } });
+      },
+      setFallbackSeconds: (anilistId, seconds) =>
+        set({ fallbackSeconds: withFallbackSeconds(get().fallbackSeconds, anilistId, seconds) }),
+      setSleepTimer: (sleepTimer) => set({ sleepTimer }),
       setScreenFit: (screenFit) => set({ screenFit }),
       setAnime4k: (anime4k) => set({ anime4k }),
       setShowRemaining: (showRemaining) => set({ showRemaining }),
@@ -168,6 +209,11 @@ export const usePlayerStore = create<PlayerState>()(
         anime4k: state.anime4k,
         showRemaining: state.showRemaining,
         progressLine: state.progressLine,
+        upNextCard: state.upNextCard,
+        upNextSeconds: state.upNextSeconds,
+        stillWatchingAfter: state.stillWatchingAfter,
+        skipModes: state.skipModes,
+        fallbackSeconds: state.fallbackSeconds,
       }),
     }
   )

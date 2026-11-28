@@ -351,6 +351,13 @@ async fn progress_is_kept_per_episode() {
     assert_eq!(db::get_episode_progress(&pool, 101, 3.0).await.unwrap(), None);
     assert_eq!(db::get_episode_progress(&pool, 999, 1.0).await.unwrap(), None);
 
+    // The list read for the player's episode drawer: every saved episode of one anime, in order.
+    assert_eq!(
+        db::get_episode_progress_list(&pool, 101).await.unwrap(),
+        vec![(1.0, 120_000, 1_440_000), (2.0, 450_000, 1_440_000), (12.5, 30_000, 600_000)]
+    );
+    assert!(db::get_episode_progress_list(&pool, 999).await.unwrap().is_empty());
+
     // Saving the same episode again updates its row instead of adding one.
     db::update_watch_progress(&pool, &history(101, 1.0, 300_000, 1_440_000, 4000)).await.unwrap();
     assert_eq!(db::get_episode_progress(&pool, 101, 1.0).await.unwrap(), Some((300_000, 1_440_000)));

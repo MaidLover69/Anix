@@ -3,6 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PlayerPlaylistDrawer } from '../components/PlayerPlaylistDrawer';
 import { ServerSelectDialog } from '../components/ServerSelectDialog';
 import { PlayerFeedback } from '../components/player/PlayerFeedback';
+import { StillWatchingDialog } from '../components/player/StillWatchingDialog';
+import type { UpNextInfo } from '../components/player/UpNextCard';
 import type { FeedbackMessage, PlayerFeedbackHandle } from '../components/player/PlayerFeedback';
 import type { EpisodeStep } from '../components/player/PlayerControls';
 import { PlayerStatus } from '../components/player/PlayerStatus';
@@ -17,7 +19,10 @@ import { useAnimeDetails } from '../hooks/useAniList';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { playerContainerClass } from '../lib/playerContainer';
 import { useMiniPlayerSession } from '../hooks/useMiniPlayer';
-import { useAnimeCatalogEpisodes, useEpisodes, useEpisodeSources } from '../hooks/useProviders';
+import { useQueryClient } from '@tanstack/react-query';
+import { episodeSourcesQuery, useAnimeCatalogEpisodes, useEpisodes, useEpisodeSources } from '../hooks/useProviders';
+import { useFranchiseOrder } from '../hooks/useFranchise';
+import { useEpisodeProgressList, useWatchedEpisodes } from '../hooks/useLibrary';
 import { useSiteVerification } from '../hooks/useSiteVerification';
 import { PLUGIN_SETTINGS_PATH, useStreamingProviders } from '../hooks/usePlugins';
 import { AUTO_PROVIDER, DEFAULT_SETTINGS, useFunMode, useMemeLevel, useSettings } from '../hooks/useSettings';
@@ -43,7 +48,11 @@ import { useHighModule } from '../components/meme/Meme';
 import { listen } from '@tauri-apps/api/event';
 import { applyProgress, progressSummary } from '../lib/sourceProgress';
 import type { LookupProgress, ProgressList } from '../lib/sourceProgress';
-import type { CustomPlaylistItem, EpisodeItem } from '../types';
+import { askStillWatching, afterAutoAdvance } from '../lib/stillWatching';
+import { fallbackSecondsFor, resolveSkipModes } from '../lib/skipMode';
+import { sequelEntry } from '../lib/upNext';
+import type { OrderDetails } from '../lib/watchOrder';
+import type { AnimeDetails, CustomPlaylistItem, EpisodeItem } from '../types';
 
 type Category = 'sub' | 'dub';
 
@@ -89,6 +98,42 @@ function queueTarget(item: CustomPlaylistItem): EpisodeTarget {
     label: t('watch.seriesEpisode', { title: item.series_title, number: item.episode_num }),
   };
 }
+
+interface Sequel {
+  /** The anime the finale belongs to. */
+  from: number;
+  id: number;
+  title: string;
+  cover: string | null;
+}
+
+/**
+ * Renders nothing; at a finale it reads the franchise order (a few detail lookups, so only
+ * mounted there) and reports the entry after this one that is not a side story.
+ */
+const SequelProbe: React.FC<{ anilistId: number; details: AnimeDetails; onFound: (sequel: Sequel | null) => void }> = ({
+  anilistId,
+  details,
+  onFound,
+}) => {
+  const { entries } = useFranchiseOrder(anilistId, details as unknown as OrderDetails);
+  const next = sequelEntry(entries);
+  const node = next?.node ?? null;
+  useEffect(() => {
+    onFound(
+      node
+        ? {
+            from: anilistId,
+            id: node.id,
+            title: node.title?.english || node.title?.userPreferred || node.title?.romaji || '',
+            cover: node.coverImage?.large || node.coverImage?.extraLarge || null,
+          }
+        : null
+    );
+    // Only the sequel's id decides: the node object is rebuilt whenever a lookup finishes.
+  }, [anilistId, node?.id, onFound]);
+  return null;
+};
 
 export const Watch: React.FC = () => {
   const { id, episodeNum } = useParams<{ id: string; episodeNum: string }>();
@@ -336,6 +381,9 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   if (servingProvider && servingDescription) seenStreams.current[`${servingProvider}:${category}`] = servingDescription;
 
   const proxyQuery = useStreamProxyBase();
+  // The episode drawer's watched marks and progress bars, from the watch history.
+  const watchedEpisodes = useWatchedEpisodes(anilistId).data;
+  const progressRows = useEpisodeProgressList(episodesOpen ? anilistId : null).data;
 
 
   // The serving provider's own list when it is known, otherwise the catalogue, otherwise
@@ -546,18 +594,132 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   const openEpisodes = useCallback(() => setEpisodesOpen(true), []);
 
   const autoPlayNext = usePlayerStore((s) => s.autoPlayNext);
+  const stillWatchingAfter = usePlayerStore((s) => s.stillWatchingAfter);
+  const storedSkipModes = usePlayerStore((s) => s.skipModes);
+  const fallbackMap = usePlayerStore((s) => s.fallbackSeconds);
+  const skipModes = useMemo(
+    () => resolveSkipModes(storedSkipModes, { intro: settings.skip_intro, outro: settings.skip_outro }),
+    [storedSkipModes, settings.skip_intro, settings.skip_outro]
+  );
+  const sleepEpisode = usePlayerStore((s) => s.sleepTimer?.kind === 'episode');
   // Meme mode Medium and up: the episode auto-play moves on to gets "EPISODE CLEAR / To be continued" on its loading screen,
   // since the end screen of the one that ended never shows.
   const [clearedKey, setClearedKey] = useState<string | null>(null);
   const cleared = fun && clearedKey === `${anilistId}:${episodeNumber}`;
-  const handleEnded = () => {
+
+  // "Still watching?": episodes that went on by themselves since the last key, mouse or touch input.
+  const autoAdvances = useRef(0);
+  const [asking, setAsking] = useState<EpisodeTarget | null>(null);
+  useEffect(() => {
+    const reset = () => {
+      autoAdvances.current = 0;
+    };
+    const events = ['keydown', 'pointerdown', 'pointermove', 'wheel'] as const;
+    events.forEach((name) => window.addEventListener(name, reset, { passive: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, reset));
+  }, []);
+
+  const startNext = (target: EpisodeTarget) => {
+    setClearedKey(`${target.anilistId}:${target.episode}`);
+    goTo(target, true);
+  };
+  /** The episode is over (or its end card ran out). True when it stopped to ask "Still watching?". */
+  const handleEnded = (): boolean => {
+    // "Stop after this episode": it ends here, and the timer is spent.
+    if (sleepEpisode) {
+      usePlayerStore.getState().setSleepTimer(null);
+      notify({ text: t('playerEnd.sleepStopped') });
+      return false;
+    }
     // Queued episodes always continue; otherwise the auto-play-next preference decides.
     // At the last episode there is no target and nothing happens.
-    if (nextTarget && (nextTarget.queued || autoPlayNext)) {
-      setClearedKey(`${nextTarget.anilistId}:${nextTarget.episode}`);
-      goTo(nextTarget, true);
+    if (!nextTarget || !(nextTarget.queued || autoPlayNext)) return false;
+    if (!nextTarget.queued && askStillWatching(autoAdvances.current, stillWatchingAfter)) {
+      setAsking(nextTarget);
+      return true;
     }
+    autoAdvances.current = afterAutoAdvance(autoAdvances.current, !!nextTarget.queued);
+    startNext(nextTarget);
+    return false;
   };
+
+  // Look-ahead: while the ending plays the next episode's streams are asked for, with the key and
+  // function the next screen reads them with, so Play now starts the video instead of a loading
+  // screen. Once per episode and audio; not for a title other than this one (a playlist), a local
+  // file or a screen with no extension to ask.
+  const queryClient = useQueryClient();
+  const lookedAhead = useRef(new Set<string>());
+  const lookAhead = () => {
+    const target = nextTarget;
+    if (!target || target.anilistId !== anilistId || !details || !settingsReady || !providers.settled || noPlugins) return;
+    if (routeProvider === LOCAL_PROVIDER) return;
+    const nextCategory = target.category ?? category;
+    const marker = `${anilistId}:${target.episode}:${nextCategory}`;
+    if (lookedAhead.current.has(marker)) return;
+    if (
+      playsFromFile({
+        hasLocalFile: localMedia.hasEpisode(target.episode),
+        explicitProvider,
+        rememberedProvider: remembered?.provider,
+        preferredProvider: settings.preferred_provider,
+      })
+    ) {
+      return;
+    }
+    lookedAhead.current.add(marker);
+    // What the next screen will ask: the server serving now becomes its hint (as in `goTo`).
+    const hint = !localRequested && nextCategory === category ? servingProvider : null;
+    const preferred =
+      unpaused(knownProvider(hint)) ??
+      unpaused(remembered?.category === nextCategory ? knownProvider(remembered.provider) : null) ??
+      unpaused(knownProvider(settings.preferred_provider));
+    const provider = explicitProvider ?? preferred;
+    queryClient
+      .prefetchQuery(
+        episodeSourcesQuery({
+          anilistId,
+          malId,
+          episodeNumber: target.episode,
+          category: nextCategory,
+          titleRomaji,
+          provider,
+          fallbackToAny: explicitProvider === null && preferred !== null,
+        })
+      )
+      .catch(() => lookedAhead.current.delete(marker));
+  };
+
+  // What the end card offers: the next episode, or at a finale (not an airing show) the sequel's first.
+  const [sequel, setSequel] = useState<Sequel | null>(null);
+  const finale = !nextTarget && !!details && details.status !== 'RELEASING' && !details.nextAiringEpisode;
+  const upNext = ((): UpNextInfo | null => {
+    if (nextTarget) {
+      const episode = nextTarget.anilistId === anilistId ? episodes.find((ep) => sameEpisode(ep.number, nextTarget.episode)) : null;
+      const title = episode?.title?.trim();
+      return {
+        kind: 'episode',
+        label: nextTarget.label,
+        title: title && !/^episode\s+[\d.]+$/i.test(title) ? title : null,
+        image: episode?.image ?? null,
+        auto: nextTarget.queued === true || autoPlayNext,
+        play: () => startNext(nextTarget),
+      };
+    }
+    if (finale && sequel && sequel.from === anilistId) {
+      return {
+        kind: 'sequel',
+        label: sequel.title,
+        title: t('playerEnd.sequelFirst'),
+        image: sequel.cover,
+        auto: false,
+        play: () => {
+          continuingRef.current = true;
+          navigate(watchPath(sequel.id, 1, category, null, 'auto'), { replace: true });
+        },
+      };
+    }
+    return null;
+  })();
 
   const previousStep: EpisodeStep | null = previousTarget && {
     label: t('watch.previousStep', { label: previousTarget.label }),
@@ -755,7 +917,8 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
           proxyBase={proxyQuery.data}
           loadKey={localRequested ? localQuery.dataUpdatedAt : sourcesQuery.dataUpdatedAt}
           autoplay={settings.autoplay || continuingRef.current}
-          autoSkip={{ intro: settings.skip_intro, outro: settings.skip_outro }}
+          skipModes={skipModes}
+          fallbackSeconds={fallbackSecondsFor(fallbackMap, anilistId)}
           externalPlayer={settings.external_player === 'vlc' ? 'vlc' : 'mpv'}
           engineKind={useMpv ? 'mpv' : 'web'}
           onEngineFail={handleMpvFail}
@@ -765,6 +928,8 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
           next={nextStep}
           queuedCount={pendingQueue.length}
           onEnded={handleEnded}
+          upNext={upNext}
+          onLookAhead={lookAhead}
           onBack={handleBack}
           onOpenEpisodes={openEpisodes}
           onOpenServers={openServers}
@@ -791,10 +956,29 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
 
       <PlayerFeedback ref={feedbackRef} />
 
+      {!nextTarget && finale && playable && details && (
+        <SequelProbe key={anilistId} anilistId={anilistId} details={details} onFound={setSequel} />
+      )}
+
+      <StillWatchingDialog
+        isOpen={asking !== null}
+        label={asking?.label ?? ''}
+        onContinue={() => {
+          const target = asking;
+          autoAdvances.current = 0;
+          setAsking(null);
+          if (target) startNext(target);
+        }}
+        onStop={() => setAsking(null)}
+        container={container}
+      />
+
       <PlayerPlaylistDrawer
         isOpen={episodesOpen}
         onClose={() => setEpisodesOpen(false)}
         episodes={episodes}
+        watchedEpisodes={watchedEpisodes}
+        progressRows={progressRows}
         currentEpisodeNumber={episodeNumber}
         onSelectEpisode={(episode) =>
           goTo({ anilistId, episode, category: null, label: t('common.episodeNumber', { number: episode }) })

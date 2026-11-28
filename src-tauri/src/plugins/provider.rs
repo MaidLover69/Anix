@@ -232,6 +232,7 @@ fn parse_skip(server: &Value) -> Option<SkipTimes> {
         intro_end,
         outro_start,
         outro_end,
+        ..SkipTimes::default()
     })
 }
 

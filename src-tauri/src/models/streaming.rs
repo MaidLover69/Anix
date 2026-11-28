@@ -174,6 +174,16 @@ pub struct SkipTimes {
     pub intro_end: Option<f64>,
     pub outro_start: Option<f64>,
     pub outro_end: Option<f64>,
+    /// The "previously on" part at the start (AniSkip `recap`).
+    #[serde(default)]
+    pub recap_start: Option<f64>,
+    #[serde(default)]
+    pub recap_end: Option<f64>,
+    /// An ending that plays over story content (AniSkip `mixed-ed`): not a skippable ending.
+    #[serde(default)]
+    pub mixed_outro_start: Option<f64>,
+    #[serde(default)]
+    pub mixed_outro_end: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

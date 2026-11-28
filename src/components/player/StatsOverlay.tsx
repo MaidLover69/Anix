@@ -98,6 +98,8 @@ export const StatsOverlay: React.FC<StatsOverlayProps> = ({ engine, videoRef, se
     <div
       role="region"
       aria-label={t('playerPicture.statsTitle')}
+      // The player root is left to right; the text in this card follows the page.
+      dir={document.documentElement.dir || 'ltr'}
       className="absolute left-4 top-20 z-30 max-w-[min(22rem,80%)] rounded-md bg-black/80 px-3 py-2 text-xs text-white [text-shadow:none]"
     >
       <div className="mb-1 flex items-center justify-between gap-3">

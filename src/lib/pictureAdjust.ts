@@ -75,6 +75,18 @@ const round4 = (value: number) => Math.round(value * 10000) / 10000;
  * choice stretches the picture within the window.
  */
 export function viewTransform(view: PictureView, naturalRatio: number): string {
+  const [sx, sy] = viewScale(view, naturalRatio);
+  const move = view.panX !== 0 || view.panY !== 0;
+  const scaled = sx !== 1 || sy !== 1;
+  const parts = [
+    move && `translate(${Math.round(view.panX * 1000) / 10}%, ${Math.round(view.panY * 1000) / 10}%)`,
+    scaled && `scale(${round4(sx)}, ${round4(sy)})`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' ') : 'none';
+}
+
+/** The picture's scale on each axis: the forced shape times the zoom. */
+function viewScale(view: PictureView, naturalRatio: number): [number, number] {
   let sx = 1;
   let sy = 1;
   if (view.aspect !== 'original' && naturalRatio > 0 && Number.isFinite(naturalRatio)) {
@@ -82,11 +94,21 @@ export function viewTransform(view: PictureView, naturalRatio: number): string {
     if (k < 1) sx = k;
     else sy = 1 / k;
   }
-  const move = view.panX !== 0 || view.panY !== 0;
-  const scaled = view.zoom !== 1 || sx !== 1 || sy !== 1;
-  const parts = [
-    move && `translate(${Math.round(view.panX * 1000) / 10}%, ${Math.round(view.panY * 1000) / 10}%)`,
-    scaled && `scale(${round4(sx * view.zoom)}, ${round4(sy * view.zoom)})`,
-  ].filter(Boolean);
-  return parts.length ? parts.join(' ') : 'none';
+  return [sx * view.zoom, sy * view.zoom];
+}
+
+/**
+ * The inverse of `viewTransform` for the web player's subtitle area (`width` x `height`, the
+ * `<video>` box in px, origin top left): the cues sit inside the `<video>`, so without it they
+ * would be zoomed and moved out of the player with the picture.
+ */
+export function cueTransform(view: PictureView, naturalRatio: number, width: number, height: number): string {
+  if (viewTransform(view, naturalRatio) === 'none' || !(width > 0 && height > 0)) return 'none';
+  const [sx, sy] = viewScale(view, naturalRatio);
+  const [a, d] = [1 / round4(sx), 1 / round4(sy)];
+  // Pan as rounded by viewTransform, so the two cancel out exactly.
+  const [px, py] = [Math.round(view.panX * 1000) / 1000, Math.round(view.panY * 1000) / 1000];
+  const e = (width / 2) * (1 - a) - px * width * a;
+  const f = (height / 2) * (1 - d) - py * height * d;
+  return `matrix(${round4(a)}, 0, 0, ${round4(d)}, ${round4(e)}, ${round4(f)})`;
 }

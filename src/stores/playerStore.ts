@@ -11,7 +11,7 @@ import type { SleepTimer } from '../lib/sleepTimer';
 import { clampAdjust, NO_ADJUST } from '../lib/pictureAdjust';
 import type { PictureAdjust } from '../lib/pictureAdjust';
 import { forgetChoices, withChoice } from '../lib/showChoices';
-import type { ShowChoiceMap, ShowChoices } from '../lib/showChoices';
+import type { ChoiceCategory, ShowChoiceMap, ShowChoices } from '../lib/showChoices';
 
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_BACKGROUND_OPACITY, DEFAULT_SUBTITLE_COLOR, isHexColor, migrateLegacyBackground } from '../lib/subtitleStyle';
 
@@ -105,7 +105,7 @@ interface PlayerState {
   setSkipMode: (kind: SkipKind, mode: SkipMode) => void;
   setFallbackSeconds: (anilistId: number, seconds: number) => void;
   setSleepTimer: (timer: SleepTimer) => void;
-  setShowChoice: (anilistId: number, patch: ShowChoices) => void;
+  setShowChoice: (anilistId: number, category: ChoiceCategory, patch: ShowChoices) => void;
   forgetShowChoices: (anilistId: number) => void;
   setRewindSubtitles: (on: boolean) => void;
   setCustomQueue: (items: CustomPlaylistItem[], startIndex?: number, playlistName?: string) => void;
@@ -183,7 +183,7 @@ export const usePlayerStore = create<PlayerState>()(
       setFallbackSeconds: (anilistId, seconds) =>
         set({ fallbackSeconds: withFallbackSeconds(get().fallbackSeconds, anilistId, seconds) }),
       setSleepTimer: (sleepTimer) => set({ sleepTimer }),
-      setShowChoice: (anilistId, patch) => set({ showChoices: withChoice(get().showChoices, anilistId, patch) }),
+      setShowChoice: (anilistId, category, patch) => set({ showChoices: withChoice(get().showChoices, anilistId, patch, category) }),
       forgetShowChoices: (anilistId) => set({ showChoices: forgetChoices(get().showChoices, anilistId) }),
       setRewindSubtitles: (rewindSubtitles) => set({ rewindSubtitles }),
       setScreenFit: (screenFit) => set({ screenFit }),

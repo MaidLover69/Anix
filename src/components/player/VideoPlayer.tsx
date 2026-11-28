@@ -426,6 +426,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const episodeLoad = `${anilistId}:${episodeNumber}:${loadKey}`;
   const showChoices = useShowChoices({
     anilistId,
+    category,
     episodeKey: episodeLoad,
     ready: engine.phase === 'ready',
     subtitleOptions: subtitles.options,

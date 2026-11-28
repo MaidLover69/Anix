@@ -203,6 +203,9 @@ During playback:
 | <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>G</kbd> | Subtitles smaller / bigger |
 | <kbd>R</kbd> / <kbd>T</kbd> | Subtitles up / down |
 | <kbd>A</kbd> | A-B loop: set the start, set the end, clear |
+| <kbd>;</kbd> / <kbd>'</kbd> | Previous / next subtitle line |
+| <kbd>Y</kbd> / <kbd>Shift</kbd> + <kbd>Y</kbd> | Subtitles: this line / the next line starts now |
+| <kbd>B</kbd> | Add a bookmark at this time |
 | <kbd>I</kbd> | Mini-player |
 | <kbd>S</kbd> | Skip intro / outro (or +85 s when no skip times are known) |
 | <kbd>Enter</kbd> / <kbd>Esc</kbd> | Skip now / cancel while the skip countdown runs |

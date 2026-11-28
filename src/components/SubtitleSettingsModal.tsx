@@ -34,6 +34,8 @@ interface SubtitleSettingsModalProps {
   container?: HTMLElement | null;
   /** Embedded mpv draws the subtitles itself: colours and dropped files are web-player only. */
   engine?: 'web' | 'mpv';
+  /** More tools under the subtitle list (file picker, line syncing, remembered choices). */
+  tools?: React.ReactNode;
 }
 
 const COLOR_OPTIONS = [
@@ -83,6 +85,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
   onToggleCategory,
   container,
   engine = 'web',
+  tools,
 }) => {
   const subtitleFontSize = usePlayerStore((s) => s.subtitleFontSize);
   const setSubtitleFontSize = usePlayerStore((s) => s.setSubtitleFontSize);
@@ -159,6 +162,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                   {t('subtitleSettingsModal.dropHint')}
                 </p>
               )}
+              {tools}
             </section>
 
             {onSelectSecondary && secondarySubtitles.length > 0 && (

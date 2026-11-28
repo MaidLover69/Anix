@@ -748,7 +748,7 @@ fn handle_request(request: Request, token: &str, proxy_base: &str, upstream: Ups
     if let Some(own) = target.as_str().strip_prefix(proxy_base).and_then(|r| r.strip_prefix('/')) {
         let own = own.split(['?', '#']).next().unwrap_or("");
         let allowed = match endpoint {
-            "proxy" => own.starts_with("local/"),
+            "proxy" => own.starts_with("local/") || own.starts_with("localsub/"),
             "subtitle" => own.starts_with("localsub/"),
             _ => false,
         };

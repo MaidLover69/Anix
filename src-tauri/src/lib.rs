@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod backup;
+pub mod bookmarks;
 pub mod cache;
 pub mod catalogue;
 pub mod clients;
@@ -294,6 +295,10 @@ pub fn run() {
             // Player
             commands::launch_external_player,
             commands::read_subtitle_file,
+            commands::pick_subtitle_file,
+            commands::list_bookmarks,
+            commands::add_bookmark,
+            commands::delete_bookmark,
             mpris::mpris_update,
             mpris::mpris_clear,
             // Watch party

@@ -8,6 +8,8 @@ import { DEFAULT_UP_NEXT_SECONDS, normalizeUpNextSeconds } from '../lib/upNext';
 import { SKIP_MODES, withFallbackSeconds } from '../lib/skipMode';
 import type { SkipKind, SkipMode } from '../lib/skipMode';
 import type { SleepTimer } from '../lib/sleepTimer';
+import { forgetChoices, withChoice } from '../lib/showChoices';
+import type { ShowChoiceMap, ShowChoices } from '../lib/showChoices';
 
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_BACKGROUND_OPACITY, DEFAULT_SUBTITLE_COLOR, isHexColor, migrateLegacyBackground } from '../lib/subtitleStyle';
 
@@ -50,6 +52,12 @@ interface PlayerState {
   /** Length of the jump offered when no skip times are known, per anime id; absent is 85 s. */
   fallbackSeconds: Record<string, number>;
 
+  // Tracks.
+  /** Per show (by anime id): the audio track, subtitle track and delay the viewer chose. Bounded; see `showChoices.ts`. */
+  showChoices: ShowChoiceMap;
+  /** A short jump back shows the subtitles for 10 seconds when they are off. */
+  rewindSubtitles: boolean;
+
   // Kept for the running session only.
   /** Sleep timer; not kept across launches. */
   sleepTimer: SleepTimer;
@@ -86,6 +94,9 @@ interface PlayerState {
   setSkipMode: (kind: SkipKind, mode: SkipMode) => void;
   setFallbackSeconds: (anilistId: number, seconds: number) => void;
   setSleepTimer: (timer: SleepTimer) => void;
+  setShowChoice: (anilistId: number, patch: ShowChoices) => void;
+  forgetShowChoices: (anilistId: number) => void;
+  setRewindSubtitles: (on: boolean) => void;
   setCustomQueue: (items: CustomPlaylistItem[], startIndex?: number, playlistName?: string) => void;
   clearCustomQueue: () => void;
   jumpToCustomQueueIndex: (index: number) => CustomPlaylistItem | null;
@@ -115,6 +126,9 @@ export const usePlayerStore = create<PlayerState>()(
       stillWatchingAfter: DEFAULT_STILL_WATCHING,
       skipModes: {},
       fallbackSeconds: {},
+
+      showChoices: {},
+      rewindSubtitles: false,
 
       sleepTimer: null,
       playbackRate: 1,
@@ -155,6 +169,9 @@ export const usePlayerStore = create<PlayerState>()(
       setFallbackSeconds: (anilistId, seconds) =>
         set({ fallbackSeconds: withFallbackSeconds(get().fallbackSeconds, anilistId, seconds) }),
       setSleepTimer: (sleepTimer) => set({ sleepTimer }),
+      setShowChoice: (anilistId, patch) => set({ showChoices: withChoice(get().showChoices, anilistId, patch) }),
+      forgetShowChoices: (anilistId) => set({ showChoices: forgetChoices(get().showChoices, anilistId) }),
+      setRewindSubtitles: (rewindSubtitles) => set({ rewindSubtitles }),
       setScreenFit: (screenFit) => set({ screenFit }),
       setAnime4k: (anime4k) => set({ anime4k }),
       setShowRemaining: (showRemaining) => set({ showRemaining }),
@@ -214,6 +231,8 @@ export const usePlayerStore = create<PlayerState>()(
         stillWatchingAfter: state.stillWatchingAfter,
         skipModes: state.skipModes,
         fallbackSeconds: state.fallbackSeconds,
+        showChoices: state.showChoices,
+        rewindSubtitles: state.rewindSubtitles,
       }),
     }
   )

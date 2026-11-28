@@ -359,3 +359,18 @@ fn subtitle_style_maps_to_fixed_properties_and_refuses_bad_values() {
     assert!(one(Action::SetSubBackColor { color: "#000000".into(), opacity: f64::NAN }).is_err());
     assert!(serde_json::from_str::<Action>(r##"{"action":"set_sub_color","color":"#ffffff"}"##).is_ok());
 }
+
+#[test]
+fn subtitle_line_jumps_take_only_one_step_either_way() {
+    let seek = |direction| plan(&action(&format!(r#"{{"action":"sub_seek","direction":{direction}}}"#)), BASE);
+    assert_eq!(seek(1).unwrap(), vec![Op::Command(vec!["sub-seek".into(), "1".into()])]);
+    assert_eq!(seek(-1).unwrap(), vec![Op::Command(vec!["sub-seek".into(), "-1".into()])]);
+    let step = |direction| plan(&action(&format!(r#"{{"action":"sub_step","direction":{direction}}}"#)), BASE);
+    assert_eq!(step(1).unwrap(), vec![Op::Command(vec!["sub-step".into(), "1".into()])]);
+    assert_eq!(step(-1).unwrap(), vec![Op::Command(vec!["sub-step".into(), "-1".into()])]);
+    // Zero is no step, and a big number would skip lines the viewer never saw.
+    for direction in [0, 2, -2, 100, i64::MAX] {
+        assert!(seek(direction).is_err(), "sub-seek {direction} must be refused");
+        assert!(step(direction).is_err(), "sub-step {direction} must be refused");
+    }
+}

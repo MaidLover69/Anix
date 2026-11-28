@@ -90,16 +90,48 @@ async fn a_picked_file_that_is_not_text_subtitles_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn both_proxy_routes_serve_a_registered_subtitle_but_not_an_unregistered_one() {
     let base = anix_lib::stream_proxy::start().expect("proxy starts");
-    let path = temp_file("q.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHello\n");
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n";
+    let path = temp_file("q.srt", srt.as_bytes());
     let item = picked_subtitle_item(&path, &base).await.unwrap();
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let via = |route: &str, target: &str| format!("{base}/{route}?url={}", encode(target));
     for route in ["proxy", "subtitle"] {
         let ok = client.get(via(route, &item.url)).send().await.unwrap();
         assert_eq!(ok.status(), 200, "{route}");
-        assert!(ok.text().await.unwrap().starts_with("WEBVTT"), "{route}");
+        let body = ok.text().await.unwrap();
+        // mpv reads the file itself; the web player gets WebVTT.
+        if route == "proxy" {
+            assert_eq!(body, srt);
+        } else {
+            assert!(body.starts_with("WEBVTT"), "{route}");
+        }
         let missing = format!("{base}/localsub/{}", "0".repeat(32));
         assert_eq!(client.get(via(route, &missing)).send().await.unwrap().status(), 404, "{route}");
+        let not_a_key = format!("{base}/localsub/{}", path.display());
+        assert_eq!(client.get(via(route, &not_a_key)).send().await.unwrap().status(), 404, "{route}: a path is no key");
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A picked file is served with the decoding the picker checked it with (UTF-8, else
+/// Windows-1252), and mpv gets the ASS file itself so its styling stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_legacy_encoded_ass_file_keeps_its_letters_and_its_styling() {
+    let base = anix_lib::stream_proxy::start().expect("proxy starts");
+    let ass = b"[Script Info]\nTitle: x\n\n[V4+ Styles]\nStyle: Default,Arial,20\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\i1}Caf\xe9\n";
+    let path = temp_file("r.ass", ass);
+    let item = picked_subtitle_item(&path, &base).await.unwrap();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let get = |url: String| {
+        let client = client.clone();
+        async move { client.get(url).send().await.unwrap().text().await.unwrap() }
+    };
+    let raw = get(format!("{base}/proxy?url={}", encode(&item.url))).await;
+    assert!(raw.starts_with("[Script Info]"), "{raw}");
+    assert!(raw.contains("[V4+ Styles]") && raw.contains("{\\i1}Café"), "{raw}");
+    for url in [format!("{base}/subtitle?url={}", encode(&item.url)), item.url.clone()] {
+        let vtt = get(url).await;
+        assert!(vtt.starts_with("WEBVTT") && vtt.contains("Café") && !vtt.contains('\u{FFFD}'), "{vtt}");
     }
     std::fs::remove_file(&path).unwrap();
 }

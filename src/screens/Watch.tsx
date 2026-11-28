@@ -15,6 +15,7 @@ import { sameEpisode } from '../components/player/format';
 import { errorMessage, localizeError, rawErrorMessage } from '../components/ui/ErrorState';
 import { useAnimeDetails } from '../hooks/useAniList';
 import { useFullscreen } from '../hooks/useFullscreen';
+import { playerContainerClass } from '../lib/playerContainer';
 import { useMiniPlayerSession } from '../hooks/useMiniPlayer';
 import { useAnimeCatalogEpisodes, useEpisodes, useEpisodeSources } from '../hooks/useProviders';
 import { useSiteVerification } from '../hooks/useSiteVerification';
@@ -731,7 +732,7 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   return (
     <div
       ref={setContainer}
-      className={`dark-scope overflow-hidden ${useMpv && playable ? '' : 'bg-black'} ${miniPlayer ? 'fixed inset-0 z-[1000]' : 'relative h-full w-full'}`}
+      className={playerContainerClass({ mpvPlaying: useMpv && playable, mini: !!miniPlayer, fullscreen: isFullscreen })}
     >
       {playable && sources && proxyQuery.data ? (
         <VideoPlayer

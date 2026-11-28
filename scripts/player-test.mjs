@@ -263,3 +263,34 @@ console.log('stall watchdog: ok');
   assert.equal(progressSummary(many).asking.length, MAX_NAMES);
   console.log('lookup progress: ok');
 }
+
+// R1: what the engine starts with is read when loading first begins, not when it was mounted:
+// the saved position arrives after the first render.
+{
+  const { latchStart } = await import('../src/lib/startLatch.ts');
+  const before = latchStart(null, { startAt: 0 }, false);
+  assert.deepEqual(before, { value: { startAt: 0 }, latched: false }, 'still waiting for the saved position');
+  const fresh = latchStart(before, { startAt: 754 }, false);
+  assert.equal(fresh.value.startAt, 754, 'the position that arrives while loading has not begun is taken');
+  const begun = latchStart(fresh, { startAt: 754 }, true);
+  assert.equal(begun.latched, true, 'loading begins');
+  const later = latchStart(begun, { startAt: 12 }, true);
+  assert.equal(later.value.startAt, 754, 'a later position (a stream retry) does not replace it');
+  console.log('resume start latch: ok');
+}
+
+// F1: the player's container keeps the fullscreen class whenever its other classes change. With
+// embedded mpv the background class flips at every episode change; React then rewrites the whole
+// `class` attribute, so a class added by hand was lost and everything on the page stayed hidden.
+{
+  const { playerContainerClass, FULLSCREEN_CLASS } = await import('../src/lib/playerContainer.ts');
+  for (const mpvPlaying of [true, false]) {
+    for (const mini of [true, false]) {
+      assert.ok(playerContainerClass({ mpvPlaying, mini, fullscreen: true }).split(' ').includes(FULLSCREEN_CLASS), `fullscreen class stays (mpv playing ${mpvPlaying}, mini ${mini})`);
+      assert.ok(!playerContainerClass({ mpvPlaying, mini, fullscreen: false }).split(' ').includes(FULLSCREEN_CLASS), 'no fullscreen class when not fullscreen');
+    }
+  }
+  assert.ok(!playerContainerClass({ mpvPlaying: true, mini: false, fullscreen: false }).includes('bg-black'), 'mpv shows through while it plays');
+  assert.ok(playerContainerClass({ mpvPlaying: false, mini: false, fullscreen: false }).includes('bg-black'), 'a loading screen is black');
+  console.log('player container class: ok');
+}

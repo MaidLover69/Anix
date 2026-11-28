@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { hasOpenModal } from '../components/ui/Modal';
 import { useUIStore } from '../stores/uiStore';
 import { HOLD_MS } from '../components/player/playerLogic';
+import { digitFraction } from '../lib/playerKeys';
 
 export interface PlayerShortcutActions {
   togglePlay: () => void;
@@ -18,6 +19,20 @@ export interface PlayerShortcutActions {
   /** Holding Space: play fast until it is let go. */
   holdStart: () => void;
   holdEnd: () => void;
+  /** `C`: subtitles on or off. */
+  toggleSubtitles: () => void;
+  /** 0-9, Home, End: jump to this fraction (0 to 1) of the episode. */
+  jumpTo: (fraction: number) => void;
+  /** Backspace: back to normal speed. */
+  resetSpeed: () => void;
+  /** `z` / `Shift+Z`: subtitles 0.1 s earlier (-1) or later (1). */
+  subtitleDelayBy: (direction: 1 | -1) => void;
+  /** `Shift+G` / `Shift+F`: bigger (1) or smaller (-1) subtitles. */
+  subtitleSizeBy: (direction: 1 | -1) => void;
+  /** `R` / `T`: subtitles up (1) or down (-1). */
+  subtitleHeightBy: (direction: 1 | -1) => void;
+  /** `A`: set loop start, set loop end, clear. */
+  cycleAbLoop: () => void;
   /** Enter / Esc while the skip countdown runs; true when there was one. */
   confirmSkip: () => boolean;
   cancelSkip: () => boolean;
@@ -101,8 +116,37 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
           handled = !isActivatable(e.target) && a.confirmSkip();
           break;
         case 'f':
-          if (e.shiftKey) handled = false;
+          if (e.shiftKey) a.subtitleSizeBy(-1);
           else if (!e.repeat) a.toggleFullscreen();
+          break;
+        case 'g':
+          if (e.shiftKey) a.subtitleSizeBy(1);
+          else handled = false;
+          break;
+        case 'c':
+          if (e.shiftKey) handled = false;
+          else if (!e.repeat) a.toggleSubtitles();
+          break;
+        case 'a':
+          if (e.shiftKey) handled = false;
+          else if (!e.repeat) a.cycleAbLoop();
+          break;
+        case 'z':
+          a.subtitleDelayBy(e.shiftKey ? 1 : -1);
+          break;
+        case 'r':
+        case 't':
+          if (e.shiftKey) handled = false;
+          else a.subtitleHeightBy(key === 'r' ? 1 : -1);
+          break;
+        case 'Backspace':
+          if (!e.repeat) a.resetSpeed();
+          break;
+        case 'Home':
+          if (!e.repeat) a.jumpTo(0);
+          break;
+        case 'End':
+          if (!e.repeat) a.jumpTo(1);
           break;
         case 'm':
           if (e.shiftKey) handled = false;
@@ -147,8 +191,11 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
           if (a.cancelSkip()) break;
           handled = false;
           break;
-        default:
-          handled = false;
+        default: {
+          const fraction = digitFraction(key);
+          if (fraction === null || e.shiftKey || e.repeat) handled = false;
+          else a.jumpTo(fraction);
+        }
       }
 
       if (handled) e.preventDefault();

@@ -68,6 +68,9 @@ interface PlayerSettingsPanelProps {
   onQualityChange: (value: string) => void;
   audioMode: AudioMode;
   onAudioModeChange: (mode: AudioMode) => void;
+  /** Play this episode again when it ends (for this episode only). */
+  loopEpisode: boolean;
+  onLoopEpisodeChange: () => void;
 }
 
 /** "Settings" of the Now playing panel: speed, quality, screen, sound, upscaling, skipping. */
@@ -83,6 +86,8 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   onQualityChange,
   audioMode,
   onAudioModeChange,
+  loopEpisode,
+  onLoopEpisodeChange,
 }) => {
   const screenFit = usePlayerStore((s) => s.screenFit);
   const setScreenFit = usePlayerStore((s) => s.setScreenFit);
@@ -90,6 +95,8 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   const setAnime4k = usePlayerStore((s) => s.setAnime4k);
   const autoPlayNext = usePlayerStore((s) => s.autoPlayNext);
   const setAutoPlayNext = usePlayerStore((s) => s.setAutoPlayNext);
+  const progressLine = usePlayerStore((s) => s.progressLine);
+  const setProgressLine = usePlayerStore((s) => s.setProgressLine);
   // The same settings the Settings screen edits; there is no second copy in the player.
   const { data: settings } = useSettings();
   const save = useSaveSettings();
@@ -179,6 +186,9 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
         <Row label={<Meme spot="autoplay" plain={t('playerSettingsPanel.autoPlayNext')} />} hint={t('playerSettingsPanel.autoPlayNextHint')}>
           {(id) => <Switch aria-labelledby={id} checked={autoPlayNext} onChange={setAutoPlayNext} />}
         </Row>
+        <Row label={t('playerInput.loopEpisode')} hint={t('playerInput.loopEpisodeHint')}>
+          {(id) => <Switch aria-labelledby={id} checked={loopEpisode} onChange={onLoopEpisodeChange} />}
+        </Row>
       </PanelSection>
 
       <PanelSection title={t('playerSettingsPanel.screen')}>
@@ -190,6 +200,9 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
           options={FITS.map(({ value, labelKey }) => ({ value, label: labelled(t(labelKey), value === 'fill' ? 'fill' : undefined) }))}
         />
         <p className="text-xs text-text-muted">{t(FIT_HINTS[screenFit])}</p>
+        <Row label={t('playerInput.progressLine')} hint={t('playerInput.progressLineHint')}>
+          {(id) => <Switch aria-labelledby={id} checked={progressLine} onChange={setProgressLine} />}
+        </Row>
       </PanelSection>
 
       <PanelSection title={t('playerSettingsPanel.sound')}>

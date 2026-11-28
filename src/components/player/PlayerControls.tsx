@@ -22,6 +22,7 @@ import {
 import { IconButton } from './IconButton';
 import { Meme, useMemeText, type MemeSpot } from '../meme/Meme';
 import { PlayerTimeline } from './PlayerTimeline';
+import type { TimelineRange } from '../../lib/timelineRanges';
 import { Slider } from './Slider';
 import { t } from '../../i18n';
 
@@ -42,6 +43,8 @@ interface PlayerControlsProps {
   duration: number;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
+  /** Opening and ending tinted on the seek bar. */
+  ranges?: TimelineRange[];
   onSeekBy: (seconds: number) => void;
 
   /** Null at the first / last episode. */
@@ -99,6 +102,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   duration,
   onTogglePlay,
   onSeek,
+  ranges,
   onSeekBy,
   previous,
   next,
@@ -138,7 +142,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         className={`flex flex-col gap-1 px-4 pb-3 ${visible ? 'pointer-events-auto' : ''}`}
         onMouseDown={(e) => e.preventDefault()}
       >
-        <PlayerTimeline videoRef={videoRef} duration={duration} onSeek={onSeek} locked={locked} />
+        <PlayerTimeline videoRef={videoRef} duration={duration} onSeek={onSeek} ranges={ranges} locked={locked} />
 
         <div className="flex items-center justify-between gap-2">
           {/* Three groups on each side: episode and play, seek, volume | the four big panels (Episodes,

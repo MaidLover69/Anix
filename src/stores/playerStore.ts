@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware';
 import type { CustomPlaylistItem } from '../types';
 import type { ScreenFit } from '../components/player/playerLogic';
 import type { Anime4kPreset } from '../lib/anime4k';
+import { clampAdjust, NO_ADJUST } from '../lib/pictureAdjust';
+import type { PictureAdjust } from '../lib/pictureAdjust';
 
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_BACKGROUND_OPACITY, DEFAULT_SUBTITLE_COLOR, isHexColor, migrateLegacyBackground } from '../lib/subtitleStyle';
 
@@ -32,6 +34,12 @@ interface PlayerState {
   showRemaining: boolean;
   /** A 2 px progress line at the bottom edge while the controls are hidden. */
   progressLine: boolean;
+  /** Brightness, contrast, saturation and gamma, for every episode. */
+  pictureAdjust: PictureAdjust;
+  /** Smooths colour banding (embedded mpv only). */
+  deband: boolean;
+  /** Audio later (+) or earlier (-) in ms, for the output device (embedded mpv only). */
+  audioDelayMs: number;
 
   // Kept for the running session only.
   playbackRate: number;
@@ -60,6 +68,9 @@ interface PlayerState {
   setAnime4k: (preset: Anime4kPreset) => void;
   setShowRemaining: (show: boolean) => void;
   setProgressLine: (show: boolean) => void;
+  setPictureAdjust: (adjust: PictureAdjust) => void;
+  setDeband: (on: boolean) => void;
+  setAudioDelayMs: (ms: number) => void;
   setMiniPlayer: (mini: boolean) => void;
   setCustomQueue: (items: CustomPlaylistItem[], startIndex?: number, playlistName?: string) => void;
   clearCustomQueue: () => void;
@@ -84,6 +95,9 @@ export const usePlayerStore = create<PlayerState>()(
       anime4k: 'off',
       showRemaining: false,
       progressLine: false,
+      pictureAdjust: NO_ADJUST,
+      deband: false,
+      audioDelayMs: 0,
 
       playbackRate: 1,
       subtitleDelayMs: 0,
@@ -118,6 +132,9 @@ export const usePlayerStore = create<PlayerState>()(
       setAnime4k: (anime4k) => set({ anime4k }),
       setShowRemaining: (showRemaining) => set({ showRemaining }),
       setProgressLine: (progressLine) => set({ progressLine }),
+      setPictureAdjust: (adjust) => set({ pictureAdjust: clampAdjust(adjust) }),
+      setDeband: (deband) => set({ deband }),
+      setAudioDelayMs: (ms) => set({ audioDelayMs: Number.isFinite(ms) ? Math.min(5000, Math.max(-5000, Math.round(ms))) : 0 }),
 
       setCustomQueue: (items, startIndex = 0, playlistName) => {
         set({
@@ -168,6 +185,9 @@ export const usePlayerStore = create<PlayerState>()(
         anime4k: state.anime4k,
         showRemaining: state.showRemaining,
         progressLine: state.progressLine,
+        pictureAdjust: state.pictureAdjust,
+        deband: state.deband,
+        audioDelayMs: state.audioDelayMs,
       }),
     }
   )

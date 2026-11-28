@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import { startRateFor } from '../lib/speed';
+import { clampLevel, elementVolume, levelFromElement } from '../lib/volumeBoost';
 
 // The episode the last player showed, so a remount within it keeps the speed.
 let lastEpisodeKey: string | null = null;
@@ -47,7 +48,10 @@ export function useMediaState(videoRef: RefObject<HTMLVideoElement>, episodeKey:
     // A new element starts at full volume and normal speed; carry the user's choices over.
     const prefs = usePlayerStore.getState();
     // Out-of-range values throw when assigned, and the volume comes from storage.
-    video.volume = prefs.volume >= 0 && prefs.volume <= 1 ? prefs.volume : 1;
+    // The level may be above 1 (up to 130 %): an element takes at most 1, the embedded player's
+    // stand-in takes all of it, and Web Audio carries the rest (see useDialogueBoost).
+    const level = clampLevel(prefs.volume);
+    video.volume = video instanceof HTMLMediaElement ? elementVolume(level) : level;
     video.muted = prefs.muted === true;
     // A new episode starts at the default speed; the same one keeps what the user chose.
     lastEpisodeKey = episodeKey;
@@ -80,8 +84,10 @@ export function useMediaState(videoRef: RefObject<HTMLVideoElement>, episodeKey:
       syncPlayback();
     };
     const onVolumeChange = () => {
-      patch({ volume: video.volume, muted: video.muted });
-      usePlayerStore.getState().setVolume(video.volume, video.muted);
+      const level =
+        video instanceof HTMLMediaElement ? levelFromElement(video.volume, usePlayerStore.getState().volume) : (video as { volume: number }).volume;
+      patch({ volume: level, muted: video.muted });
+      usePlayerStore.getState().setVolume(level, video.muted);
     };
     const onRateChange = () => patch({ rate: video.playbackRate });
     const onDurationChange = () => patch({ duration: readDuration() });

@@ -12,6 +12,10 @@ interface SliderProps {
   buffered?: number;
   /** Tinted spans behind the fill (same unit as `value`), e.g. an opening. */
   ranges?: { start: number; end: number }[];
+  /** Values from here up are drawn in the warning colour (the volume past 100 %). */
+  warnFrom?: number;
+  /** Thin marks at these values (chapter starts). */
+  ticks?: number[];
   /** Shown above the pointer while it hovers or drags; not read by screen readers (use `valueText`). */
   hoverLabel?: (value: number) => React.ReactNode;
   /** Accessible name. */
@@ -38,6 +42,8 @@ export const Slider: React.FC<SliderProps> = ({
   keyStep,
   buffered,
   ranges,
+  warnFrom,
+  ticks,
   hoverLabel,
   label,
   valueText,
@@ -152,6 +158,21 @@ export const Slider: React.FC<SliderProps> = ({
           />
         )}
         <div className="absolute inset-y-0 left-0 rounded-full bg-accent-500" style={{ width: filled }} />
+        {warnFrom !== undefined && value > warnFrom && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 rounded-full bg-state-warning"
+            style={{ left: `${fraction(warnFrom) * 100}%`, width: `${(fraction(value) - fraction(warnFrom)) * 100}%` }}
+          />
+        )}
+        {ticks?.map((tick) => (
+          <div
+            key={tick}
+            aria-hidden="true"
+            className="absolute -inset-y-px w-0.5 -ml-px bg-black/60"
+            style={{ left: `${fraction(tick) * 100}%` }}
+          />
+        ))}
         {ranges?.map((range) => (
           <div
             key={`${range.start}-${range.end}`}

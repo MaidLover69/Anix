@@ -1,6 +1,7 @@
 /**
  * Player fullscreen without the browser's Fullscreen API: the window goes fullscreen and the
- * player element covers it (`.app-fullscreen`, `html.player-fullscreen` in global.css), with
+ * player element covers it (`.app-fullscreen`, which the element's owner renders from
+ * `isFullscreen`, and `html.player-fullscreen` in global.css), with
  * only the player painted, as in browser fullscreen. WebKitGTK 2.50 (Ubuntu 22.04/24.04 and
  * the WebKit the AppImage bundles) aborts the whole app when its own fullscreen manager is torn
  * down, so `requestFullscreen` is never called.
@@ -9,7 +10,6 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-const ELEMENT_CLASS = 'app-fullscreen';
 const ROOT_CLASS = 'player-fullscreen';
 
 let current: HTMLElement | null = null;
@@ -30,10 +30,8 @@ function onKeyDown(e: KeyboardEvent): void {
 
 function setCurrent(element: HTMLElement | null): void {
   if (element === current) return;
-  current?.classList.remove(ELEMENT_CLASS);
   current = element;
   confirmed = false;
-  element?.classList.add(ELEMENT_CLASS);
   document.documentElement.classList.toggle(ROOT_CLASS, element !== null);
   if (element) window.addEventListener('keydown', onKeyDown);
   else window.removeEventListener('keydown', onKeyDown);

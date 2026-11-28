@@ -11,6 +11,17 @@ import { AUDIO_MODES, PlayerControls } from './PlayerControls';
 import type { EpisodeStep } from './PlayerControls';
 import { PlayerSettingsPanel } from './PlayerSettingsPanel';
 import { PauseDetails, PlayerClock } from './PlayerTopBar';
+import { PlayerProgressLine } from './PlayerTimeline';
+import { EpisodeActionsMenu } from '../EpisodeActionsMenu';
+import type { MenuAction } from '../EpisodeActionsMenu';
+import { cycleAbLoop, loopJump, NO_LOOP } from '../../lib/abLoop';
+import type { AbLoop } from '../../lib/abLoop';
+import { nudge, signedSeconds } from '../../lib/playerKeys';
+import { stackSeek } from '../../lib/seekStack';
+import type { SeekStack } from '../../lib/seekStack';
+import { timelineRanges } from '../../lib/timelineRanges';
+import { wheelSteps } from '../../lib/wheelVolume';
+import type { WheelState } from '../../lib/wheelVolume';
 import {
   countdownLabel,
   HOLD_RATE,
@@ -129,6 +140,14 @@ const NO_AUTO_SKIP: AutoSkip = { intro: false, outro: false };
 
 /** The bars and the cursor hide after this long without mouse or keyboard activity. */
 const CHROME_IDLE_MS = 2500;
+
+/** One wheel step over the picture changes the volume by this much (mpv's default is 2 %). */
+const WHEEL_VOLUME_STEP = 0.02;
+/** How often an A-B loop or a looped episode checks the playhead, and how near the end counts as the end. */
+const LOOP_CHECK_MS = 100;
+const LOOP_END_MARGIN_S = 0.35;
+const SUBTITLE_DELAY_STEP_MS = 100;
+const SUBTITLE_DELAY_LIMIT_MS = 5000;
 
 /** Saved positions this close to the end, or to the start, are not resumed. */
 const RESUME_END_FRACTION = 0.95;
@@ -378,11 +397,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const [subtitleSettingsOpen, setSubtitleSettingsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const panelOpen = subtitleSettingsOpen || settingsOpen || partyOpen || overlayOpen;
+  // Right-click menu: where it opens, and what had focus (it gets it back).
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; returnTo: HTMLElement | null } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // A-B loop and loop episode last for this episode only.
+  const [abLoop, setAbLoop] = useState<AbLoop>(NO_LOOP);
+  const [loopEpisode, setLoopEpisode] = useState(false);
+  const panelOpen = subtitleSettingsOpen || settingsOpen || partyOpen || overlayOpen || menu !== null;
   const chrome = useAutoHide((media.playing || engine.rebuffering) && engine.phase === 'ready' && !panelOpen, CHROME_IDLE_MS);
 
   const onEndedRef = useRef(onEnded);
-  onEndedRef.current = guest ? () => {} : onEnded;
+  onEndedRef.current = guest ? () => {} : loopEpisode ? () => { seekTo(0); engine.play(); } : onEnded;
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -403,14 +428,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (video && Number.isFinite(time)) video.currentTime = Math.max(0, time);
   }, []);
 
+  const seekStackRef = useRef<SeekStack | null>(null);
   const seekBy = useCallback(
     (seconds: number) => {
       const video = videoRef.current;
       if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
       video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + seconds));
+      // Presses in a row show one pill with their sum.
+      const stacked = stackSeek(seekStackRef.current, seconds, Date.now());
+      seekStackRef.current = stacked;
       notify({
-        text: t(seconds > 0 ? 'videoPlayer.seekForward' : 'videoPlayer.seekBack', { seconds: Math.abs(seconds) }),
-        side: seconds > 0 ? 'right' : 'left',
+        text: t(stacked.total > 0 ? 'videoPlayer.seekForward' : 'videoPlayer.seekBack', { seconds: Math.abs(stacked.total) }),
+        side: stacked.total > 0 ? 'right' : 'left',
       });
     },
     [notify]
@@ -681,7 +710,91 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     Promise.resolve(request).catch(() => notify({ text: t('videoPlayer.pipUnavailable'), tone: 'error' }));
   }, [notify]);
 
+  // The new keys. Loops and jumps change playback, so they are the host's; subtitles are the viewer's own.
+  const lastSubtitle = useRef<string | null>(null);
+  if (subtitles.selectedId !== SUBTITLES_OFF) lastSubtitle.current = subtitles.selectedId;
+  const toggleSubtitles = () => {
+    if (subtitles.selectedId !== SUBTITLES_OFF) return handleSelectSubtitle(SUBTITLES_OFF);
+    const choices = subtitles.options.filter((o) => o.id !== SUBTITLES_OFF);
+    const back = choices.find((o) => o.id === lastSubtitle.current) ?? choices[0];
+    if (back) handleSelectSubtitle(back.id);
+    else notify({ text: t('playerInput.noSubtitles') });
+  };
+  const jumpTo = (fraction: number) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    seekTo(video.duration * fraction);
+    notify({ text: t('playerInput.jumpedTo', { percent: Math.round(fraction * 100) }) });
+  };
+  const resetSpeed = () => {
+    setRate(1);
+    notify({ text: t('videoPlayer.speed', { rate: 1 }) });
+  };
+  const subtitleDelayBy = (direction: 1 | -1) => {
+    const player = usePlayerStore.getState();
+    const next = nudge(player.subtitleDelayMs, direction * SUBTITLE_DELAY_STEP_MS, -SUBTITLE_DELAY_LIMIT_MS, SUBTITLE_DELAY_LIMIT_MS);
+    player.setSubtitleDelayMs(next);
+    notify({ text: t('playerInput.subtitleDelay', { seconds: signedSeconds(next) }) });
+  };
+  const subtitleSizeBy = (direction: 1 | -1) => {
+    const player = usePlayerStore.getState();
+    const next = nudge(player.subtitleFontSize, direction * 2, 12, 40);
+    player.setSubtitleFontSize(next);
+    notify({ text: t('playerInput.subtitleSize', { value: next }) });
+  };
+  const subtitleHeightBy = (direction: 1 | -1) => {
+    const player = usePlayerStore.getState();
+    const next = nudge(player.subtitleRaise, direction * 2, 0, 40);
+    player.setSubtitleRaise(next);
+    notify({ text: t('playerInput.subtitleHeight', { value: next }) });
+  };
+  const toggleAbLoop = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = cycleAbLoop(abLoop, video.currentTime);
+    if (next === abLoop) return notify({ text: t('playerInput.loopTooShort') });
+    setAbLoop(next);
+    notify({
+      text:
+        next.a === null
+          ? t('playerInput.loopCleared')
+          : next.b === null
+            ? t('playerInput.loopStart', { time: formatTime(next.a) })
+            : t('playerInput.loopRange', { from: formatTime(next.a), to: formatTime(next.b) }),
+    });
+  };
+  const toggleLoopEpisode = () => {
+    setLoopEpisode(!loopEpisode);
+    notify({ text: t(loopEpisode ? 'playerInput.loopEpisodeOff' : 'playerInput.loopEpisodeOn') });
+  };
+  // New episode, new loops.
+  const episodeKey = `${episodeNumber}:${loadKey}`;
+  useEffect(() => {
+    setAbLoop(NO_LOOP);
+    setLoopEpisode(false);
+  }, [episodeKey]);
+  // Jump back at B (or at the end of a looped episode). shortcut: polled every 100 ms because
+  // `timeupdate` is too coarse; upgrade to mpv's own ab-loop if a loop must be frame exact.
+  useEffect(() => {
+    if (abLoop.b === null && !loopEpisode) return;
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      const jump = loopJump(abLoop, video.currentTime);
+      if (jump !== null) seekTo(jump);
+      else if (loopEpisode && !video.paused && video.duration > 0 && video.duration - video.currentTime < LOOP_END_MARGIN_S) seekTo(0);
+    }, LOOP_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [abLoop, loopEpisode, seekTo]);
+
   usePlayerShortcuts({
+    toggleSubtitles,
+    jumpTo: hostOnly(jumpTo),
+    resetSpeed: hostOnly(resetSpeed),
+    subtitleDelayBy,
+    subtitleSizeBy,
+    subtitleHeightBy,
+    cycleAbLoop: hostOnly(toggleAbLoop),
     speedBy: hostOnly(speedBy),
     holdStart: hostOnly(holdStart),
     holdEnd,
@@ -702,6 +815,82 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     skipSegment: hostOnly(skip.active ? skip.skipActive : skip.skipFallback),
     toggleMiniPlayer: miniPlayer.toggle,
   });
+
+  // Mouse on the picture. Play/pause is the host's; fullscreen, volume and the menu are the viewer's own.
+  const togglePlayFromPicture = hostOnly(engine.togglePlay);
+  const pictureProps = {
+    // The second click of a double-click undoes the first one's play/pause, so only fullscreen changes.
+    onClick: (e: React.MouseEvent) => {
+      if (guest && e.detail > 1) return;
+      togglePlayFromPicture();
+    },
+    onDoubleClick: () => {
+      if (!miniPlayer.mini) onToggleFullscreen();
+    },
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      if (miniPlayer.mini) return;
+      const focused = document.activeElement;
+      setMenu({ at: { x: e.clientX, y: e.clientY }, returnTo: focused instanceof HTMLElement ? focused : null });
+    },
+  };
+  const latest = useRef({ volumeBy, previous, next, guest, hostControls });
+  latest.current = { volumeBy, previous, next, guest, hostControls };
+  useEffect(() => {
+    const picture: HTMLElement | null = isMpv ? regionRef.current : videoRef.current;
+    const root = rootRef.current;
+    if (!picture || !root) return;
+    let wheel: WheelState = { sum: 0, at: 0 };
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      e.preventDefault();
+      const result = wheelSteps(wheel, e.deltaY, e.deltaMode, e.timeStamp);
+      wheel = result.state;
+      if (result.steps !== 0) latest.current.volumeBy(result.steps * WHEEL_VOLUME_STEP);
+    };
+    // Mouse back / forward = previous / next episode. They are also kept from reaching the
+    // webview's own history (the Watch screen uses it); whether WebKitGTK sends them there is unverified.
+    const onButton = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (e.type !== 'mouseup') return;
+      const { guest: isGuest, previous: before, next: after, hostControls: explain } = latest.current;
+      if (isGuest) explain();
+      else (e.button === 3 ? before : after)?.onClick();
+    };
+    picture.addEventListener('wheel', onWheel, { passive: false });
+    const buttonEvents = ['mousedown', 'mouseup', 'auxclick'] as const;
+    buttonEvents.forEach((name) => root.addEventListener(name, onButton));
+    return () => {
+      picture.removeEventListener('wheel', onWheel);
+      buttonEvents.forEach((name) => root.removeEventListener(name, onButton));
+    };
+  }, [isMpv]);
+
+  const copyTime = () => {
+    const time = formatTime(videoRef.current?.currentTime ?? 0);
+    navigator.clipboard.writeText(time).then(
+      () => notify({ text: t('playerInput.timeCopied', { time }) }),
+      () => notify({ text: t('playerInput.copyFailed'), tone: 'error' })
+    );
+  };
+  const menuActions: MenuAction[] = [
+    { label: t(media.playing ? 'playerInput.menuPause' : 'playerInput.menuPlay'), onSelect: hostOnly(engine.togglePlay) },
+    { label: t(isFullscreen ? 'playerInput.menuExitFullscreen' : 'playerInput.menuFullscreen'), onSelect: onToggleFullscreen },
+    { label: t(subtitles.selectedId !== SUBTITLES_OFF ? 'playerInput.menuSubtitlesOff' : 'playerInput.menuSubtitlesOn'), onSelect: toggleSubtitles },
+    { label: t('playerInput.menuLoopEpisode'), checked: loopEpisode, onSelect: hostOnly(toggleLoopEpisode) },
+    {
+      label: t(abLoop.a === null ? 'playerInput.menuLoopA' : abLoop.b === null ? 'playerInput.menuLoopB' : 'playerInput.menuLoopClear'),
+      onSelect: hostOnly(toggleAbLoop),
+    },
+    { label: t('playerInput.menuCopyTime'), onSelect: copyTime },
+    { label: t('playerInput.menuSettings'), onSelect: () => setSettingsOpen(true) },
+  ];
+  const seekRanges = useMemo(
+    () => timelineRanges(providerSkip ?? aniSkip.data, media.duration),
+    [providerSkip, aniSkip.data, media.duration]
+  );
+  const progressLine = usePlayerStore((s) => s.progressLine);
 
   // Embedded mpv: the page's choices applied to mpv.
   useEffect(() => {
@@ -889,13 +1078,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     >
       {isMpv ? (
         // mpv draws under the page here; this region stays see-through.
-        <div ref={regionRef} aria-hidden="true" className="absolute inset-0" onClick={hostOnly(engine.togglePlay)} />
+        <div ref={regionRef} aria-hidden="true" className="absolute inset-0" {...pictureProps} />
       ) : (
         <video
           ref={videoRef}
           crossOrigin="anonymous"
           playsInline
-          onClick={hostOnly(engine.togglePlay)}
+          {...pictureProps}
           className={`anilili-video h-full w-full bg-black ${objectFitClass(screenFit)} ${
             chrome.visible ? 'anilili-chrome-visible' : ''
           }`}
@@ -1154,6 +1343,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             duration={media.duration}
             onTogglePlay={hostOnly(engine.togglePlay)}
             onSeek={hostOnly(seekTo)}
+            ranges={seekRanges}
             onSeekBy={hostOnly(seekBy)}
             previous={guest ? null : previous}
             next={guest ? null : next}
@@ -1174,6 +1364,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onPictureInPicture={pictureInPicture && !isMpv ? handlePictureInPicture : undefined}
           />
         </>
+      )}
+
+      {progressLine && !chrome.visible && !miniPlayer.mini && !failed && !loading && <PlayerProgressLine videoRef={videoRef} />}
+
+      {menu && (
+        <EpisodeActionsMenu
+          at={menu.at}
+          actions={menuActions}
+          label={t('playerInput.menuLabel')}
+          onClose={closeMenu}
+          returnFocusTo={menu.returnTo}
+          container={container}
+        />
       )}
 
       <SubtitleSettingsModal
@@ -1221,6 +1424,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           setAudioMode(mode);
           notify({ text: mode === 'boost' ? t('videoPlayer.dialogueBoostOn') : t('videoPlayer.dialogueBoostOff') });
         }}
+        loopEpisode={loopEpisode}
+        onLoopEpisodeChange={hostOnly(toggleLoopEpisode)}
       />
     </div>
   );

@@ -418,7 +418,8 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
               // Applied on Enter or leaving the field, so typing 100 never saves 1 on the way.
               onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
               onBlur={() => {
-                if (typedFallback !== null) setFallbackSeconds(anilistId, Number(typedFallback));
+                // A cleared field keeps the length it showed (Number('') would save the minimum).
+                if (typedFallback !== null && typedFallback.trim() !== '') setFallbackSeconds(anilistId, Number(typedFallback));
                 setTypedFallback(null);
               }}
               className="ui-select h-9 w-20 rounded-md bg-bg-input px-3 text-[13px] tabular-nums text-text-primary"

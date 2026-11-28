@@ -437,17 +437,27 @@ console.log('stall watchdog: ok');
 // c-endflow: the end of an episode (up next, still watching, sleep timer, resume toast, skip modes).
 {
   const up = await import('../src/lib/upNext.ts');
-  assert.equal(up.upNextStart({ duration: 1440 }), 1420, 'no ED times: the last 20 s');
-  assert.equal(up.upNextStart({ duration: 1440, edStart: 1180, edEnd: 1440 }), 1296, 'never before 90 %, so the episode still counts as watched');
-  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430 }), 1330, 'the card comes with the ending');
-  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1440 }), 1330, 'an ending to the very end');
-  assert.equal(up.upNextStart({ duration: 1440, edStart: 1200, edEnd: 1260 }), 1420, 'post-credits scene: wait for the real end');
-  assert.equal(up.upNextStart({ duration: 1440, edStart: 300, edEnd: 390 }), 1420, 'an ending far from the end is not trusted');
-  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430, mixedEdEnd: 1380 }), 1380, 'not over story content');
-  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430, mixedEdEnd: 1000 }), 1330, 'a mixed ending that ended earlier changes nothing');
-  assert.equal(up.upNextStart({ duration: 0 }), null, 'no length known');
-  assert.equal(up.upNextStart({ duration: 40 }), null, 'a clip has no end card');
+  const at = (input) => up.upNextStart(input)?.at ?? null;
+  assert.equal(at({ duration: 1440 }), 1420, 'no ED times: the last 20 s');
+  assert.equal(at({ duration: 1440, edStart: 1180, edEnd: 1440 }), 1296, 'never before 90 %, so the episode still counts as watched');
+  assert.equal(at({ duration: 1440, edStart: 1330, edEnd: 1430 }), 1330, 'the card comes with the ending');
+  assert.equal(at({ duration: 1440, edStart: 1330, edEnd: 1440 }), 1330, 'an ending to the very end');
+  assert.equal(at({ duration: 1440, edStart: 1200, edEnd: 1260 }), 1420, 'post-credits scene: wait for the real end');
+  assert.equal(at({ duration: 1440, edStart: 300, edEnd: 390 }), 1420, 'an ending far from the end is not trusted');
+  assert.equal(at({ duration: 1440, edStart: 1330, edEnd: 1430, mixedEdEnd: 1380 }), 1380, 'not over story content');
+  assert.equal(at({ duration: 1440, edStart: 1330, edEnd: 1430, mixedEdEnd: 1000 }), 1330, 'a mixed ending that ended earlier changes nothing');
+  assert.equal(at({ duration: 0 }), null, 'no length known');
+  assert.equal(at({ duration: 40 }), null, 'a clip has no end card');
   assert.equal(up.hasPostCredits(1440, 1260), true);
+  const credits = up.upNextStart({ duration: 1440, edStart: 1200, edEnd: 1260 });
+  assert.equal(credits.postCredits, true, 'post-credits scene: the card waits, no countdown cuts the scene');
+  assert.equal(credits.lookAt, 1200, 'the next episode is looked up while the ending plays');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430 }).postCredits, false);
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 300, edEnd: 390 }).postCredits, false, 'a wrong ending match is no post-credits scene');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 300, edEnd: 390 }).lookAt, 1420, 'nor a time to look up');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1180, edEnd: 1440 }).lookAt, 1180, 'an ending before the 90 % floor: look up at its start');
+  assert.equal(up.upNextStart({ duration: 1440, edStart: 1330, edEnd: 1430, mixedEdEnd: 1380 }).lookAt, 1330);
+  assert.equal(up.upNextStart({ duration: 1440 }).lookAt, 1420, 'no ending times: look up with the card');
   assert.equal(up.hasPostCredits(1440, 1430), false);
   assert.equal(up.hasPostCredits(1440, null), false);
   assert.equal(up.upNextLeft(0, 3000, 10), 7);
@@ -462,6 +472,12 @@ console.log('stall watchdog: ok');
   assert.equal(up.sequelEntry(order)?.node.id, 4, 'a side story is not the sequel');
   assert.equal(up.sequelEntry(order.slice(0, 2)), null, 'no sequel');
   assert.equal(up.sequelEntry([]), null);
+  const announced = [
+    { node: { id: 2 }, side: false, current: true },
+    { node: { id: 5, status: 'NOT_YET_RELEASED' }, side: false, current: false },
+  ];
+  assert.equal(up.sequelEntry(announced), null, 'an announced sequel that has not aired is not offered');
+  assert.equal(up.sequelEntry([...announced, { node: { id: 6, status: 'FINISHED' }, side: false, current: false }])?.node.id, 6);
 
   const sw = await import('../src/lib/stillWatching.ts');
   assert.equal(sw.askStillWatching(2, 3), false);

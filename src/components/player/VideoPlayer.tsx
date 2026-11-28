@@ -79,6 +79,7 @@ import { UpNextCard } from './UpNextCard';
 import type { UpNextInfo } from './UpNextCard';
 import { ResumeToast } from './ResumeToast';
 import { SleepChip, useSleepDue } from './SleepChip';
+import { sleepDue } from '../../lib/sleepTimer';
 import { defaultSubtitleIndex, SUBTITLES_OFF, useSubtitleTracks } from '../../hooks/useSubtitleTracks';
 import { useWatchProgress } from '../../hooks/useWatchProgress';
 import { useWatchParty } from '../../hooks/useWatchParty';
@@ -283,6 +284,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // A dub starts in the first preferred dub language the stream has, a sub in Japanese.
   const preferredAudioLanguages = category === 'dub' ? settings?.preferred_dub_languages ?? [] : ['ja'];
   const wantedHeight = wantedHeightOf(settings?.streaming_resolution);
+  // A minutes sleep timer that ran out while no episode was on screen (the next one was loading)
+  // keeps this one paused; one running out later pauses it too (`useSleepDue` below).
+  const [sleptOut, setSleptOut] = useState(() => sleepDue(usePlayerStore.getState().sleepTimer, Date.now()));
+  const startPlaying = autoplay && !sleptOut;
   const webEngine = usePlayerEngine({
     videoRef: elementRef,
     streams: sources.streams,
@@ -290,7 +295,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     enabled: !isMpv && !resume.isPending,
     startAt: start.time,
     startVerified: start.verified,
-    autoplay,
+    autoplay: startPlaying,
     preferredAudioLanguages,
     wantedHeight,
   });
@@ -309,7 +314,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     enabled: isMpv && !resume.isPending,
     startAt: start.time,
     startVerified: start.verified,
-    autoplay,
+    autoplay: startPlaying,
     preferredAudioLanguages,
     wantedHeight,
     subtitleLanguages: languagePrefs.sub,
@@ -512,6 +517,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // A-B loop and loop episode last for this episode only.
   const [abLoop, setAbLoop] = useState<AbLoop>(NO_LOOP);
   const [loopEpisode, setLoopEpisode] = useState(false);
+  // "Sleep: end of episode" wins over looping: the episode ends there.
+  const sleepEpisode = usePlayerStore((s) => s.sleepTimer?.kind === 'episode');
+  const loopsEpisode = loopEpisode && !sleepEpisode;
   const panelOpen = subtitleSettingsOpen || settingsOpen || partyOpen || overlayOpen || menu !== null;
   const chrome = useAutoHide((media.playing || engine.rebuffering) && engine.phase === 'ready' && !panelOpen, CHROME_IDLE_MS);
 
@@ -521,7 +529,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = guest
     ? () => false
-    : loopEpisode
+    : loopsEpisode
       ? () => {
           seekTo(0);
           engine.play();
@@ -550,26 +558,28 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, []);
 
   // The end card: from the ending's start (or the last seconds) until the episode is over.
-  const sleepEpisode = usePlayerStore((s) => s.sleepTimer?.kind === 'episode');
   const upNextCardOn = usePlayerStore((s) => s.upNextCard);
   const upNextSeconds = usePlayerStore((s) => s.upNextSeconds);
   const endingSegment = useMemo(() => skipSegments(skipTimes).find((segment) => segment.kind === 'outro') ?? null, [skipTimes]);
-  const upNextAt = upNextStart({
+  const upNextPlan = upNextStart({
     duration: media.duration,
     edStart: endingSegment?.start,
     edEnd: endingSegment?.end,
     mixedEdEnd: skipTimes?.mixed_outro_end,
   });
+  // A loop (episode, or A-B with its B set) replays here: no card and no advance.
+  const looping = loopsEpisode || abLoop.b !== null;
   const endCard = useUpNext({
     videoRef,
-    start: upNextAt,
-    enabled: upNext !== null && upNextCardOn && !loopEpisode && !guest && !miniPlayer.mini && !sleepEpisode && engine.phase === 'ready',
-    auto: upNext?.auto === true,
+    start: upNextPlan?.at ?? null,
+    enabled: upNext !== null && upNextCardOn && !looping && !guest && !miniPlayer.mini && !sleepEpisode && engine.phase === 'ready',
+    // A post-credits scene: the card waits and the episode's real end goes on.
+    auto: upNext?.auto === true && !upNextPlan?.postCredits,
     seconds: upNextSeconds,
     onDue: () => onEndedRef.current(),
-    onReach: () => {
-      if (!guest && !loopEpisode && upNext && (upNextCardOn || upNext.auto)) onLookAhead();
-    },
+    // The next episode's streams are asked for while the ending plays.
+    reachAt: !guest && !looping && upNext && (upNextCardOn || upNext.auto) ? upNextPlan?.lookAt ?? null : null,
+    onReach: onLookAhead,
   });
   upNextRef.current = endCard;
 
@@ -976,16 +986,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // Jump back at B (or at the end of a looped episode). shortcut: polled every 100 ms because
   // `timeupdate` is too coarse; upgrade to mpv's own ab-loop if a loop must be frame exact.
   useEffect(() => {
-    if (abLoop.b === null && !loopEpisode) return;
+    if (abLoop.b === null && !loopsEpisode) return;
     const timer = window.setInterval(() => {
       const video = videoRef.current;
       if (!video) return;
       const jump = loopJump(abLoop, video.currentTime);
       if (jump !== null) seekTo(jump);
-      else if (loopEpisode && !video.paused && video.duration > 0 && video.duration - video.currentTime < LOOP_END_MARGIN_S) seekTo(0);
+      else if (loopsEpisode && !video.paused && video.duration > 0 && video.duration - video.currentTime < LOOP_END_MARGIN_S) seekTo(0);
     }, LOOP_CHECK_MS);
     return () => window.clearInterval(timer);
-  }, [abLoop, loopEpisode, seekTo]);
+  }, [abLoop, loopsEpisode, seekTo]);
 
   usePlayerShortcuts({
     toggleSubtitles,
@@ -1121,7 +1131,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     sleepTimer,
     useCallback(() => {
       clearSleepTimer();
-      if (videoRef.current && !videoRef.current.paused) engine.pause();
+      // Also when already paused: a paused load would otherwise start playing once it is ready.
+      setSleptOut(true);
+      engine.pause();
       notify({ text: t('playerEnd.sleepPaused') });
     }, [clearSleepTimer, engine, notify])
   );

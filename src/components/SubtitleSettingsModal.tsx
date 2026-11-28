@@ -9,7 +9,7 @@ import type { SubtitleOption } from '../hooks/useSubtitleTracks';
 import type { MediaTrackOption } from '../hooks/usePlayerEngine';
 import { usePlayerStore } from '../stores/playerStore';
 import { useSystemFonts } from '../hooks/useSystem';
-import { backgroundCss } from '../lib/subtitleStyle';
+import { backgroundCss, fontFamilyCss } from '../lib/subtitleStyle';
 import { t } from '../i18n';
 import { Meme } from './meme/Meme';
 
@@ -438,7 +438,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                   fontSize: `${subtitleFontSize}px`,
                   color: subtitleColor,
                   backgroundColor: subtitleBackground,
-                  fontFamily: subtitleFont ? `"${subtitleFont.replace(/["\\]/g, '')}", inherit` : 'inherit',
+                  fontFamily: fontFamilyCss(subtitleFont),
                   padding: '2px 8px',
                   textShadow: '0 0 4px #000, 0 0 8px #000',
                 }}

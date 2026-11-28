@@ -34,7 +34,8 @@ export function fontFamilyCss(name: string): string {
     .join('')
     .trim()
     .slice(0, 100);
-  return clean ? `"${clean}", inherit` : 'inherit';
+  // Not `inherit` as the fallback: a keyword inside a list makes the whole declaration invalid.
+  return clean ? `"${clean}", sans-serif` : 'inherit';
 }
 
 export interface CueStyle {

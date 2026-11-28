@@ -330,9 +330,10 @@ console.log('stall watchdog: ok');
   assert.equal(backgroundCss(false, '#ffffff', 80), 'transparent');
   assert.ok(isHexColor('#AbCdEf') && !isHexColor('#fff') && !isHexColor('red; x') && !isHexColor(undefined));
   assert.equal(fontFamilyCss(''), 'inherit');
-  assert.equal(fontFamilyCss('Noto Sans JP'), '"Noto Sans JP", inherit');
+  // `inherit` is a whole-value keyword: in a list it makes the browser drop the declaration.
+  assert.equal(fontFamilyCss('Noto Sans JP'), '"Noto Sans JP", sans-serif');
   const hostile = fontFamilyCss('A"; } </style><script>x\\\n{');
-  assert.ok(!/["\\<>{};\n]/.test(hostile.slice(1, -10)), `no break-out characters left: ${hostile}`);
+  assert.ok(!/["\\<>{};\n]/.test(hostile.slice(1, hostile.lastIndexOf('"'))), `no break-out characters left: ${hostile}`);
   const rule = cueRule({ fontSize: 20, color: 'red;}', background: 'transparent', fontFamily: 'inherit' });
   assert.ok(rule.includes('color: #ffffff'), 'a bad text colour falls back');
   assert.equal(migrateLegacyBackground('rgba(0, 0, 0, 0.5)'), null);

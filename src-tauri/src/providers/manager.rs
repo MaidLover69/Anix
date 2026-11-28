@@ -3,7 +3,7 @@ use crate::clients::anilist::MediaHint;
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{check_public_url, public_http_client, public_no_redirect_client};
 use crate::error::AppError;
-use crate::providers::resolution::{order_streams, prefer_variant, wanted_height, VariantPref, HOLD_UNTIL, VARIANT, WANTED};
+use crate::providers::resolution::{order_streams, prefer_variant, variant_of, wanted_height, VariantPref, HOLD_UNTIL, VARIANT, WANTED};
 use crate::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
 use crate::providers::common::{fmt_ep, is_hls_url, with_session_allowance, SESSION_LOOKUP_ALLOWANCE};
 use crate::providers::languages::{plan_tiers, prefer_subtitles, served_language, LanguagePrefs, Languages, Tier};
@@ -1009,16 +1009,24 @@ impl Inner {
         // sooner; `pending` holds the first answer while earlier ones get `ORDER_GRACE`.
         // A plugin may hold a verified stream back for VARIANT_GRACE while waiting for the
         // preferred subtitle kind; an earlier provider gets that long too, so the order decides.
-        let order_grace = match self.variant_for(category) {
+        // With a preferred kind, an answer of that kind within the grace beats an earlier
+        // provider's answer of the other kind; without one, the order decides as before.
+        let variant = self.variant_for(category);
+        let order_grace = match variant {
             VariantPref::None => ORDER_GRACE,
             _ => ORDER_GRACE + crate::plugins::provider::VARIANT_GRACE,
+        };
+        let preferred = |sources: &SourcesResult| {
+            variant != VariantPref::None
+                && sources.streams.first().is_some_and(|s| variant_of(s, !sources.subtitles.is_empty()) == variant)
         };
         let mut running: Vec<usize> = wave.to_vec();
         let mut pending: Option<(usize, SourcesResult)> = None;
         let mut grace_until: Option<tokio::time::Instant> = None;
         loop {
-            if let Some((idx, _)) = &pending {
-                if !running.iter().any(|other| other < idx) {
+            if let Some((idx, held)) = &pending {
+                let waiting_for_kind = variant != VariantPref::None && !preferred(held) && !running.is_empty();
+                if !waiting_for_kind && !running.iter().any(|other| other < idx) {
                     break;
                 }
             }
@@ -1038,7 +1046,15 @@ impl Inner {
             match joined {
                 Ok((idx, Ok(sources))) => {
                     report(base, number, category, lineup[idx].name(), "found");
-                    if pending.as_ref().is_none_or(|(held, _)| idx < *held) {
+                    let better = match &pending {
+                        None => true,
+                        Some((held_idx, held)) => match (preferred(&sources), preferred(held)) {
+                            (true, false) => true,
+                            (false, true) => false,
+                            _ => idx < *held_idx,
+                        },
+                    };
+                    if better {
                         pending = Some((idx, sources));
                     }
                     grace_until.get_or_insert_with(|| tokio::time::Instant::now() + order_grace);

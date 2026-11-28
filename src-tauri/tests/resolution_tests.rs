@@ -286,3 +286,47 @@ async fn the_variant_preference_applies_to_subs_only_and_after_language() {
     let (provider, url) = first_of(&variant_manager(two, spanish, "soft"), "sub").await;
     assert_eq!((provider.as_str(), url.as_str()), ("latanime", "https://latanime.example/soft.m3u8"));
 }
+
+/// A site whose streams all have one subtitle kind.
+struct OneKindSite {
+    name: &'static str,
+    kind: &'static str,
+}
+
+#[async_trait]
+impl AnimeProvider for OneKindSite {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn languages(&self) -> Option<Languages> {
+        Some(Languages { sub: vec!["en".to_string()], dub: Vec::new() })
+    }
+    fn verifies_streams(&self) -> bool {
+        true
+    }
+    async fn get_episodes(&self, _query: &AnimeQuery) -> Result<ProviderData, AppError> {
+        let list = vec![EpisodeItem::new(format!("{}|1", self.name), 1.0, None, None, false)];
+        Ok(ProviderData { name: self.name.to_string(), dub: Vec::new(), sub: list })
+    }
+    async fn get_sources(&self, _episode: &EpisodeItem, _category: Category) -> Result<SourcesResult, AppError> {
+        let url = format!("https://{}.example/{}.m3u8", self.name, self.kind);
+        Ok(SourcesResult::new(vec![variant_stream(&url, Some(self.kind), "720p")]))
+    }
+}
+
+#[tokio::test]
+async fn the_variant_preference_picks_a_later_provider_of_that_kind() {
+    english_ui();
+    let lineup = || -> Vec<Arc<dyn AnimeProvider>> {
+        vec![
+            Arc::new(OneKindSite { name: "anizone", kind: "s-sub" }),
+            Arc::new(OneKindSite { name: "xanime", kind: "h-sub" }),
+        ]
+    };
+    let prefs = LanguagePrefs::default;
+    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "hard"), "sub").await.0, "xanime", "the burnt-in source wins");
+    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "soft"), "sub").await.0, "anizone");
+    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "none"), "sub").await.0, "anizone", "provider order");
+    let only_soft: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(OneKindSite { name: "anizone", kind: "s-sub" })];
+    assert_eq!(first_of(&variant_manager(only_soft, prefs(), "hard"), "sub").await.0, "anizone", "nothing is left out");
+}

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { choicesFor, matchOption, startDelayMs, SUBTITLES_OFF_CHOICE } from '../lib/showChoices';
+import type { ChoiceCategory } from '../lib/showChoices';
 import { normalizeLanguage } from '../lib/languages';
 import { usePlayerStore } from '../stores/playerStore';
 import { SUBTITLES_OFF } from './useSubtitleTracks';
 
 interface ShowChoicesOptions {
   anilistId: number;
+  /** Sub and dub keep their own choices; a dub keeps no subtitle choice (it starts with them off). */
+  category: ChoiceCategory;
   /** Changes for every episode load (also a reload on another server). */
   episodeKey: string;
   /** The stream is playing, so its tracks are known. */
@@ -35,7 +38,7 @@ export function useShowChoices(o: ShowChoicesOptions) {
   const latest = useRef(o);
   latest.current = o;
   const savedMap = usePlayerStore((s) => s.showChoices);
-  const hasSaved = Object.keys(choicesFor(savedMap, o.anilistId)).length > 0;
+  const hasSaved = Object.keys(choicesFor(savedMap, o.anilistId, o.category)).length > 0;
 
   // Each episode starts with nothing applied and nothing touched.
   for (const ref of [touched, applied]) {
@@ -45,7 +48,7 @@ export function useShowChoices(o: ShowChoicesOptions) {
   useEffect(() => {
     if (!o.ready) return;
     const now = latest.current;
-    const saved = choicesFor(usePlayerStore.getState().showChoices, now.anilistId);
+    const saved = choicesFor(usePlayerStore.getState().showChoices, now.anilistId, now.category);
     const done = applied.current;
     const hand = touched.current;
 
@@ -83,20 +86,20 @@ export function useShowChoices(o: ShowChoicesOptions) {
   useEffect(() => {
     if (!o.ready || delayInit.current.key !== o.episodeKey || delayInit.current.last === o.delayMs) return;
     delayInit.current.last = o.delayMs;
-    usePlayerStore.getState().setShowChoice(o.anilistId, { delayMs: o.delayMs });
-  }, [o.ready, o.episodeKey, o.delayMs, o.anilistId]);
+    usePlayerStore.getState().setShowChoice(o.anilistId, o.category, { delayMs: o.delayMs });
+  }, [o.ready, o.episodeKey, o.delayMs, o.anilistId, o.category]);
 
   const rememberSubtitle = useCallback((id: string) => {
     const now = latest.current;
     touched.current.subtitle = true;
     const label = id === SUBTITLES_OFF ? SUBTITLES_OFF_CHOICE : now.subtitleOptions.find((option) => option.id === id)?.label;
-    if (label) usePlayerStore.getState().setShowChoice(now.anilistId, { subtitle: label });
+    if (label) usePlayerStore.getState().setShowChoice(now.anilistId, now.category, { subtitle: label });
   }, []);
   const rememberAudio = useCallback((id: number) => {
     const now = latest.current;
     touched.current.audio = true;
     const label = now.audioTracks.find((track) => track.id === id)?.label;
-    if (label) usePlayerStore.getState().setShowChoice(now.anilistId, { audio: label });
+    if (label) usePlayerStore.getState().setShowChoice(now.anilistId, now.category, { audio: label });
   }, []);
   const forget = useCallback(() => usePlayerStore.getState().forgetShowChoices(latest.current.anilistId), []);
 

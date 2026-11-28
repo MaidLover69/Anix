@@ -802,9 +802,17 @@ fn random_tokens_have_the_asked_length_are_lowercase_hex_and_differ_each_time() 
 #[test]
 fn font_families_are_parsed_sorted_deduplicated_and_bounded() {
     use anix_lib::commands::fonts::{parse_fc_families, MAX_FONT_FAMILIES};
-    let out = "Noto Sans,Noto Sans Regular\nDejaVu Sans\nnoto Sans\nNoto Sans\n\n  \nSource Code Pro\\-Light\nbad\u{7}name\n";
-    assert_eq!(parse_fc_families(out), vec!["DejaVu Sans", "Noto Sans", "Noto Sans Regular", "Source Code Pro-Light"]);
+    // One primary family per face (`fc-list --format '%{family[0]}\n'`), repeated for each style.
+    let out = "Noto Sans\nDejaVu Sans\nnoto Sans\nNoto Sans\n\n  \nSource Code Pro\nbad\u{7}name\n";
+    assert_eq!(parse_fc_families(out), vec!["DejaVu Sans", "Noto Sans", "Source Code Pro"]);
     assert!(parse_fc_families("").is_empty(), "no output, no fonts");
+    // A desktop with thousands of faces (Noto alone has hundreds) keeps the fonts late in the
+    // alphabet: on one test machine the old alias list cut Noto Sans JP, Open Sans and Roboto.
+    let desktop: String = (0..2500).map(|i| format!("Noto Sans Script {i}\n")).chain(["Noto Sans JP\n".into(), "Open Sans\n".into(), "Roboto\n".into()]).collect();
+    let parsed = parse_fc_families(&desktop);
+    for common in ["Noto Sans JP", "Open Sans", "Roboto"] {
+        assert!(parsed.iter().any(|name| name == common), "{common} kept");
+    }
     let many: String = (0..MAX_FONT_FAMILIES + 50).map(|i| format!("Font {i}\n")).collect();
     assert_eq!(parse_fc_families(&many).len(), MAX_FONT_FAMILIES);
     assert!(parse_fc_families(&"x".repeat(500)).is_empty(), "an over-long name is dropped");

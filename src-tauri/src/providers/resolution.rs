@@ -52,17 +52,25 @@ impl VariantPref {
 /// whose kind is unknown goes after the preferred ones but before the other kind. A stream
 /// with no stated kind counts as soft when `has_tracks` says it has subtitle tracks.
 pub fn prefer_variant(streams: &mut [StreamItem], pref: VariantPref, has_tracks: impl Fn(&StreamItem) -> bool) {
-    let (first, last) = match pref {
-        VariantPref::None => return,
-        VariantPref::Soft => ("s-sub", "h-sub"),
-        VariantPref::Hard => ("h-sub", "s-sub"),
-    };
-    streams.sort_by_key(|s| match s.subtitle_variant.as_deref() {
-        Some(v) if v == first => 0,
-        Some(v) if v == last => 2,
-        None if has_tracks(s) => if first == "s-sub" { 0 } else { 2 },
-        _ => 1,
+    if pref == VariantPref::None {
+        return;
+    }
+    streams.sort_by_key(|s| match variant_of(s, has_tracks(s)) {
+        kind if kind == pref => 0,
+        VariantPref::None => 1,
+        _ => 2,
     });
+}
+
+/// The subtitle kind of one stream: its stated kind, else soft when it has subtitle tracks,
+/// else unknown (`None`).
+pub fn variant_of(stream: &StreamItem, has_tracks: bool) -> VariantPref {
+    match stream.subtitle_variant.as_deref() {
+        Some("s-sub") => VariantPref::Soft,
+        Some("h-sub") => VariantPref::Hard,
+        None if has_tracks => VariantPref::Soft,
+        _ => VariantPref::None,
+    }
 }
 
 tokio::task_local! {

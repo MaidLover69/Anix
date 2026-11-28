@@ -55,3 +55,19 @@ fn saving_never_overwrites_and_stays_in_the_folder() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), before);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_long_cjk_title_still_fits_the_file_name_limit_twice_in_the_same_second() {
+    // 3 bytes per character: 100 of them would pass an 80-character cap at 240 bytes, and with
+    // " - 1h02m05s (2).png" the name would pass the 255-byte limit of Linux file systems.
+    let hint = "葬送のフリーレン".repeat(13);
+    assert!(sanitize_name(&hint).len() <= 200, "{}", sanitize_name(&hint).len());
+    let dir = scratch("cjk");
+    let first = save_png(&dir, &hint, 3725.0, &png(1)).unwrap();
+    let second = save_png(&dir, &hint, 3725.0, &png(1)).unwrap();
+    assert_ne!(first, second);
+    for path in [&first, &second] {
+        assert!(path.file_name().unwrap().len() <= 255);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -9,7 +9,7 @@ use anix_lib::error::AppError;
 use anix_lib::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
 use anix_lib::providers::languages::{LanguagePrefs, Languages};
 use anix_lib::providers::manager::ProviderManager;
-use anix_lib::providers::resolution::{order_streams, wanted_height};
+use anix_lib::providers::resolution::{order_streams, prefer_variant, wanted_height, VariantPref};
 use anix_lib::providers::AnimeProvider;
 use async_trait::async_trait;
 use english_ui::english_ui;
@@ -179,4 +179,110 @@ fn equal_variants_keep_the_first_and_the_file_is_named_by_the_height_got() {
     assert_eq!(name("720p", Some(720)), output_base_name("Show", 1.0, "sub", "720p"));
     assert_eq!(name("720p", None), output_base_name("Show", 1.0, "sub", "720p"));
     assert_eq!(name("best", Some(1080)), output_base_name("Show", 1.0, "sub", "1080p"));
+}
+
+// Soft or hard subtitles for Japanese audio: a reorder only, after the language rules.
+
+fn variant_stream(url: &str, variant: Option<&str>, quality: &str) -> StreamItem {
+    let mut s = stream(url, Some(quality));
+    s.subtitle_variant = variant.map(str::to_string);
+    s
+}
+
+fn mixed() -> Vec<StreamItem> {
+    vec![
+        variant_stream("hard1080", Some("h-sub"), "1080p"),
+        variant_stream("unknown720", None, "720p"),
+        variant_stream("soft720", Some("s-sub"), "720p"),
+        variant_stream("hard720", Some("h-sub"), "720p"),
+        variant_stream("soft1080", Some("s-sub"), "1080p"),
+    ]
+}
+
+#[test]
+fn the_variant_preference_reorders_and_never_drops() {
+    let none = |_: &StreamItem| false;
+    let mut soft = mixed();
+    prefer_variant(&mut soft, VariantPref::Soft, none);
+    assert_eq!(urls(&soft), ["soft720", "soft1080", "unknown720", "hard1080", "hard720"], "soft, unknown, hard; order kept inside");
+    let mut hard = mixed();
+    prefer_variant(&mut hard, VariantPref::Hard, none);
+    assert_eq!(urls(&hard), ["hard1080", "hard720", "unknown720", "soft720", "soft1080"]);
+    let mut keep = mixed();
+    prefer_variant(&mut keep, VariantPref::None, none);
+    assert_eq!(urls(&keep), urls(&mixed()), "no preference keeps the order");
+    // Streams with subtitle tracks and no stated kind are soft.
+    let mut tracks = mixed();
+    prefer_variant(&mut tracks, VariantPref::Hard, |s| s.url == "unknown720");
+    assert_eq!(urls(&tracks), ["hard1080", "hard720", "unknown720", "soft720", "soft1080"]);
+    assert_eq!(VariantPref::from_setting("soft"), VariantPref::Soft);
+    assert_eq!(VariantPref::from_setting("hard"), VariantPref::Hard);
+    assert_eq!(VariantPref::from_setting("none"), VariantPref::None);
+    assert_eq!(VariantPref::from_setting("bogus"), VariantPref::None);
+}
+
+/// One stream per kind (soft, hard), in the language the site declares.
+struct VariantSite {
+    name: &'static str,
+    language: &'static str,
+}
+
+#[async_trait]
+impl AnimeProvider for VariantSite {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn supports_dub(&self) -> bool {
+        true
+    }
+    fn languages(&self) -> Option<Languages> {
+        Some(Languages { sub: vec![self.language.to_string()], dub: vec![self.language.to_string()] })
+    }
+    fn verifies_streams(&self) -> bool {
+        true
+    }
+    async fn get_episodes(&self, _query: &AnimeQuery) -> Result<ProviderData, AppError> {
+        let list = vec![EpisodeItem::new(format!("{}|1", self.name), 1.0, None, None, false)];
+        Ok(ProviderData { name: self.name.to_string(), dub: list.clone(), sub: list })
+    }
+    async fn get_sources(&self, _episode: &EpisodeItem, _category: Category) -> Result<SourcesResult, AppError> {
+        let url = |kind: &str| format!("https://{}.example/{}.m3u8", self.name, kind);
+        Ok(SourcesResult::new(vec![
+            variant_stream(&url("hard"), Some("h-sub"), "720p"),
+            variant_stream(&url("soft"), Some("s-sub"), "720p"),
+        ]))
+    }
+}
+
+async fn first_of(manager: &ProviderManager, category: &str) -> (String, String) {
+    let found = manager
+        .get_sources_for_episode(30, None, 1.0, category, Some("Frieren".to_string()), None)
+        .await
+        .expect("a source");
+    (found.provider.clone().unwrap_or_default(), found.streams[0].url.clone())
+}
+
+fn variant_manager(lineup: Vec<Arc<dyn AnimeProvider>>, prefs: LanguagePrefs, setting: &'static str) -> ProviderManager {
+    ProviderManager::with_providers_and_languages(lineup, prefs)
+        .with_variant_preference_source(Arc::new(move || setting.to_string()))
+}
+
+#[tokio::test]
+async fn the_variant_preference_applies_to_subs_only_and_after_language() {
+    english_ui();
+    let one: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(VariantSite { name: "hianime", language: "en" })];
+    let prefs = LanguagePrefs::default;
+    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "soft"), "sub").await.1, "https://hianime.example/soft.m3u8");
+    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "hard"), "sub").await.1, "https://hianime.example/hard.m3u8");
+    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "none"), "sub").await.1, "https://hianime.example/hard.m3u8", "provider order");
+    assert_eq!(first_of(&variant_manager(one, prefs(), "soft"), "dub").await.1, "https://hianime.example/hard.m3u8", "a dub is untouched");
+
+    // Spanish is wanted first: its source plays even though the English one has the preferred kind.
+    let two: Vec<Arc<dyn AnimeProvider>> = vec![
+        Arc::new(VariantSite { name: "hianime", language: "en" }),
+        Arc::new(VariantSite { name: "latanime", language: "es" }),
+    ];
+    let spanish = LanguagePrefs { sub: vec!["es".into(), "en".into()], ..LanguagePrefs::default() };
+    let (provider, url) = first_of(&variant_manager(two, spanish, "soft"), "sub").await;
+    assert_eq!((provider.as_str(), url.as_str()), ("latanime", "https://latanime.example/soft.m3u8"));
 }

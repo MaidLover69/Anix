@@ -330,6 +330,7 @@ pub fn run() {
             commands::restart_after_update,
             commands::get_rollback,
             commands::rollback_update,
+            commands::list_system_fonts,
             // Stream proxy
             stream_proxy::get_stream_proxy_base,
             // Embedded mpv player

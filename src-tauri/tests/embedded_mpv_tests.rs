@@ -334,3 +334,28 @@ fn the_video_track_is_a_resolution_and_none_means_auto() {
     assert!(plan(&Action::SetVideoTrack { id: Some(0) }, BASE).is_err());
     assert_eq!(plan(&Action::SetVideoTrack { id: None }, BASE).unwrap(), vec![Op::Set("vid", "auto".into())], "never 'no'");
 }
+
+#[test]
+fn subtitle_style_maps_to_fixed_properties_and_refuses_bad_values() {
+    let one = |a: Action| plan(&a, BASE);
+    assert_eq!(one(Action::SetSubColor { color: "#FACC15".into() }).unwrap(), vec![Op::Set("sub-color", "#FACC15".into())]);
+    assert_eq!(
+        one(Action::SetSubBackColor { color: "#000000".into(), opacity: 0.5 }).unwrap(),
+        vec![Op::Set("sub-back-color", "#80000000".into())]
+    );
+    assert_eq!(one(Action::SetSubBackColor { color: "#102030".into(), opacity: 9.0 }).unwrap(), vec![Op::Set("sub-back-color", "#FF102030".into())]);
+    assert_eq!(one(Action::SetSubBorderStyle { boxed: true }).unwrap(), vec![Op::Set("sub-border-style", "background-box".into())]);
+    assert_eq!(one(Action::SetSubBorderStyle { boxed: false }).unwrap(), vec![Op::Set("sub-border-style", "outline-and-shadow".into())]);
+    assert_eq!(one(Action::SetSubFont { name: Some("Noto Sans JP".into()) }).unwrap(), vec![Op::Set("sub-font", "Noto Sans JP".into())]);
+    assert_eq!(one(Action::SetSubFont { name: None }).unwrap(), vec![Op::Set("sub-font", "sans-serif".into())]);
+    // Refused: not #RRGGBB, an extra mpv option smuggled in, control characters, empty or huge names, NaN.
+    for bad in ["red", "#fff", "#GGGGGG", "#ffffff,sub-file=x", "ffffff", "#ffffff\n"] {
+        assert!(one(Action::SetSubColor { color: bad.into() }).is_err(), "{bad:?}");
+        assert!(one(Action::SetSubBackColor { color: bad.into(), opacity: 1.0 }).is_err(), "{bad:?}");
+    }
+    for bad in ["", "a\nb", "a\u{0}b", &"x".repeat(101)] {
+        assert!(one(Action::SetSubFont { name: Some(bad.into()) }).is_err());
+    }
+    assert!(one(Action::SetSubBackColor { color: "#000000".into(), opacity: f64::NAN }).is_err());
+    assert!(serde_json::from_str::<Action>(r##"{"action":"set_sub_color","color":"#ffffff"}"##).is_ok());
+}

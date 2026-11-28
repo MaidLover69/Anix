@@ -22,7 +22,7 @@ use crate::plugins::engine::{PluginError, PluginRuntime};
 use crate::plugins::intern;
 use crate::providers::languages::Languages;
 use crate::providers::common::{fix_url, fmt_ep, is_hls_url, json_id, json_number, subtitle_format};
-use crate::providers::resolution::{current_wanted, order_streams};
+use crate::providers::resolution::{current_variant, current_wanted, order_streams, prefer_variant};
 use crate::providers::manager::{summarize_failures, verify_streams_in_order};
 use crate::providers::matching::{pick_best, Candidate};
 use crate::providers::AnimeProvider;
@@ -685,6 +685,7 @@ impl AnimeProvider for PluginProvider {
         let allow_private = self.runtime.allows_private_network();
         // Task-locals do not reach spawned tasks: read once here and move the value in.
         let wanted = current_wanted();
+        let variant = current_variant();
         let (events_tx, mut events) = mpsc::unbounded_channel::<ServerEvent>();
         let permits = Arc::new(Semaphore::new(SERVER_CONCURRENCY));
         let mut tasks = JoinSet::new();
@@ -699,6 +700,7 @@ impl AnimeProvider for PluginProvider {
                 let streams = resolved.as_ref().ok().map(|sources| {
                     let mut streams = sources.streams.clone();
                     order_streams(&mut streams, wanted);
+                    prefer_variant(&mut streams, variant, |s| sources.subtitles.get(&s.url).is_some_and(|t| !t.is_empty()));
                     streams
                 });
                 let _ = events_tx.send(ServerEvent::Resolved(index, resolved));

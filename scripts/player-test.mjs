@@ -2,6 +2,7 @@
 // Tests for the embedded mpv stand-in (MpvMedia) and the subtitle choice at load.
 //   node --experimental-strip-types scripts/player-test.mjs
 import assert from 'node:assert/strict';
+import { backgroundCss, cueRule, fontFamilyCss, isHexColor, migrateLegacyBackground, rgbaCss } from '../src/lib/subtitleStyle.ts';
 import { MpvMedia } from '../src/components/player/mpvMedia.ts';
 import { LOAD_STALL_MS, STALL_MS, watchStall } from '../src/lib/stall.ts';
 import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../src/lib/mpvSubtitles.ts';
@@ -293,4 +294,22 @@ console.log('stall watchdog: ok');
   assert.ok(!playerContainerClass({ mpvPlaying: true, mini: false, fullscreen: false }).includes('bg-black'), 'mpv shows through while it plays');
   assert.ok(playerContainerClass({ mpvPlaying: false, mini: false, fullscreen: false }).includes('bg-black'), 'a loading screen is black');
   console.log('player container class: ok');
+}
+
+{
+  assert.equal(rgbaCss('#000000', 50), 'rgba(0, 0, 0, 0.5)', "today's look");
+  assert.equal(rgbaCss('#ff8000', 150), 'rgba(255, 128, 0, 1)', 'opacity is clamped');
+  assert.equal(rgbaCss('red', 50), 'rgba(0, 0, 0, 0.5)', 'a bad colour falls back');
+  assert.equal(backgroundCss(false, '#ffffff', 80), 'transparent');
+  assert.ok(isHexColor('#AbCdEf') && !isHexColor('#fff') && !isHexColor('red; x') && !isHexColor(undefined));
+  assert.equal(fontFamilyCss(''), 'inherit');
+  assert.equal(fontFamilyCss('Noto Sans JP'), '"Noto Sans JP", inherit');
+  const hostile = fontFamilyCss('A"; } </style><script>x\\\n{');
+  assert.ok(!/["\\<>{};\n]/.test(hostile.slice(1, -10)), `no break-out characters left: ${hostile}`);
+  const rule = cueRule({ fontSize: 20, color: 'red;}', background: 'transparent', fontFamily: 'inherit' });
+  assert.ok(rule.includes('color: #ffffff'), 'a bad text colour falls back');
+  assert.equal(migrateLegacyBackground('rgba(0, 0, 0, 0.5)'), null);
+  assert.equal(migrateLegacyBackground('transparent').subtitleBackgroundOn, false);
+  assert.equal(migrateLegacyBackground('#000000').subtitleBackgroundOpacity, 100);
+  console.log('subtitle style: ok');
 }

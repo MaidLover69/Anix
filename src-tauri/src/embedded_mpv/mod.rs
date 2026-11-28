@@ -86,6 +86,14 @@ pub enum Action {
     SetSecondarySubTrack { id: Option<i64> },
     SetSubDelay { seconds: f64 },
     SetSubScale { value: f64 },
+    /// Text colour as `#RRGGBB`.
+    SetSubColor { color: String },
+    /// Box colour as `#RRGGBB` plus how opaque it is (0 to 1).
+    SetSubBackColor { color: String, opacity: f64 },
+    /// `true` draws a box behind the text, `false` the usual outline and shadow.
+    SetSubBorderStyle { boxed: bool },
+    /// A font family name; `None` is mpv's default.
+    SetSubFont { name: Option<String> },
     SetSubPos { value: f64 },
     SetSecondarySubPos { value: f64 },
     SetAudioPreset { preset: AudioPreset },
@@ -113,6 +121,26 @@ fn finite(value: f64, what: &str) -> Result<f64, String> {
     } else {
         Err(format!("{} must be a number", what))
     }
+}
+
+/// `#RRGGBB` only, so nothing else reaches an mpv property.
+fn hex_color(color: &str) -> Result<&str, String> {
+    let digits = color.strip_prefix('#').unwrap_or("");
+    if digits.len() == 6 && digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(color)
+    } else {
+        Err("A colour must look like #RRGGBB".to_string())
+    }
+}
+
+/// The longest font family name accepted.
+const MAX_FONT_NAME: usize = 100;
+
+fn font_name(name: &str) -> Result<&str, String> {
+    if name.is_empty() || name.chars().count() > MAX_FONT_NAME || name.chars().any(char::is_control) {
+        return Err("A font name must be 1 to 100 characters without control characters".to_string());
+    }
+    Ok(name)
 }
 
 fn yes_no(on: bool) -> String {
@@ -197,6 +225,18 @@ pub fn plan(action: &Action, proxy_base: &str) -> Result<Vec<Op>, String> {
         }
         Action::SetSubScale { value } => {
             vec![Set("sub-scale", format!("{:.2}", finite(*value, "Subtitle size")?.clamp(0.3, 3.0)))]
+        }
+        Action::SetSubColor { color } => vec![Set("sub-color", hex_color(color)?.to_string())],
+        Action::SetSubBackColor { color, opacity } => {
+            let alpha = (finite(*opacity, "Subtitle background opacity")?.clamp(0.0, 1.0) * 255.0).round() as u8;
+            vec![Set("sub-back-color", format!("#{:02X}{}", alpha, &hex_color(color)?[1..]))]
+        }
+        Action::SetSubBorderStyle { boxed } => {
+            vec![Set("sub-border-style", if *boxed { "background-box" } else { "outline-and-shadow" }.to_string())]
+        }
+        Action::SetSubFont { name } => {
+            let name = name.as_deref().map_or(Ok("sans-serif"), font_name)?;
+            vec![Set("sub-font", name.to_string())]
         }
         Action::SetSubPos { value } => {
             vec![Set("sub-pos", format!("{:.0}", finite(*value, "Subtitle position")?.clamp(0.0, 150.0)))]

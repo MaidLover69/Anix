@@ -28,6 +28,7 @@ import type { PlayerMenuOption } from './PlayerSettingsPanel';
 import { PlayerStatus } from './PlayerStatus';
 import type { PlayerStatusAction } from './PlayerStatus';
 import { PlayerTopBar } from './PlayerTopBar';
+import { backgroundCss, cueRule, fontFamilyCss } from '../../lib/subtitleStyle';
 import { SubtitleSettingsModal } from '../SubtitleSettingsModal';
 import { WatchPartyDialog } from '../party/WatchPartyDialog';
 import { errorMessage } from '../ui/ErrorState';
@@ -288,7 +289,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const subtitleFontSize = usePlayerStore((s) => s.subtitleFontSize);
   const subtitleRaise = usePlayerStore((s) => s.subtitleRaise);
   const subtitleColor = usePlayerStore((s) => s.subtitleColor);
-  const subtitleBackground = usePlayerStore((s) => s.subtitleBackground);
+  const subtitleBackgroundOn = usePlayerStore((s) => s.subtitleBackgroundOn);
+  const subtitleBackgroundColor = usePlayerStore((s) => s.subtitleBackgroundColor);
+  const subtitleBackgroundOpacity = usePlayerStore((s) => s.subtitleBackgroundOpacity);
+  const subtitleFont = usePlayerStore((s) => s.subtitleFont);
+  const subtitleBackground = backgroundCss(subtitleBackgroundOn, subtitleBackgroundColor, subtitleBackgroundOpacity);
   const subtitleDelayMs = usePlayerStore((s) => s.subtitleDelayMs);
   const secondaryFontSize = usePlayerStore((s) => s.secondarySubtitleFontSize);
   const screenFit = usePlayerStore((s) => s.screenFit);
@@ -707,6 +712,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (isMpv) sendMpv({ action: 'set_sub_scale', value: subtitleFontSize / 20 });
   }, [isMpv, subtitleFontSize]);
   useEffect(() => {
+    if (isMpv) sendMpv({ action: 'set_sub_color', color: subtitleColor });
+  }, [isMpv, subtitleColor]);
+  useEffect(() => {
+    if (!isMpv) return;
+    sendMpv({ action: 'set_sub_back_color', color: subtitleBackgroundColor, opacity: subtitleBackgroundOpacity / 100 });
+    sendMpv({ action: 'set_sub_border_style', boxed: subtitleBackgroundOn });
+  }, [isMpv, subtitleBackgroundOn, subtitleBackgroundColor, subtitleBackgroundOpacity]);
+  useEffect(() => {
+    if (isMpv) sendMpv({ action: 'set_sub_font', name: subtitleFont || null });
+  }, [isMpv, subtitleFont]);
+  useEffect(() => {
     if (isMpv) sendMpv({ action: 'set_audio_preset', preset: audioMode === 'boost' ? 'dialogue' : 'none' });
   }, [isMpv, audioMode]);
   useEffect(() => {
@@ -914,13 +930,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       <style>{`
-        .anilili-video::cue {
-          font-size: ${subtitleFontSize}px !important;
-          color: ${subtitleColor} !important;
-          background-color: ${subtitleBackground} !important;
-          font-family: inherit !important;
-          text-shadow: 0 0 4px #000, 0 0 8px #000 !important;
-        }
+        ${cueRule({ fontSize: subtitleFontSize, color: subtitleColor, background: subtitleBackground, fontFamily: fontFamilyCss(subtitleFont) })}
         /* Subtitles are laid out against the bottom of the cue area, so shortening it raises
            them: by the chosen height, and at least above the control bar while it shows. */
         .anilili-video::-webkit-media-text-track-container {

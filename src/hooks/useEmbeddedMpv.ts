@@ -86,6 +86,10 @@ export type MpvAction =
   | { action: 'set_secondary_sub_track'; id: number | null }
   | { action: 'set_sub_delay'; seconds: number }
   | { action: 'set_sub_scale'; value: number }
+  | { action: 'set_sub_color'; color: string }
+  | { action: 'set_sub_back_color'; color: string; opacity: number }
+  | { action: 'set_sub_border_style'; boxed: boolean }
+  | { action: 'set_sub_font'; name: string | null }
   | { action: 'set_sub_pos'; value: number }
   | { action: 'set_secondary_sub_pos'; value: number }
   | { action: 'set_audio_preset'; preset: 'none' | 'dialogue' | 'night' }

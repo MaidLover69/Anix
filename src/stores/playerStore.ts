@@ -4,7 +4,7 @@ import type { CustomPlaylistItem } from '../types';
 import type { ScreenFit } from '../components/player/playerLogic';
 import type { Anime4kPreset } from '../lib/anime4k';
 
-export const DEFAULT_SUBTITLE_BACKGROUND = 'rgba(0, 0, 0, 0.5)';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_BACKGROUND_OPACITY, DEFAULT_SUBTITLE_COLOR, isHexColor, migrateLegacyBackground } from '../lib/subtitleStyle';
 
 interface PlayerState {
   // Preferences, kept across launches.
@@ -15,7 +15,13 @@ interface PlayerState {
   /** How far subtitles are raised from the bottom of the picture, in percent of its height. */
   subtitleRaise: number;
   subtitleColor: string;
-  subtitleBackground: string;
+  /** The box behind the text. */
+  subtitleBackgroundOn: boolean;
+  subtitleBackgroundColor: string;
+  /** Percent, 0 to 100. */
+  subtitleBackgroundOpacity: number;
+  /** A font family installed on the system; empty is the default font. */
+  subtitleFont: string;
   /** Text size of the second subtitle, shown at the top of the picture. */
   secondarySubtitleFontSize: number;
   /** Fit, Crop or Fill the screen with the picture. */
@@ -40,7 +46,10 @@ interface PlayerState {
   setSubtitleFontSize: (size: number) => void;
   setSubtitleRaise: (percent: number) => void;
   setSubtitleColor: (color: string) => void;
-  setSubtitleBackground: (background: string) => void;
+  setSubtitleBackgroundOn: (on: boolean) => void;
+  setSubtitleBackgroundColor: (color: string) => void;
+  setSubtitleBackgroundOpacity: (percent: number) => void;
+  setSubtitleFont: (font: string) => void;
   setSubtitleDelayMs: (delay: number) => void;
   setSecondarySubtitleFontSize: (size: number) => void;
   setScreenFit: (fit: ScreenFit) => void;
@@ -59,8 +68,11 @@ export const usePlayerStore = create<PlayerState>()(
       muted: false,
       subtitleFontSize: 20,
       subtitleRaise: 0,
-      subtitleColor: '#ffffff',
-      subtitleBackground: DEFAULT_SUBTITLE_BACKGROUND,
+      subtitleColor: DEFAULT_SUBTITLE_COLOR,
+      subtitleBackgroundOn: true,
+      subtitleBackgroundColor: DEFAULT_BACKGROUND_COLOR,
+      subtitleBackgroundOpacity: DEFAULT_BACKGROUND_OPACITY,
+      subtitleFont: '',
       secondarySubtitleFontSize: 18,
       screenFit: 'fit',
       anime4k: 'off',
@@ -81,8 +93,16 @@ export const usePlayerStore = create<PlayerState>()(
       setPlaybackRate: (playbackRate) => set({ playbackRate }),
       setSubtitleFontSize: (subtitleFontSize) => set({ subtitleFontSize }),
       setSubtitleRaise: (subtitleRaise) => set({ subtitleRaise: Math.min(40, Math.max(0, subtitleRaise)) }),
-      setSubtitleColor: (subtitleColor) => set({ subtitleColor }),
-      setSubtitleBackground: (subtitleBackground) => set({ subtitleBackground }),
+      setSubtitleColor: (subtitleColor) => {
+        if (isHexColor(subtitleColor)) set({ subtitleColor });
+      },
+      setSubtitleBackgroundOn: (subtitleBackgroundOn) => set({ subtitleBackgroundOn }),
+      setSubtitleBackgroundColor: (subtitleBackgroundColor) => {
+        if (isHexColor(subtitleBackgroundColor)) set({ subtitleBackgroundColor });
+      },
+      setSubtitleBackgroundOpacity: (percent) =>
+        set({ subtitleBackgroundOpacity: Math.min(100, Math.max(0, Math.round(percent))) }),
+      setSubtitleFont: (subtitleFont) => set({ subtitleFont }),
       setSubtitleDelayMs: (subtitleDelayMs) => set({ subtitleDelayMs }),
       setSecondarySubtitleFontSize: (secondarySubtitleFontSize) => set({ secondarySubtitleFontSize }),
       setMiniPlayer: (miniPlayer) => set({ miniPlayer }),
@@ -111,7 +131,17 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: 'anilili-player',
-      version: 1,
+      version: 2,
+      // 1 -> 2: the background was one CSS string; the text colour could be any string.
+      migrate: (persisted) => {
+        const old = (persisted ?? {}) as Record<string, unknown>;
+        const { subtitleBackground, ...rest } = old;
+        return {
+          ...rest,
+          ...(migrateLegacyBackground(subtitleBackground) ?? {}),
+          ...(isHexColor(old.subtitleColor) ? {} : { subtitleColor: DEFAULT_SUBTITLE_COLOR }),
+        } as never;
+      },
       partialize: (state) => ({
         autoPlayNext: state.autoPlayNext,
         volume: state.volume,
@@ -119,7 +149,10 @@ export const usePlayerStore = create<PlayerState>()(
         subtitleFontSize: state.subtitleFontSize,
         subtitleRaise: state.subtitleRaise,
         subtitleColor: state.subtitleColor,
-        subtitleBackground: state.subtitleBackground,
+        subtitleBackgroundOn: state.subtitleBackgroundOn,
+        subtitleBackgroundColor: state.subtitleBackgroundColor,
+        subtitleBackgroundOpacity: state.subtitleBackgroundOpacity,
+        subtitleFont: state.subtitleFont,
         secondarySubtitleFontSize: state.secondarySubtitleFontSize,
         screenFit: state.screenFit,
         anime4k: state.anime4k,

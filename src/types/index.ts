@@ -456,6 +456,8 @@ export type CatalogueSource = 'auto' | 'anilist' | 'myanimelist' | 'kitsu' | 'sh
 // Every key here has a reader. `settings.json` also holds the account keys (`anilist_*`,
 // `mal_*`), which only the backend reads and writes; see `AccountsStatus` for what the
 // frontend is told about accounts.
+export type SubtitleVariantPreference = 'none' | 'soft' | 'hard';
+
 export interface AppSettings {
   autoplay: boolean;
   /** 1.2.0's single switch; read once to fill `skip_intro` and `skip_outro`. */
@@ -496,6 +498,8 @@ export interface AppSettings {
   preferred_sub_languages: string[];
   /** ISO 639-1 codes of the dub audio languages wanted, most wanted first. */
   preferred_dub_languages: string[];
+  /** With Japanese audio: which subtitle kind streams are ordered by; only reorders. */
+  subtitle_variant_preference: SubtitleVariantPreference;
   /** Auto only asks plugins in the languages above. */
   only_preferred_languages: boolean;
   /** Where the title bar puts the window buttons: as the desktop does, or always left/right. */

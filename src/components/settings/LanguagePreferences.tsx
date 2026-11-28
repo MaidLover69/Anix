@@ -3,15 +3,16 @@ import clsx from 'clsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { CustomSelect } from '../CustomSelect';
 import { Switch } from '../ui/Switch';
+import { Row } from './SettingsLayout';
 import { errorMessage } from '../ui/ErrorState';
-import { useSaveSettings } from '../../hooks/useSettings';
+import { useSaveSettings, useSettings } from '../../hooks/useSettings';
 import { usePlugins } from '../../hooks/usePlugins';
 import { refreshAfterLanguageChange, useLanguagePrefs } from '../../hooks/useLanguagePrefs';
 import { useUIStore } from '../../stores/uiStore';
 import { knownLanguages, languageLabel, type StreamCategory } from '../../lib/languages';
 import { LANGUAGE_SLOTS, withChoice } from '../../lib/languageChoice';
 import { formatNumber, locale, t } from '../../i18n';
-import type { AppSettings, PluginInfo } from '../../types';
+import type { AppSettings, PluginInfo, SubtitleVariantPreference } from '../../types';
 
 const KEYS: Record<StreamCategory, 'preferred_sub_languages' | 'preferred_dub_languages'> = {
   sub: 'preferred_sub_languages',
@@ -137,6 +138,7 @@ export const LanguagePreferences: React.FC = () => {
   const prefs = useLanguagePrefs();
   const plugins = usePlugins().data ?? [];
   const saveSettings = useSaveSettings();
+  const variant = useSettings().data?.subtitle_variant_preference ?? 'none';
   const showToast = useUIStore((s) => s.showToast);
   const strictLabelId = useId();
   const strictHintId = useId();
@@ -182,6 +184,22 @@ export const LanguagePreferences: React.FC = () => {
           onChange={(checked) => save({ only_preferred_languages: checked })}
         />
       </div>
+      <Row label={t('languagePrefs.variantLabel')} hint={t('languagePrefs.variantHint')}>
+        {({ labelId, hintId }) => (
+          <CustomSelect
+            aria-labelledby={labelId}
+            aria-describedby={hintId}
+            className="w-56"
+            value={variant}
+            onChange={(value) => save({ subtitle_variant_preference: value as SubtitleVariantPreference })}
+            options={[
+              { value: 'none', label: t('languagePrefs.variantNone') },
+              { value: 'soft', label: t('languagePrefs.variantSoft') },
+              { value: 'hard', label: t('languagePrefs.variantHard') },
+            ]}
+          />
+        )}
+      </Row>
     </>
   );
 };

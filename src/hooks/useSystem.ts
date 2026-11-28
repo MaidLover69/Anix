@@ -88,3 +88,13 @@ export function useSaveDiagnosticsReport() {
 export function useOpenLogFolder() {
   return useMutation({ mutationFn: () => invoke<void>('open_log_folder') });
 }
+
+/** Font families installed on the system; empty when the list cannot be read. */
+export function useSystemFonts() {
+  return useQuery<string[]>({
+    queryKey: ['systemFonts'],
+    queryFn: () => invoke<string[]>('list_system_fonts'),
+    staleTime: Infinity,
+    retry: false,
+  });
+}

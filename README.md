@@ -193,7 +193,7 @@ During playback:
 | <kbd>M</kbd> | Toggle mute |
 | <kbd>→</kbd> / <kbd>←</kbd> | Seek 5 seconds (<kbd>Shift</kbd>: 30s) |
 | <kbd>L</kbd> / <kbd>J</kbd> | Seek 10 seconds |
-| <kbd>↑</kbd> / <kbd>↓</kbd> | Volume up / down (5%) |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Volume up / down (5 %), up to 130 % |
 | <kbd>Shift</kbd> + <kbd>N</kbd> / <kbd>P</kbd> | Next / Previous episode |
 | <kbd>0</kbd> to <kbd>9</kbd> | Jump to 0 % to 90 % of the episode |
 | <kbd>Home</kbd> / <kbd>End</kbd> | Jump to the start / the end |
@@ -203,7 +203,10 @@ During playback:
 | <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>G</kbd> | Subtitles smaller / bigger |
 | <kbd>R</kbd> / <kbd>T</kbd> | Subtitles up / down |
 | <kbd>A</kbd> | A-B loop: set the start, set the end, clear |
+| <kbd>.</kbd> / <kbd>,</kbd> | Next / previous frame while paused (the web player steps 1/24 s) |
 | <kbd>I</kbd> | Mini-player |
+| <kbd>Shift</kbd> + <kbd>S</kbd> | Screenshot into Pictures/Anix (embedded player: with subtitles; web player: without) |
+| <kbd>Shift</kbd> + <kbd>I</kbd> | Stats for nerds on / off |
 | <kbd>S</kbd> | Skip intro / outro (or +85 s when no skip times are known) |
 | <kbd>Enter</kbd> / <kbd>Esc</kbd> | Skip now / cancel while the skip countdown runs |
 | <kbd>Esc</kbd> | Exit fullscreen |

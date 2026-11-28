@@ -497,3 +497,111 @@ console.log('stall watchdog: ok');
 
   console.log('end of episode: ok');
 }
+
+// ---- e-mpv: volume past 100 %, sound modes, picture, screenshots, stats, chapters ----
+{
+  const v = await import('../src/lib/volumeBoost.ts');
+  assert.equal(v.MAX_LEVEL, 1.3);
+  assert.equal(v.stepLevel(1, 0.05), 1.05, 'goes past 100 %');
+  assert.equal(v.stepLevel(1.28, 0.05), 1.3, 'stops at 130 %');
+  assert.equal(v.stepLevel(0.02, -0.05), 0, 'stops at 0');
+  assert.equal(v.stepLevel(0.1 + 0.2, 0.05), 0.35, 'float noise is rounded away');
+  assert.equal(v.elementVolume(1.2), 1, 'an element never takes more than 1');
+  assert.equal(v.elementVolume(0.4), 0.4);
+  assert.equal(v.extraGain(0.4), 1, 'no gain below 100 %');
+  assert.equal(v.extraGain(1.2), 1.2);
+  assert.equal(v.levelFromElement(0.5, 1.2), 0.5, 'an element below 1 is the level');
+  assert.equal(v.levelFromElement(1, 1.2), 1.2, 'at 1 the boost stays');
+  assert.equal(v.levelFromElement(1, 0.7), 1, 'a stale lower level cannot pull it down');
+  assert.equal(v.clampLevel(Number.NaN), 1);
+  assert.equal(v.clampLevel(9), 1.3);
+  assert.equal(v.BOOST_FROM, 1);
+  const { media, sent } = player();
+  media.volume = 1.2;
+  assert.equal(media.volume, 1.2, 'the stand-in goes past 100 %');
+  assert.deepEqual(sent.at(-1), { action: 'set_volume', value: 120 });
+  media.volume = 5;
+  assert.equal(media.volume, 1.3);
+  media.handle({ kind: 'property', name: 'volume', value: 90 });
+  assert.equal(media.volume, 0.9);
+  console.log('volume boost: ok');
+}
+{
+  const s = await import('../src/lib/soundMode.ts');
+  assert.deepEqual([...s.SOUND_MODES], ['normal', 'dialogue', 'night']);
+  assert.equal(s.migrateSoundMode(null, 'boost'), 'dialogue', 'the old dialogue boost switch');
+  assert.equal(s.migrateSoundMode(null, 'normal'), 'normal');
+  assert.equal(s.migrateSoundMode(null, null), 'normal');
+  assert.equal(s.migrateSoundMode('night', 'boost'), 'night', 'a new choice wins');
+  assert.equal(s.migrateSoundMode('nonsense', 'boost'), 'dialogue');
+  assert.equal(s.mpvPreset('night'), 'night');
+  assert.equal(s.mpvPreset('normal'), 'none');
+  assert.equal(s.webBoost('dialogue'), true);
+  assert.equal(s.webBoost('night'), false, 'Night is mpv only');
+  console.log('sound modes: ok');
+}
+{
+  const p = await import('../src/lib/pictureAdjust.ts');
+  assert.equal(p.cssFilter(p.NO_ADJUST), 'none');
+  assert.equal(p.cssFilter({ ...p.NO_ADJUST, brightness: 50 }), 'brightness(1.5)');
+  assert.equal(p.cssFilter({ brightness: -100, contrast: 20, saturation: -50, gamma: 80 }), 'brightness(0) contrast(1.2) saturate(0.5)', 'gamma has no CSS filter');
+  assert.equal(p.clampAdjust({ brightness: 500, contrast: -500, saturation: Number.NaN, gamma: 3.4 }).brightness, 100);
+  assert.deepEqual(p.clampAdjust({ brightness: 500, contrast: -500, saturation: Number.NaN, gamma: 3.4 }), { brightness: 100, contrast: -100, saturation: 0, gamma: 3 });
+  assert.equal(p.isNeutral(p.NO_ADJUST), true);
+  assert.equal(p.isNeutral({ ...p.NO_ADJUST, gamma: 1 }), false);
+  const z = p.NO_VIEW;
+  assert.deepEqual(z, { zoom: 1, panX: 0, panY: 0, aspect: 'original' });
+  assert.equal(p.stepZoom(1, 1), 1.25);
+  assert.equal(p.stepZoom(4, 1), 4, 'stops at 4');
+  assert.equal(p.stepZoom(1, -1), 1, 'zoom out stops at the normal size');
+  assert.equal(p.stepZoom(1.25, -1), 1);
+  assert.deepEqual(p.panBy({ ...z, zoom: 2 }, 0.1, 0), { ...z, zoom: 2, panX: 0.1 });
+  assert.equal(p.panBy({ ...z, zoom: 2, panX: 0.95 }, 0.1, 0).panX, 1, 'limited');
+  assert.deepEqual(p.panBy(z, 0.1, 0), z, 'no panning at the normal size');
+  assert.equal(p.viewTransform(z, 16 / 9), 'none');
+  assert.equal(p.viewTransform({ ...z, zoom: 2, panX: 0.1 }, 16 / 9), 'translate(10%, 0%) scale(2, 2)');
+  // 4:3 for a 16:9 picture: narrower, same height.
+  assert.equal(p.viewTransform({ ...z, aspect: '4_3' }, 16 / 9), 'scale(0.75, 1)');
+  // 21:9 for a 4:3 picture: wider than the box allows, so the height shrinks.
+  assert.equal(p.viewTransform({ ...z, aspect: '21_9' }, 4 / 3), 'scale(1, 0.5714)');
+  assert.equal(p.viewTransform({ ...z, aspect: '16_9' }, Number.NaN), 'none', 'unknown size: no change');
+  console.log('picture helpers: ok');
+}
+{
+  const n = await import('../src/lib/screenshotName.ts');
+  assert.equal(n.screenshotHint('Frieren', 3), 'Frieren - Episode 3');
+  assert.equal(n.screenshotHint('', 3), 'Episode 3');
+  assert.equal(n.screenshotHint('Frieren', null), 'Frieren');
+  assert.equal(n.screenshotHint('', null), '');
+  assert.equal(n.base64Payload('data:image/png;base64,QUJD'), 'QUJD');
+  assert.equal(n.base64Payload('data:image/jpeg;base64,QUJD'), null, 'only PNG');
+  assert.equal(n.base64Payload('nope'), null);
+  console.log('screenshot helpers: ok');
+}
+{
+  const f = await import('../src/lib/playerStats.ts');
+  assert.equal(f.formatBitrate(2_500_000), '2.5 Mbit/s');
+  assert.equal(f.formatBitrate(640_000), '640 kbit/s');
+  assert.equal(f.formatBitrate(0), null);
+  assert.equal(f.formatBitrate(undefined), null);
+  assert.equal(f.formatSize(1920, 1080), '1920×1080');
+  assert.equal(f.formatSize(0, 1080), null);
+  const rows = f.statRows({ engine: 'mpv', server: 'Demo', width: 1280, height: 720, videoCodec: 'h264', fps: 23.976, videoBitrate: 1_200_000, cacheSeconds: 12.34, dropped: 2, hwdec: 'no' });
+  assert.deepEqual(rows.map((r) => r.id), ['engine', 'server', 'size', 'codec', 'fps', 'bitrate', 'buffer', 'dropped', 'hwdec']);
+  assert.equal(rows.find((r) => r.id === 'fps').value, '23.98');
+  assert.equal(rows.find((r) => r.id === 'buffer').value, '12.3');
+  assert.deepEqual(f.statRows({ engine: 'web' }).map((r) => r.id), ['engine'], 'unknown values are left out');
+  console.log('stats rows: ok');
+}
+{
+  const { chapterTicks, chapterAt } = await import('../src/lib/timelineRanges.ts');
+  const chapters = [{ title: 'Intro', time: 0 }, { title: 'Part A', time: 90 }, { title: 'Part B', time: 600 }, { title: 'Late', time: 5000 }];
+  assert.deepEqual(chapterTicks(chapters, 1400), [90, 600], 'the start and anything past the end are no ticks');
+  assert.deepEqual(chapterTicks(chapters, 0), []);
+  assert.deepEqual(chapterTicks([], 1400), []);
+  assert.equal(chapterAt(chapters, 100), 1);
+  assert.equal(chapterAt(chapters, 0), 0);
+  assert.equal(chapterAt(chapters, 599.9), 1);
+  assert.equal(chapterAt([], 5), -1);
+  console.log('chapter ticks: ok');
+}

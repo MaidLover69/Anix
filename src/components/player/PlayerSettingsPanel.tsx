@@ -2,7 +2,10 @@ import React, { useId, useState } from 'react';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
 import { PanelSection, PlayerSidePanel } from './PlayerSidePanel';
-import type { AudioMode } from './PlayerControls';
+import { AudioDelayControl, ChapterList, PictureControls, ViewControls } from './PlayerExtraSettings';
+import type { PlayerExtraControls } from './PlayerExtraSettings';
+import { SOUND_MODES } from '../../lib/soundMode';
+import type { SoundMode } from '../../lib/soundMode';
 import type { ScreenFit } from './playerLogic';
 import { CUSTOM_SPEED_MAX, CUSTOM_SPEED_MIN, CUSTOM_SPEED_STEP, FIXED_SPEEDS, isFixedSpeed, parseCustomSpeed, speedSpot } from '../../lib/speed';
 import { useSettings } from '../../hooks/useSettings';
@@ -47,6 +50,12 @@ const FITS: { value: ScreenFit; labelKey: TKey }[] = [
   { value: 'fill', labelKey: 'playerSettingsPanel.fill' },
 ];
 
+const SOUND_LABELS: Record<SoundMode, TKey> = {
+  normal: 'playerPicture.soundNormal',
+  dialogue: 'playerPicture.soundDialogue',
+  night: 'playerPicture.soundNight',
+};
+
 const FIT_HINTS: Record<ScreenFit, TKey> = {
   fit: 'playerSettingsPanel.fitHint',
   crop: 'playerSettingsPanel.cropHint',
@@ -87,8 +96,10 @@ interface PlayerSettingsPanelProps {
   qualityOptions: PlayerMenuOption[];
   quality: string;
   onQualityChange: (value: string) => void;
-  audioMode: AudioMode;
-  onAudioModeChange: (mode: AudioMode) => void;
+  soundMode: SoundMode;
+  onSoundModeChange: (mode: SoundMode) => void;
+  /** Zoom, picture and chapters (see `usePlayerExtras`). */
+  extras: PlayerExtraControls;
   /** Play this episode again when it ends (for this episode only). */
   loopEpisode: boolean;
   onLoopEpisodeChange: () => void;
@@ -107,8 +118,9 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   qualityOptions,
   quality,
   onQualityChange,
-  audioMode,
-  onAudioModeChange,
+  soundMode,
+  onSoundModeChange,
+  extras,
   loopEpisode,
   onLoopEpisodeChange,
 }) => {
@@ -118,6 +130,8 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   const setAnime4k = usePlayerStore((s) => s.setAnime4k);
   const autoPlayNext = usePlayerStore((s) => s.autoPlayNext);
   const setAutoPlayNext = usePlayerStore((s) => s.setAutoPlayNext);
+  const deband = usePlayerStore((s) => s.deband);
+  const setDeband = usePlayerStore((s) => s.setDeband);
   const progressLine = usePlayerStore((s) => s.progressLine);
   const setProgressLine = usePlayerStore((s) => s.setProgressLine);
   const upNextCard = usePlayerStore((s) => s.upNextCard);
@@ -296,17 +310,39 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
         <Row label={t('playerInput.progressLine')} hint={t('playerInput.progressLineHint')}>
           {(id) => <Switch aria-labelledby={id} checked={progressLine} onChange={setProgressLine} />}
         </Row>
+        <ViewControls extras={extras} />
       </PanelSection>
 
+      <PanelSection title={t('playerPicture.picture')}>
+        <PictureControls engine={engine} />
+      </PanelSection>
+
+      {extras.chapters.length > 0 && (
+        <PanelSection title={t('playerPicture.chapters')}>
+          <ChapterList chapters={extras.chapters} onSeek={extras.onSeekChapter} />
+        </PanelSection>
+      )}
+
       <PanelSection title={t('playerSettingsPanel.sound')}>
-        <Row label={<Meme spot="boost" plain={t('playerSettingsPanel.dialogueBoost')} />} hint={t('playerSettingsPanel.dialogueBoostHint')}>
-          {(id) => (
-            <Switch
-              aria-labelledby={id}
-              checked={audioMode === 'boost'}
-              onChange={(on) => onAudioModeChange(on ? 'boost' : 'normal')}
-            />
-          )}
+        <SegmentedControl<SoundMode>
+          size="sm"
+          aria-label={t('playerSettingsPanel.sound')}
+          value={soundMode}
+          onChange={onSoundModeChange}
+          options={SOUND_MODES.map((mode) => ({
+            value: mode,
+            label: labelled(t(SOUND_LABELS[mode]), mode === 'dialogue' ? 'boost' : undefined),
+            // The web player has one compressor (Dialogue); Night is mpv's own leveller.
+            disabled: mode === 'night' && engine !== 'mpv',
+          }))}
+        />
+        <p className="text-xs text-text-muted">
+          {soundMode === 'dialogue' ? t('playerSettingsPanel.dialogueBoostHint') : soundMode === 'night' ? t('playerPicture.soundNightHint') : t('playerPicture.soundNormalHint')}
+          {engine !== 'mpv' && ` ${t('playerPicture.soundNightWeb')}`}
+        </p>
+        <AudioDelayControl engine={engine} />
+        <Row label={t('playerPicture.deband')} hint={t(engine === 'mpv' ? 'playerPicture.debandHint' : 'playerSettingsPanel.mpvOnly')}>
+          {(id) => <Switch aria-labelledby={id} checked={deband} disabled={engine !== 'mpv'} onChange={setDeband} />}
         </Row>
       </PanelSection>
 

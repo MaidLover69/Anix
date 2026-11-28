@@ -19,6 +19,8 @@ interface EpisodeActionsMenuProps {
   onClose: () => void;
   /** Gets focus back when the menu closes from the keyboard. */
   returnFocusTo?: HTMLElement | null;
+  /** Where it is drawn; the fullscreen player passes itself, as the rest of the page is hidden then. */
+  container?: HTMLElement | null;
 }
 
 const MARGIN = 8;
@@ -33,6 +35,7 @@ export const EpisodeActionsMenu: React.FC<EpisodeActionsMenuProps> = ({
   label,
   onClose,
   returnFocusTo,
+  container,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -131,6 +134,6 @@ export const EpisodeActionsMenu: React.FC<EpisodeActionsMenuProps> = ({
         </button>
       ))}
     </div>,
-    document.body
+    container ?? document.body
   );
 };

@@ -28,6 +28,10 @@ interface PlayerState {
   screenFit: ScreenFit;
   /** Anime4K upscaling (embedded mpv only). */
   anime4k: Anime4kPreset;
+  /** The time at the right of the seek bar counts down instead of showing the duration. */
+  showRemaining: boolean;
+  /** A 2 px progress line at the bottom edge while the controls are hidden. */
+  progressLine: boolean;
 
   // Kept for the running session only.
   playbackRate: number;
@@ -54,6 +58,8 @@ interface PlayerState {
   setSecondarySubtitleFontSize: (size: number) => void;
   setScreenFit: (fit: ScreenFit) => void;
   setAnime4k: (preset: Anime4kPreset) => void;
+  setShowRemaining: (show: boolean) => void;
+  setProgressLine: (show: boolean) => void;
   setMiniPlayer: (mini: boolean) => void;
   setCustomQueue: (items: CustomPlaylistItem[], startIndex?: number, playlistName?: string) => void;
   clearCustomQueue: () => void;
@@ -76,6 +82,8 @@ export const usePlayerStore = create<PlayerState>()(
       secondarySubtitleFontSize: 18,
       screenFit: 'fit',
       anime4k: 'off',
+      showRemaining: false,
+      progressLine: false,
 
       playbackRate: 1,
       subtitleDelayMs: 0,
@@ -108,6 +116,8 @@ export const usePlayerStore = create<PlayerState>()(
       setMiniPlayer: (miniPlayer) => set({ miniPlayer }),
       setScreenFit: (screenFit) => set({ screenFit }),
       setAnime4k: (anime4k) => set({ anime4k }),
+      setShowRemaining: (showRemaining) => set({ showRemaining }),
+      setProgressLine: (progressLine) => set({ progressLine }),
 
       setCustomQueue: (items, startIndex = 0, playlistName) => {
         set({
@@ -156,6 +166,8 @@ export const usePlayerStore = create<PlayerState>()(
         secondarySubtitleFontSize: state.secondarySubtitleFontSize,
         screenFit: state.screenFit,
         anime4k: state.anime4k,
+        showRemaining: state.showRemaining,
+        progressLine: state.progressLine,
       }),
     }
   )

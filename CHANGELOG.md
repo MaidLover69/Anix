@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.4.4
+
+A big player update: more control over subtitles, the end of an episode, the picture and the sound, in both the embedded mpv player and the web player.
+
+### Fixes
+- With embedded mpv, the next episode in fullscreen no longer hides the rest of the player, and going from one episode to the next in fullscreen plays again instead of staying on "Finding".
+- With embedded mpv, an episode started from Continue, History or the episode list resumes at its saved position instead of the beginning.
+- A web stream that stops a hair before its end now counts as ended, so the next episode starts instead of "Playback seems stuck".
+
+### Subtitles
+- More subtitle style options: text colour (also a custom colour), background on or off with its own colour and opacity, and any font installed on your system. In the embedded player they apply to SRT and WebVTT subtitles, and ASS subtitles keep their own look; the web player shows every subtitle as plain text, so they apply to all.
+- **Subtitle kind for Japanese audio** (Settings › Sources): prefer switchable subtitles, prefer burnt-in subtitles, or no preference. Streams of the kind you pick are tried first, also across extensions; your languages still come first and nothing is left out.
+- Load a subtitle file (.srt, .vtt, .ass, .ssa) from the subtitle menu.
+- Jump to the previous or next subtitle line (<kbd>;</kbd> / <kbd>'</kbd>), and fix the timing in one press: "This line starts now" (<kbd>Y</kbd>) or "Next line starts now" (<kbd>Shift</kbd> + <kbd>Y</kbd>).
+- <kbd>C</kbd> turns subtitles on or off, <kbd>Z</kbd> / <kbd>Shift</kbd> + <kbd>Z</kbd> moves them 0.1 s, <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>Shift</kbd> + <kbd>G</kbd> changes their size and <kbd>R</kbd> / <kbd>T</kbd> their height.
+- Anix remembers the audio track, subtitle track and subtitle delay per show, separately for sub and dub. "Forget my choices for this show" clears them.
+- A "Signs & Songs" track is not picked as the main subtitles when a full dialogue track exists.
+- **Rewind shows subtitles**: with subtitles off, jumping back turns them on for 10 seconds.
+
+### The end of an episode
+- An **Up next** card appears at the ending with the next episode (or the next season) and a countdown when autoplay is on: Play now (<kbd>Enter</kbd>), Stop the countdown or hide the card (<kbd>Esc</kbd>), or Watch credits. A scene after the credits stops the countdown.
+- **Still watching?** pauses after several episodes played on by themselves with nothing touched.
+- **Sleep timer**: pause after a number of minutes, or stop at the end of the episode. It is not kept when Anix closes.
+- "Resumed at" shows for a moment when an episode continues where you left it, with Start over.
+- Skip settings per part (intro, ending, recap): Off, Button or Automatic (after a 3-second countdown).
+- Without known skip times, <kbd>S</kbd> near the start of an episode jumps ahead by the show's own jump length (85 s unless you change it, 60 to 120 s).
+- Loop the episode, or loop a part of it with an A-B loop (<kbd>A</kbd>: start, end, clear).
+- Bookmarks inside an episode (<kbd>B</kbd>, with an optional label), kept in backups.
+- The episode list shows how much of each episode you watched.
+- While paused, the pause screen shows the episode's characters and its opening and ending songs.
+
+### Seek bar, keys and mouse
+- The seek bar marks the opening and ending, and the time under the pointer says which part it is in.
+- Click the time at the end of the seek bar to switch between the total length and the time left. An optional thin progress line shows while the controls are hidden.
+- Seek messages add up when you press a key several times.
+- New keys: <kbd>0</kbd>–<kbd>9</kbd> jump to 0–90 %, <kbd>Home</kbd> / <kbd>End</kbd> to the start or the end, <kbd>Backspace</kbd> back to normal speed.
+- Mouse: double-click for fullscreen, the wheel for the volume, the back and forward buttons for the previous and next episode, and a right-click menu (play, fullscreen, subtitles, loops, bookmark, copy the time, screenshot, stats, settings).
+- Press <kbd>?</kbd> for the full list.
+
+### Picture and sound
+- Sound modes: Normal, Dialogue and Night (evens out loud and quiet scenes; embedded player only).
+- Volume up to 130 %, and an audio delay for Bluetooth speakers and the like (embedded player only).
+- Zoom, move and reshape the picture for one episode, and adjust brightness, contrast and saturation (gamma too in the embedded player).
+- Smooth colour banding (deband) in the embedded player.
+- Step one frame forward or back while paused (<kbd>.</kbd> / <kbd>,</kbd>).
+- Screenshots into Pictures/Anix (<kbd>Shift</kbd> + <kbd>S</kbd>), with or without subtitles in the embedded player.
+- **Stats for nerds** (<kbd>Shift</kbd> + <kbd>I</kbd>): picture size, codec, bitrate, buffer, dropped frames, hardware decoding.
+- Chapters of local files show on the seek bar and in the player settings (embedded player).
+
 ## 1.4.3
 
 A milder safe mode after crashes, and a newer SQLite library.

@@ -7,7 +7,7 @@
 ### An anime catalogue, tracker, and local library player for Linux
 
 [![Platform](https://img.shields.io/badge/Platform-Linux%20(AppImage%20%7C%20RPM%20%7C%20DEB%20%7C%20Flatpak)-E95420?logo=linux&logoColor=white)](https://anix-linux.vercel.app)
-[![Version](https://img.shields.io/badge/Version-1.4.3-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.4.4-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <p align="center">
@@ -77,11 +77,13 @@
 - **Playlists & Queues**: Create custom playlists, continuous playback, and export `.m3u` playlists for external players.
 
 ### Video Player & Audio Controls
-- **Integrated Player**: Hardware-accelerated video playback with subtitle customisation (ASS, SRT, WebVTT font, size, styling, and timing delay).
+- **Integrated Player**: Hardware-accelerated video playback with subtitle customisation (ASS, SRT and WebVTT; for plain subtitles any system font, size, text and background colour; timing delay and line-by-line sync for all), subtitle files from your computer, and a preference for switchable or burnt-in subtitles with Japanese audio.
 - **Speed & Resolution**: Speed steps from 0.5× to 3×, a custom speed up to 4×, and a default speed for every episode. Pick the streaming and download resolution (Auto, 1080p, 720p, 480p or 360p).
 - **Secondary Subtitles**: Display two subtitle tracks simultaneously (e.g. learning languages) with secondary subtitles positioned at the top of the screen.
 - **Subtitle Drag & Drop**: Drop subtitle files directly onto the player window.
 - **AniSkip**: Automatic or one-click skip for opening and ending sequences.
+- **Episode Flow**: An up-next card with a countdown, a Still watching? check, a sleep timer, skip settings per part (intro, ending, recap), loops, bookmarks, and the audio track, subtitle track and subtitle delay remembered per show.
+- **Picture & Sound Tools**: Sound modes (Normal, Dialogue, Night), volume up to 130 %, audio delay, zoom and picture adjustments, frame step, screenshots, stats for nerds, and chapters of local files (Night sound, audio delay, gamma, deband and chapters need the embedded mpv player).
 - **Dialogue Boost**: Intelligent audio speech enhancement for clearer dialogue.
 - **External Player Support (mpv & VLC)**: 1-click external player launch with active subtitle passthrough and bidirectional progress synchronization for mpv.
 - **Mini-Player**: Compact floating player mode for multitasking.
@@ -132,14 +134,14 @@ Packages for Linux are available from the project website: <https://anix-linux.v
 ### AppImage (Universal, any distribution)
 
 Anix provides two official AppImage variants:
-- **Classic (`Anix_1.4.3_amd64.AppImage`)**: Built on Ubuntu 22.04 LTS (glibc 2.35+). Works across almost every Linux distribution including Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 36+, openSUSE Leap 15.6+, Arch Linux, and CachyOS.
-- **Modern (`Anix_1.4.3_amd64-modern.AppImage`)**: Built on Ubuntu 24.04 LTS (glibc 2.39+) with newer WebKitGTK and runtime libraries for bleeding-edge systems.
+- **Classic (`Anix_1.4.4_amd64.AppImage`)**: Built on Ubuntu 22.04 LTS (glibc 2.35+). Works across almost every Linux distribution including Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 36+, openSUSE Leap 15.6+, Arch Linux, and CachyOS.
+- **Modern (`Anix_1.4.4_amd64-modern.AppImage`)**: Built on Ubuntu 24.04 LTS (glibc 2.39+) with newer WebKitGTK and runtime libraries for bleeding-edge systems.
 
 The built-in updater automatically detects system compatibility and selects or upgrades to the appropriate AppImage variant.
 
 ```bash
-chmod +x Anix_1.4.3_amd64.AppImage
-./Anix_1.4.3_amd64.AppImage
+chmod +x Anix_1.4.4_amd64.AppImage
+./Anix_1.4.4_amd64.AppImage
 ```
 
 **FUSE 2:** AppImages need FUSE 2 to start. Fedora usually has it; on other distributions install it once if the AppImage does not open:
@@ -152,7 +154,7 @@ chmod +x Anix_1.4.3_amd64.AppImage
 | openSUSE | `sudo zypper install libfuse2` |
 | Fedora (only if missing) | `sudo dnf install fuse-libs` |
 
-Without FUSE, start it with `./Anix_1.4.3_amd64.AppImage --appimage-extract-and-run`.
+Without FUSE, start it with `./Anix_1.4.4_amd64.AppImage --appimage-extract-and-run`.
 
 **Missing thumbnails:** from 1.3.0 on, the AppImage fixes this itself (it sets `G_TLS_GNUTLS_PRIORITY=NORMAL` when your system has no GnuTLS crypto policy), so no command is needed any more. A value you set yourself is kept. Only 1.2.0 still needs the old workaround: `G_TLS_GNUTLS_PRIORITY=NORMAL ./Anix_1.2.0_amd64.AppImage`.
 
@@ -163,9 +165,9 @@ Without FUSE, start it with `./Anix_1.4.3_amd64.AppImage --appimage-extract-and-
 From 1.3.0 on, videos play in an embedded mpv player by default (Settings › Playback › Player engine). The AppImage carries its own mpv; from 1.4.2 on, the DEB and RPM use the system's mpv library (libmpv) when it is installed and the web player otherwise.
 
 - **The window is blank or the video does not show after switching to embedded mpv:** wait 15 seconds. Anix asks whether the player shows correctly and, without an answer, goes back to the web player and restarts by itself. The 15 seconds only count while the Anix window is in front and focused, and a notice in the notification centre says when this happened.
-- **Start once with the web player, whatever the setting says:** run `./Anix_1.4.3_amd64.AppImage --web-player`, or set `ANIX_PLAYER_ENGINE=web` (for example `ANIX_PLAYER_ENGINE=web ./Anix_1.4.3_amd64.AppImage`). Then pick the engine you want in Settings › Playback.
+- **Start once with the web player, whatever the setting says:** run `./Anix_1.4.4_amd64.AppImage --web-player`, or set `ANIX_PLAYER_ENGINE=web` (for example `ANIX_PLAYER_ENGINE=web ./Anix_1.4.4_amd64.AppImage`). Then pick the engine you want in Settings › Playback.
 - **Anix crashed and now starts in safe mode:** after two starts in a row that did not end cleanly, Anix starts with the web player and WebKit's DMA-BUF renderer off; after three or more it also turns compositing off. One clean exit ends safe mode. A value you set yourself in `WEBKIT_DISABLE_DMABUF_RENDERER` or `WEBKIT_DISABLE_COMPOSITING_MODE` is never changed.
-- **NVIDIA:** safe mode in 1.4.3 has not been tested on NVIDIA hardware yet. With NVIDIA's own driver the DMA-BUF renderer is usually off already, so only the second safe-mode step (compositing off) changes something there. If Anix keeps crashing on an NVIDIA machine, please open an issue and say which driver you use.
+- **NVIDIA:** the two-step safe mode (since 1.4.3) has not been tested on NVIDIA hardware yet. With NVIDIA's own driver the DMA-BUF renderer is usually off already, so only the second safe-mode step (compositing off) changes something there. If Anix keeps crashing on an NVIDIA machine, please open an issue and say which driver you use.
 - **Black picture with sound:** set Settings › Playback › Hardware decoding to *Always copy-back* (or *Off*). *Automatic* already uses copy-back unless a hidden self-test passed on your machine; Settings › System › Hardware video decoding shows its result.
 
 ---
@@ -200,7 +202,7 @@ During playback:
 | <kbd>Backspace</kbd> | Back to normal speed |
 | <kbd>C</kbd> | Subtitles on / off |
 | <kbd>Z</kbd> / <kbd>Shift</kbd> + <kbd>Z</kbd> | Subtitles 0.1 s earlier / later |
-| <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>G</kbd> | Subtitles smaller / bigger |
+| <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>Shift</kbd> + <kbd>G</kbd> | Subtitles smaller / bigger |
 | <kbd>R</kbd> / <kbd>T</kbd> | Subtitles up / down |
 | <kbd>A</kbd> | A-B loop: set the start, set the end, clear |
 | <kbd>.</kbd> / <kbd>,</kbd> | Next / previous frame while paused (the web player steps 1/24 s) |
@@ -210,15 +212,15 @@ During playback:
 | <kbd>I</kbd> | Mini-player |
 | <kbd>Shift</kbd> + <kbd>S</kbd> | Screenshot into Pictures/Anix (embedded player: with subtitles; web player: without) |
 | <kbd>Shift</kbd> + <kbd>I</kbd> | Stats for nerds on / off |
-| <kbd>S</kbd> | Skip intro / outro (or +85 s when no skip times are known) |
-| <kbd>Enter</kbd> / <kbd>Esc</kbd> | Skip now / cancel while the skip countdown runs |
+| <kbd>S</kbd> | Skip the intro, ending or recap (when no skip times are known: near the start of an episode, jump ahead by the show's jump length, 85 s by default, 60–120 s in the player settings) |
+| <kbd>Enter</kbd> / <kbd>Esc</kbd> | Skip now / cancel while the skip countdown runs; on the up-next card, play the next episode now / stop the countdown (or hide the card) |
 | <kbd>Esc</kbd> | Exit fullscreen |
 
 Anywhere in the app: <kbd>Ctrl</kbd> + <kbd>K</kbd> opens search, <kbd>?</kbd> shows keyboard shortcuts.
 
 Mouse on the picture: double-click toggles fullscreen, the wheel changes the volume (2 % per step), the back / forward
-buttons go to the previous / next episode, and a right-click opens a small menu (play, fullscreen, subtitles, loop,
-copy the time, player settings). Click the time at the right end of the seek bar to switch between the total
+buttons go to the previous / next episode, and a right-click opens a small menu (play or pause, fullscreen, subtitles,
+loop episode, A-B loop, bookmark, copy the time, screenshot, stats for nerds, player settings). Click the time at the right end of the seek bar to switch between the total
 length and the time left.
 
 ---

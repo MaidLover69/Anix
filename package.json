@@ -1,7 +1,7 @@
 {
   "name": "anix",
   "private": true,
-  "version": "1.4.3",
+  "version": "1.4.4",
   "license": "MIT",
   "type": "module",
   "scripts": {

@@ -12,7 +12,9 @@ interface UpNextOptions {
   auto: boolean;
   seconds: number;
   onDue: () => void;
-  /** The playhead reached `start`: once per episode, also when the card is off (look-ahead). */
+  /** Second at which `onReach` fires; null while it must not (no look-ahead now). */
+  reachAt: number | null;
+  /** The playhead reached `reachAt`: once per episode, also when the card is off (look-ahead). */
   onReach: () => void;
 }
 
@@ -20,7 +22,7 @@ interface UpNextOptions {
  * State of the "up next" card of one episode: whether it shows, the countdown, and what the user
  * chose. Cancel stops the advance for this episode; Watch credits only hides the card.
  */
-export function useUpNext({ videoRef, start, enabled, auto, seconds, onDue, onReach }: UpNextOptions) {
+export function useUpNext({ videoRef, start, enabled, auto, seconds, onDue, reachAt, onReach }: UpNextOptions) {
   const [inZone, setInZone] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [cancelled, setCancelled] = useState(false);
@@ -40,22 +42,20 @@ export function useUpNext({ videoRef, start, enabled, auto, seconds, onDue, onRe
   useEffect(() => {
     const video = videoRef.current;
     if (!video || start === null) return;
-    const check = () => {
-      const inside = video.currentTime >= start;
-      setInZone(inside);
-      if (inside && !reached.current) {
-        reached.current = true;
-        onReachRef.current();
-      }
-    };
-    check();
-    video.addEventListener('timeupdate', check);
-    video.addEventListener('seeked', check);
-    return () => {
-      video.removeEventListener('timeupdate', check);
-      video.removeEventListener('seeked', check);
-    };
+    const check = () => setInZone(video.currentTime >= start);
+    return onTime(video, check);
   }, [videoRef, start]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || reachAt === null) return;
+    const check = () => {
+      if (reached.current || video.currentTime < reachAt) return;
+      reached.current = true;
+      onReachRef.current();
+    };
+    return onTime(video, check);
+  }, [videoRef, reachAt]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -100,4 +100,15 @@ export function useUpNext({ videoRef, start, enabled, auto, seconds, onDue, onRe
   const watchCredits = useCallback(() => setHidden(true), []);
 
   return { shown, left, cancel, watchCredits, cancelled: () => cancelledRef.current };
+}
+
+/** Runs `check` now and on every time update or seek; returns the cleanup. */
+function onTime(video: HTMLVideoElement, check: () => void): () => void {
+  check();
+  video.addEventListener('timeupdate', check);
+  video.addEventListener('seeked', check);
+  return () => {
+    video.removeEventListener('timeupdate', check);
+    video.removeEventListener('seeked', check);
+  };
 }

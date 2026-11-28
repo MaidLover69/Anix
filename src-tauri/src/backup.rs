@@ -1,5 +1,5 @@
-//! Backup and restore: the watchlist (with statuses), watch history, playlists, settings and
-//! search history in one JSON file, gzip-compressed when its name ends in `.gz`.
+//! Backup and restore: the watchlist (with statuses), watch history, playlists, bookmarks,
+//! settings and search history in one JSON file, gzip-compressed when its name ends in `.gz`.
 //!
 //! Account logins are left out unless a passphrase is given; they are then sealed with it
 //! (PBKDF2-HMAC-SHA256 → AES-256-CBC, then HMAC-SHA256 over the result). A file written by a
@@ -26,7 +26,7 @@ pub const FORMAT: &str = "anix-backup";
 pub const VERSION: u32 = 1;
 
 /// Restored in this order (playlist items need their playlist).
-pub const TABLES: [&str; 4] = ["watchlist", "watch_history", "custom_playlists", "custom_playlist_items"];
+pub const TABLES: [&str; 5] = ["watchlist", "watch_history", "custom_playlists", "custom_playlist_items", "episode_bookmarks"];
 
 const PBKDF2_ROUNDS: u32 = 210_000;
 
@@ -218,6 +218,11 @@ pub async fn restore(
         let Some(rows) = backup.tables.get(table) else { continue };
         if !rows.is_array() {
             return Err(AppError::Parse(format!("The backup's {} is damaged.", table)));
+        }
+        // Bookmark row ids are only counters: matched by what they mark, never by id.
+        if table == "episode_bookmarks" {
+            crate::bookmarks::restore(&mut tx, &rows.to_string()).await?;
+            continue;
         }
         // Only columns this database has; a missing value takes the column default.
         let info = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({})", table))).fetch_all(&mut *tx).await?;

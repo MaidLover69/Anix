@@ -1,4 +1,5 @@
-use anix_lib::commands::{read_subtitle_file, start_arg};
+use anix_lib::commands::{picked_subtitle_item, read_subtitle_file, start_arg};
+use anix_lib::local_media::{playable_path, PlayableKind};
 
 fn temp_file(name: &str, body: &[u8]) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("anix_drop_{}_{}", std::process::id(), name));
@@ -44,4 +45,65 @@ async fn other_files_are_refused() {
     std::fs::remove_file(&empty).unwrap();
 
     assert!(read_subtitle_file("relative.srt".to_string()).await.is_err());
+}
+
+const BASE: &str = "http://127.0.0.1:9/token";
+
+#[tokio::test]
+async fn a_picked_subtitle_file_is_registered_with_the_proxy_under_a_key() {
+    let path = temp_file("Show - 01.en.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHello\n");
+    let item = picked_subtitle_item(&path, BASE).await.unwrap();
+    assert_eq!(item.format, "srt");
+    assert!(item.language.ends_with("Show - 01.en"), "{}", item.language);
+    let key = item.url.strip_prefix(&format!("{BASE}/localsub/")).expect("a proxy link, never a path");
+    assert_eq!(playable_path(PlayableKind::Subtitle, key).as_deref(), Some(path.as_path()));
+    assert!(!item.url.contains(&std::env::temp_dir().display().to_string()));
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[tokio::test]
+async fn a_picked_file_that_is_not_text_subtitles_is_refused() {
+    let wrong_type = temp_file("p1.txt", b"1\n00:00:01,000 --> 00:00:02,000\nx\n");
+    assert!(picked_subtitle_item(&wrong_type, BASE).await.is_err());
+
+    // Binary content under a subtitle name, even with a timing arrow inside.
+    let binary = temp_file("p2.srt", b"\x00\x01\x02 00:00:01,000 --> 00:00:02,000 \x00");
+    assert!(picked_subtitle_item(&binary, BASE).await.is_err());
+
+    let big = temp_file("p3.srt", b"");
+    std::fs::OpenOptions::new().write(true).open(&big).unwrap().set_len(8 * 1024 * 1024 + 1).unwrap();
+    assert!(picked_subtitle_item(&big, BASE).await.is_err(), "over the size limit");
+
+    let dir = std::env::temp_dir().join(format!("anix_pick_{}.srt", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(picked_subtitle_item(&dir, BASE).await.is_err(), "a folder named like a subtitle");
+    assert!(picked_subtitle_item(std::path::Path::new("relative.srt"), BASE).await.is_err());
+
+    for path in [wrong_type, binary, big] {
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
+}
+
+/// mpv loads a subtitle through `/proxy`, the web player through `/subtitle`: both reach a
+/// registered local file and nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn both_proxy_routes_serve_a_registered_subtitle_but_not_an_unregistered_one() {
+    let base = anix_lib::stream_proxy::start().expect("proxy starts");
+    let path = temp_file("q.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHello\n");
+    let item = picked_subtitle_item(&path, &base).await.unwrap();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let via = |route: &str, target: &str| format!("{base}/{route}?url={}", encode(target));
+    for route in ["proxy", "subtitle"] {
+        let ok = client.get(via(route, &item.url)).send().await.unwrap();
+        assert_eq!(ok.status(), 200, "{route}");
+        assert!(ok.text().await.unwrap().starts_with("WEBVTT"), "{route}");
+        let missing = format!("{base}/localsub/{}", "0".repeat(32));
+        assert_eq!(client.get(via(route, &missing)).send().await.unwrap().status(), 404, "{route}");
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
+fn encode(text: &str) -> String {
+    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }

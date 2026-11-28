@@ -22,17 +22,20 @@ interface PlayerTimelineProps {
   chapters?: Chapter[];
   /** Shown but not movable (a watch party guest follows the host). */
   locked?: boolean;
+  /** Ticks for the episode's bookmarks (fractions of the duration). */
+  bookmarkTicks?: { id: number; fraction: number }[];
 }
 
 const NO_RANGES: TimelineRange[] = [];
 const NO_CHAPTERS: Chapter[] = [];
+const NO_TICKS: { id: number; fraction: number }[] = [];
 const TIME_EVENTS = ['timeupdate', 'seeking', 'seeked', 'progress', 'loadedmetadata', 'emptied'] as const;
 
 /**
  * Timecodes and seek bar. This is the only component that follows the playhead, so the
  * several `timeupdate` events per second re-render nothing else.
  */
-export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ videoRef, duration, onSeek, ranges = NO_RANGES, chapters = NO_CHAPTERS, locked = false }) => {
+export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ videoRef, duration, onSeek, ranges = NO_RANGES, chapters = NO_CHAPTERS, locked = false, bookmarkTicks = NO_TICKS }) => {
   const [time, setTime] = useState(0);
   const [buffered, setBuffered] = useState(0);
   // Position under the pointer while dragging; the seek happens on release.
@@ -74,8 +77,9 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
   return (
     <div className="flex items-center gap-3 [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
       <span className="w-14 text-xs tabular-nums text-white">{formatTime(shown)}</span>
+      <div className="relative flex-1">
       <Slider
-        className="flex-1"
+        className="w-full"
         label={t('playerTimeline.seek')}
         value={Math.min(shown, duration)}
         max={duration}
@@ -101,6 +105,8 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
           setScrub(null);
         }}
       />
+      <BookmarkTicks ticks={bookmarkTicks} />
+      </div>
       <button
         type="button"
         onClick={() => setShowRemaining(!showRemaining)}
@@ -115,6 +121,20 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
 });
 
 PlayerTimeline.displayName = 'PlayerTimeline';
+
+/** Small marks over the seek bar where the viewer saved a bookmark; they take no clicks. */
+const BookmarkTicks: React.FC<{ ticks: { id: number; fraction: number }[] }> = ({ ticks }) =>
+  ticks.length === 0 ? null : (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 h-3 -translate-y-1/2">
+      {ticks.map((tick) => (
+        <span
+          key={tick.id}
+          className="absolute top-0 h-full w-[3px] -translate-x-1/2 rounded-sm bg-white ring-1 ring-black/50"
+          style={{ left: `${tick.fraction * 100}%` }}
+        />
+      ))}
+    </div>
+  );
 
 /** A 2 px line along the bottom edge while the controls are hidden (a player setting, off by default). */
 export const PlayerProgressLine: React.FC<{ videoRef: RefObject<HTMLVideoElement> }> = ({ videoRef }) => {

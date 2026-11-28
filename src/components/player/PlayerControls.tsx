@@ -45,6 +45,8 @@ interface PlayerControlsProps {
   ranges?: TimelineRange[];
   /** Chapter starts of a local file, drawn as ticks. */
   chapters?: Chapter[];
+  /** Where the episode's bookmarks sit on the seek bar. */
+  bookmarkTicks?: { id: number; fraction: number }[];
   onSeekBy: (seconds: number) => void;
 
   /** Null at the first / last episode. */
@@ -104,6 +106,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   onSeek,
   ranges,
   chapters,
+  bookmarkTicks,
   onSeekBy,
   previous,
   next,
@@ -143,7 +146,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         className={`flex flex-col gap-1 px-4 pb-3 ${visible ? 'pointer-events-auto' : ''}`}
         onMouseDown={(e) => e.preventDefault()}
       >
-        <PlayerTimeline videoRef={videoRef} duration={duration} onSeek={onSeek} ranges={ranges} chapters={chapters} locked={locked} />
+        <PlayerTimeline videoRef={videoRef} duration={duration} onSeek={onSeek} ranges={ranges} chapters={chapters} bookmarkTicks={bookmarkTicks} locked={locked} />
 
         <div className="flex items-center justify-between gap-2">
           {/* Three groups on each side: episode and play, seek, volume | the four big panels (Episodes,

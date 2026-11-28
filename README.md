@@ -204,6 +204,9 @@ During playback:
 | <kbd>R</kbd> / <kbd>T</kbd> | Subtitles up / down |
 | <kbd>A</kbd> | A-B loop: set the start, set the end, clear |
 | <kbd>.</kbd> / <kbd>,</kbd> | Next / previous frame while paused (the web player steps 1/24 s) |
+| <kbd>;</kbd> / <kbd>'</kbd> | Previous / next subtitle line |
+| <kbd>Y</kbd> / <kbd>Shift</kbd> + <kbd>Y</kbd> | Subtitles: this line / the next line starts now |
+| <kbd>B</kbd> | Add a bookmark at this time |
 | <kbd>I</kbd> | Mini-player |
 | <kbd>Shift</kbd> + <kbd>S</kbd> | Screenshot into Pictures/Anix (embedded player: with subtitles; web player: without) |
 | <kbd>Shift</kbd> + <kbd>I</kbd> | Stats for nerds on / off |

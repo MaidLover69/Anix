@@ -408,6 +408,10 @@ pub async fn read_subtitle_file(path: String) -> Result<String, String> {
         return Err("That file is not a subtitle file".to_string());
     }
     let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
+    // Subtitle files are text; a NUL byte means something else was renamed.
+    if bytes.contains(&0) {
+        return Err("That file is not a subtitle file".to_string());
+    }
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(e) => encoding_rs::WINDOWS_1252.decode(e.as_bytes()).0.into_owned(),
@@ -417,4 +421,46 @@ pub async fn read_subtitle_file(path: String) -> Result<String, String> {
         return Err("No subtitle lines were found in that file".to_string());
     }
     Ok(vtt)
+}
+
+/// Opens the system's file picker for a subtitle file and registers the chosen one with the
+/// stream proxy, so the page only ever holds a proxy link (never the path) and both engines
+/// load it like a provider's file. `None` when the user cancelled.
+#[tauri::command]
+pub async fn pick_subtitle_file(app: tauri::AppHandle) -> Result<Option<crate::models::SubtitleItem>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let lang = crate::i18n::current();
+        app.dialog()
+            .file()
+            .set_title(crate::i18n::text(lang, "picker_subtitle_file"))
+            .add_filter(crate::i18n::text(lang, "picker_subtitles"), &DROPPED_SUBTITLE_EXTENSIONS)
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| format!("The file picker failed: {}", e))?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let base = crate::stream_proxy::start()?;
+    picked_subtitle_item(&path, &base).await.map(Some)
+}
+
+/// Checks the file like a dropped one (type, size, text, at least one cue), allows the proxy
+/// to serve it and describes it as a subtitle the players can load.
+pub async fn picked_subtitle_item(path: &Path, proxy_base: &str) -> Result<crate::models::SubtitleItem, String> {
+    read_subtitle_file(path.display().to_string()).await?;
+    let key = crate::local_media::register_playable(crate::local_media::PlayableKind::Subtitle, path)
+        .map_err(|e| e.to_string())?;
+    let label: String = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().chars().filter(|c| !c.is_control()).take(80).collect())
+        .unwrap_or_default();
+    Ok(crate::models::SubtitleItem {
+        url: format!("{}/localsub/{}", proxy_base, key),
+        language: label,
+        format: path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase(),
+        is_default: Some(false),
+    })
 }

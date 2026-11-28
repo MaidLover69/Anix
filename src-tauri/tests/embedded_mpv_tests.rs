@@ -493,3 +493,18 @@ fn chapters_are_read_from_the_chapter_list_only() {
     let many = chapters_from(|n| if n == "chapter-list/count" { Some("100000".into()) } else if n.ends_with("/time") { Some("1".into()) } else { Some("c".into()) });
     assert_eq!(many.len(), 200);
 }
+
+#[test]
+fn subtitle_line_jumps_take_only_one_step_either_way() {
+    let seek = |direction| plan(&action(&format!(r#"{{"action":"sub_seek","direction":{direction}}}"#)), BASE);
+    assert_eq!(seek(1).unwrap(), vec![Op::Command(vec!["sub-seek".into(), "1".into()])]);
+    assert_eq!(seek(-1).unwrap(), vec![Op::Command(vec!["sub-seek".into(), "-1".into()])]);
+    let step = |direction| plan(&action(&format!(r#"{{"action":"sub_step","direction":{direction}}}"#)), BASE);
+    assert_eq!(step(1).unwrap(), vec![Op::Command(vec!["sub-step".into(), "1".into()])]);
+    assert_eq!(step(-1).unwrap(), vec![Op::Command(vec!["sub-step".into(), "-1".into()])]);
+    // Zero is no step, and a big number would skip lines the viewer never saw.
+    for direction in [0, 2, -2, 100, i64::MAX] {
+        assert!(seek(direction).is_err(), "sub-seek {direction} must be refused");
+        assert!(step(direction).is_err(), "sub-step {direction} must be refused");
+    }
+}

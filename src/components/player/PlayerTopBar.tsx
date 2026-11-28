@@ -82,10 +82,12 @@ interface PauseDetailsProps {
   cleared?: boolean;
   /** Meme mode Medium and up, with an episode after this one: the "To be continued" arrow (High: JoJo's plate). */
   continued?: boolean;
+  /** Characters and songs under the details; see `PauseExtras`. */
+  extras?: React.ReactNode;
 }
 
 /** The pause screen: after a long pause, the title large on a scrim down the left of the picture. */
-export const PauseDetails: React.FC<PauseDetailsProps> = ({ title, episode, episodeTitle, meta, cleared, continued }) => {
+export const PauseDetails: React.FC<PauseDetailsProps> = ({ title, episode, episodeTitle, meta, cleared, continued, extras }) => {
   const medium = useMemeLevel() === 'medium';
   const high = useHighModule();
   return (
@@ -118,6 +120,7 @@ export const PauseDetails: React.FC<PauseDetailsProps> = ({ title, episode, epis
           {episodeTitle && episodeTitle.trim().toLowerCase() !== `episode ${episode}` ? ` · ${episodeTitle}` : ''}
         </p>
         {meta && <p dir="auto" className="text-xs text-white/70">{meta}</p>}
+        {extras}
         {continued && medium && (
           <p dir="auto" className="fun-continued mt-4 self-start">
             {t('fun.toBeContinued')}

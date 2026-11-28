@@ -628,3 +628,145 @@ console.log('stall watchdog: ok');
   assert.equal(chapterAt([], 5), -1);
   console.log('chapter ticks: ok');
 }
+// f-tracks: Signs & Songs, subtitle lines, per-show choices, rewind subtitles, bookmarks.
+{
+  const ss = await import('../src/lib/signsSongs.ts');
+  for (const label of ['Signs & Songs', 'English (Signs/Songs)', 'Signs and Songs', 'S&S', 'English [Forced]', 'Karaoke', 'Lyrics', 'OP/ED', 'Songs', 'Signs', 'en - signs']) {
+    assert.equal(ss.isSignsAndSongs(label), true, label);
+  }
+  for (const label of ['English', 'Spanish (Latin America)', 'Japanese', 'Portuguese', 'Full subtitles', 'Design', 'Assassins', '', null]) {
+    assert.equal(ss.isSignsAndSongs(label), false, String(label));
+  }
+
+  // The automatic pick skips them, still allows them by hand (they stay in the list).
+  const tracks = (...labels) => labels.map((language) => ({ url: language, language, format: 'srt' }));
+  // A small stand-in for normalizeLanguage: the first word, as a code.
+  const norm = (label) => ({ english: 'en', eng: 'en', french: 'fr', fre: 'fr', spanish: 'es', 'español': 'es' })[(label ?? '').trim().toLowerCase().split(/[\s(]/)[0]] ?? null;
+  const defaultSubtitleIndex = (subs, wanted) => ss.defaultSubtitleIndex(subs, wanted, norm);
+  assert.equal(defaultSubtitleIndex(tracks('English (Signs & Songs)', 'English'), ['en']), 1, 'the full track wins over S&S of the same language');
+  assert.equal(defaultSubtitleIndex(tracks('Signs & Songs', 'Spanish'), ['en']), 1, 'no wanted language: the first track that is not S&S');
+  assert.equal(defaultSubtitleIndex(tracks('Signs & Songs', 'Forced'), ['en']), -1, 'only S&S tracks: none is picked');
+  assert.equal(defaultSubtitleIndex(tracks('English', 'French'), ['fr']), 1, 'unchanged without S&S');
+  assert.equal(ss.defaultSubtitleIndex([{ language: 'English' }, { language: 'French', is_default: true }], ['de'], norm), 1, 'no wanted language: the provider default');
+  assert.equal(ss.defaultSubtitleIndex([], ['en'], norm), -1);
+
+  const track = (id, title, lang, selected = false) => ({ id, type: 'sub', title, lang, codec: 'ass', selected, external_filename: null });
+  const embedded = [track(1, 'Signs & Songs', 'eng', true), track(2, 'Full', 'eng'), track(3, 'Dialogue', 'fre')];
+  assert.equal(ss.avoidSignsSongs(embedded, ['en'], norm), 2, 'mpv showed S&S: the full track of the wanted language');
+  assert.equal(ss.avoidSignsSongs(embedded, ['fr'], norm), 3);
+  assert.equal(ss.avoidSignsSongs(embedded, [], norm), 2, 'no wanted language: the first track that is not S&S');
+  assert.equal(ss.avoidSignsSongs([track(1, 'Full', 'eng', true), track(2, 'Signs', 'eng')], ['en'], norm), null, 'a good track is already shown');
+  assert.equal(ss.avoidSignsSongs([track(1, 'Signs & Songs', 'eng', true)], ['en'], norm), null, 'nothing better exists');
+  assert.equal(ss.avoidSignsSongs([track(1, 'Full', 'eng')], ['en'], norm), null, 'nothing shown');
+}
+{
+  const sl = await import('../src/lib/subtitleLines.ts');
+  const starts = [10, 20, 30, 40];
+  assert.equal(sl.nextLineStart(starts, 25), 30);
+  assert.equal(sl.nextLineStart(starts, 30), 40, 'a line that starts now is not the next one');
+  assert.equal(sl.nextLineStart(starts, 40), null);
+  assert.equal(sl.lastLineStart(starts, 25), 20);
+  assert.equal(sl.lastLineStart(starts, 30), 30, 'a line starting now is the last one');
+  assert.equal(sl.lastLineStart(starts, 5), null);
+  assert.equal(sl.previousLineStart(starts, 25), 20);
+  assert.equal(sl.previousLineStart(starts, 20.5), 10, 'just after a start, the one before it');
+  assert.equal(sl.previousLineStart(starts, 10.5), null);
+  assert.equal(sl.previousLineStart([], 5), null);
+  assert.equal(sl.linesFrom([30, 10, 10, 20, NaN]).join(), '10,20,30', 'sorted, without repeats or junk');
+
+  // The shifted cue starts at 20 s; it is 25 s now: the delay grows by 5 s so it starts now.
+  assert.equal(sl.syncedDelayMs(0, 20, 25), 5000);
+  assert.equal(sl.syncedDelayMs(-1500, 20, 19), -2500);
+  assert.equal(sl.syncedDelayMs(0, 20, 400), 5000, 'kept inside the delay limit');
+  assert.equal(sl.syncedDelayMs(4000, 20, 19), 3000);
+  assert.equal(sl.syncedDelayMs(0, 20, 20.0004), 0);
+}
+{
+  const sc = await import('../src/lib/showChoices.ts');
+  const opts = [{ id: 'ext:0', label: 'English' }, { id: 'ext:1', label: 'Español' }, { id: 'mpv:4', label: 'Full · eng' }];
+  const norm = (label) => ({ english: 'en', 'español': 'es', spanish: 'es' })[(label ?? '').trim().toLowerCase()] ?? null;
+  assert.equal(sc.matchOption(opts, 'english', norm), 'ext:0', 'case does not matter');
+  assert.equal(sc.matchOption(opts, ' Español ', norm), 'ext:1');
+  assert.equal(sc.matchOption(opts, 'Spanish', norm), 'ext:1', 'the same language by another name');
+  assert.equal(sc.matchOption(opts, 'German', norm), null);
+  assert.equal(sc.matchOption(opts, '', norm), null);
+  assert.equal(sc.matchOption([], 'English', norm), null);
+  assert.equal(sc.matchOption([{ id: 'a', label: 'Dub' }, { id: 'b', label: 'Dub' }], 'dub', norm), 'a', 'the first of equal labels');
+
+  let map = sc.withChoice({}, 7, { subtitle: 'English' });
+  map = sc.withChoice(map, 7, { audio: 'Japanese' });
+  map = sc.withChoice(map, 7, { delayMs: -500 });
+  assert.deepEqual(sc.choicesFor(map, 7), { subtitle: 'English', audio: 'Japanese', delayMs: -500 }, 'choices are kept next to each other');
+  const before = map;
+  sc.withChoice(map, 7, { subtitle: 'Off' });
+  assert.deepEqual(map, before, 'the old map is not changed');
+  assert.deepEqual(sc.choicesFor(sc.withChoice(map, 7, { delayMs: 0 }), 7).delayMs, undefined, 'no delay is not stored');
+  assert.equal(sc.choicesFor(map, 7).audio, 'Japanese');
+  assert.deepEqual(sc.choicesFor(map, 8), {}, 'nothing saved: no change');
+  assert.deepEqual(sc.choicesFor(undefined, 8), {});
+  assert.deepEqual(sc.forgetChoices(map, 7), {}, 'forgotten');
+  assert.equal(sc.forgetChoices(map, 99), map, 'nothing to forget keeps the same map');
+  assert.deepEqual(sc.withChoice({}, 7, { delayMs: 0 }), {}, 'nothing to store');
+
+  let big = {};
+  for (let i = 1; i <= sc.MAX_SHOW_CHOICES + 5; i++) big = sc.withChoice(big, i, { audio: 'x' });
+  assert.equal(Object.keys(big).length, sc.MAX_SHOW_CHOICES, 'the map stays bounded');
+  assert.ok(!sc.choicesFor(big, 1).audio && sc.choicesFor(big, sc.MAX_SHOW_CHOICES + 5).audio, 'the oldest make room');
+  big = sc.withChoice(big, 6, { audio: 'y' });
+  big = sc.withChoice(big, 999999, { audio: 'z' });
+  assert.equal(sc.choicesFor(big, 6).audio, 'y', 'a show used again is not the oldest');
+  assert.ok(!sc.choicesFor(big, 7).audio, 'the one after it was the oldest');
+  assert.equal(sc.choicesFor(sc.withChoice({}, 5, { subtitle: 'x'.repeat(500) }), 5).subtitle.length, sc.MAX_CHOICE_LABEL, 'long names are cut');
+  assert.deepEqual(sc.choicesFor(sc.withChoice({}, 5, { delayMs: 99999 }), 5), { delayMs: 5000 }, 'the delay stays inside its limit');
+  assert.deepEqual(sc.withChoice({}, Number.NaN, { audio: 'x' }), {}, 'no id, no entry');
+}
+{
+  const rw = await import('../src/lib/rewindSubs.ts');
+  assert.equal(rw.REWIND_SUBS_MS, 10000);
+  const ids = ['ext:0', 'ext:1'];
+  assert.equal(rw.rewindTarget('ext:1', 'ext:0', ids), 'ext:1', 'the track last used');
+  assert.equal(rw.rewindTarget(null, 'ext:0', ids), 'ext:0', 'a dub: the wanted subtitle language');
+  assert.equal(rw.rewindTarget('ext:9', 'ext:0', ids), 'ext:0', 'a track that is gone');
+  assert.equal(rw.rewindTarget(null, null, ids), null);
+  assert.equal(rw.rewindTarget('off', 'off', ids), null, 'off is no track');
+  assert.equal(rw.rewindOffDue('ext:1', 'ext:1'), true, 'still what the rewind switched on: off again');
+  assert.equal(rw.rewindOffDue('ext:1', 'ext:0'), false, 'the viewer changed it meanwhile');
+  assert.equal(rw.rewindOffDue('ext:1', 'off'), false, 'already off');
+}
+{
+  const bm = await import('../src/lib/bookmarks.ts');
+  const list = [{ id: 1, position_ms: 30000, label: '' }, { id: 2, position_ms: 600000, label: 'duel' }, { id: 3, position_ms: 9_999_000, label: 'late' }];
+  assert.deepEqual(bm.bookmarkTicks(list, 1200).map((tick) => [tick.id, tick.fraction]), [[1, 0.025], [2, 0.5]], 'beyond the length: no tick');
+  assert.deepEqual(bm.bookmarkTicks(list, 0), [], 'no length yet');
+  assert.equal(bm.bookmarkSeconds(list[1]), 600);
+  assert.equal(bm.bookmarkTitle({ id: 1, position_ms: 90000, label: '' }, '1:30'), '1:30');
+  assert.equal(bm.bookmarkTitle(list[1], '10:00'), 'duel');
+  assert.equal(bm.nearBookmark(list, 30.5), list[0], 'within a second of one');
+  assert.equal(bm.nearBookmark(list, 50), null);
+  assert.equal(bm.MAX_LABEL, 60);
+  // mpv moved the subtitles itself (sub-step): the stand-in tells the page.
+  const { media } = player();
+  let changes = 0;
+  media.addEventListener('subdelaychange', () => changes++);
+  media.handle({ kind: 'property', name: 'sub-delay', value: -1.5 });
+  assert.equal(media.subtitleDelay, -1.5);
+  assert.equal(changes, 1);
+  media.handle({ kind: 'property', name: 'sub-delay', value: null });
+  assert.equal(changes, 1, 'an unknown value changes nothing');
+  const pe = await import('../src/lib/pauseExtras.ts');
+  const edge = (role, id, full, medium = `https://img/${id}.jpg`) => ({ role, node: { id, name: { full }, image: { medium } } });
+  const edges = [edge('SUPPORTING', 1, 'Side'), edge('MAIN', 2, 'Hero'), edge('MAIN', 3, 'Heroine'), edge('MAIN', 4, 'Rival'), edge('MAIN', 5, 'Friend'), edge('MAIN', 6, 'Sixth'), edge('MAIN', 7, 'No picture', null), { role: 'MAIN', node: null }];
+  assert.deepEqual(pe.mainCharacters(edges).map((c) => c.name), ['Hero', 'Heroine', 'Rival', 'Friend'], 'main characters, at most four, with a picture');
+  assert.deepEqual(pe.mainCharacters([edge('SUPPORTING', 1, 'Side')]), [], 'none when nobody is main');
+  assert.deepEqual(pe.mainCharacters(null), []);
+  assert.deepEqual(pe.mainCharacters(undefined), []);
+  const theme = (slug, theme_type, song_title, artist_name = null) => ({ slug, theme_type, song_title, artist_name });
+  assert.deepEqual(
+    pe.themeSongs([theme('ED1', 'ED', 'Calm'), theme('OP1', 'OP', 'Blaze', 'Band'), theme('OP1', 'OP', 'Blaze', 'Band'), theme('OP2', 'OP', 'Second'), theme('ED2', 'ED', null)]),
+    [{ slug: 'OP1', title: 'Blaze', artist: 'Band' }, { slug: 'ED1', title: 'Calm', artist: null }],
+    'the first opening and ending that have a song name, once each'
+  );
+  assert.deepEqual(pe.themeSongs(undefined), []);
+  assert.deepEqual(pe.themeSongs([theme('OP1', 'OP', '  ')]), []);
+  console.log('tracks: ok');
+}

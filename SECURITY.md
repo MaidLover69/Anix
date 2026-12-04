@@ -6,8 +6,8 @@ Only the latest release gets security fixes. Update first and check whether the 
 
 | Version | Supported |
 | :--- | :--- |
-| 1.3.x (latest) | ✅ |
-| 1.2.x and older | ❌ |
+| 1.4.x (latest) | ✅ |
+| 1.3.x and older | ❌ |
 
 ## Reporting a vulnerability
 

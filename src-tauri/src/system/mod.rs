@@ -159,16 +159,26 @@ pub fn is_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").exists()
 }
 
+/// With a profile the login-session hooks stay untouched: the log line, and the notice text when
+/// the settings asked for one of them. `None` without a profile.
+pub fn profile_gate(profile: Option<&std::path::Path>, settings: &SystemSettings) -> Option<(String, Option<String>)> {
+    let why = profile::refusal(profile)?;
+    let asked = settings.start_with_desktop || settings.background_alerts;
+    Some((
+        format!("Session hooks are off: {}", why),
+        asked.then(|| format!("Start at login and alerts while Anix is closed stay off. {}", why)),
+    ))
+}
+
 /// Applies the settings: creates or removes the tray icon and writes or removes the
 /// autostart entry. The entry is only written while the tray is on, since it starts hidden.
 pub fn apply(app: &tauri::AppHandle, settings: SystemSettings) {
     tray::set_enabled(app, settings.minimize_to_tray);
-    if let Some(why) = profile::refusal(profile::active().as_deref()) {
-        if settings.start_with_desktop || settings.background_alerts {
-            tracing::warn!("Start at login and alerts while closed are off: {}", why);
+    if let Some((why, notice)) = profile_gate(profile::active().as_deref(), &settings) {
+        tracing::warn!("{}", why);
+        if let Some(text) = notice {
             if let Some(state) = app.try_state::<crate::state::AppState>() {
                 let pool = state.pool.clone();
-                let text = format!("Start at login and alerts while Anix is closed stay off. {}", why);
                 tauri::async_runtime::spawn(async move {
                     let _ = crate::notices::push(&pool, crate::notices::SYSTEM, "Profile in use", &text, None).await;
                 });

@@ -1,7 +1,7 @@
 //! `dev log`: the log file, last lines, optionally following it.
 
 use super::{fail, log_path};
-use crate::cli::out::EXIT_OK;
+use crate::cli::out::{Out, EXIT_OK};
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 
@@ -19,7 +19,8 @@ pub fn passes(line: &str, level: Option<&str>) -> bool {
         .is_some_and(|found| found <= wanted)
 }
 
-pub async fn run(follow: bool, level: Option<&str>, lines: usize) -> i32 {
+/// With `--json`: `{"lines": [...]}`, or with `-f` one JSON string per line.
+pub async fn run(follow: bool, level: Option<&str>, lines: usize, out: Out) -> i32 {
     let Some(path) = log_path() else { return fail("the data folder is unknown") };
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -27,8 +28,11 @@ pub async fn run(follow: bool, level: Option<&str>, lines: usize) -> i32 {
         Err(e) => return fail(&format!("{}: {}", path.display(), e)),
     };
     let kept: Vec<&str> = text.lines().filter(|l| passes(l, level)).collect();
-    for line in &kept[kept.len().saturating_sub(lines)..] {
-        println!("{}", line);
+    let tail = &kept[kept.len().saturating_sub(lines)..];
+    if out.json && !follow {
+        out.emit(&serde_json::json!({ "lines": tail }));
+    } else {
+        tail.iter().for_each(|line| show(line, out));
     }
     if !follow {
         return EXIT_OK;
@@ -48,7 +52,15 @@ pub async fn run(follow: bool, level: Option<&str>, lines: usize) -> i32 {
         let mut fresh = String::new();
         if file.read_to_string(&mut fresh).is_ok() {
             position = size;
-            fresh.lines().filter(|l| passes(l, level)).for_each(|l| println!("{}", l));
+            fresh.lines().filter(|l| passes(l, level)).for_each(|l| show(l, out));
         }
+    }
+}
+
+fn show(line: &str, out: Out) {
+    if out.json {
+        println!("{}", serde_json::Value::from(line));
+    } else {
+        println!("{}", line);
     }
 }

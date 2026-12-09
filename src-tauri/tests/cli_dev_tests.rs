@@ -123,17 +123,99 @@ fn a_profile_turns_the_session_hooks_off() {
 
 #[test]
 fn the_timer_autostart_and_url_handler_refuse_with_a_profile() {
-    // The only test in this file that sets variables in this process.
+    // The only test in this file that changes this process's environment. It first points
+    // everything the hooks could reach (HOME, XDG, the user bus) into a temp folder, and uses a
+    // program that does not exist, so a broken refusal still cannot touch the real session.
     let home = temp("hooks");
-    std::env::set_var(profile::ENV_VAR, &home);
+    profile::apply(&home).unwrap();
+    std::env::set_var("XDG_RUNTIME_DIR", home.join("no-runtime"));
     let config = home.join("config");
-    let exec = Path::new("/usr/bin/anix");
+    let exec = Path::new("/nonexistent/anix");
     assert!(anix_lib::system::background::install(&config, Some(exec)).is_err());
     assert!(anix_lib::system::background::install(&config, None).is_err(), "removing would touch the real timer");
     assert!(anix_lib::system::autostart::set_enabled(&config, Some(exec)).is_err());
     assert!(anix_lib::system::url_handler::register(&home, Path::new("/tmp/x.AppImage")).is_err());
-    assert!(is_empty_dir(&home), "nothing was written");
-    std::env::remove_var(profile::ENV_VAR);
+    assert!(!config.exists() && !home.join("applications").exists(), "nothing was written");
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn the_app_side_gate_decides_from_the_profile() {
+    use anix_lib::system::{profile_gate, SystemSettings};
+    let asked = SystemSettings { start_with_desktop: true, background_alerts: false, minimize_to_tray: true };
+    let quiet = SystemSettings::default();
+    assert!(profile_gate(None, &asked).is_none());
+    let (_, notice) = profile_gate(Some(Path::new("/tmp/p")), &asked).expect("gated");
+    assert!(notice.is_some(), "a requested hook gets a visible notice");
+    let (_, notice) = profile_gate(Some(Path::new("/tmp/p")), &quiet).expect("gated");
+    assert!(notice.is_none());
+    assert!(profile::refuse_session_change_for(Some(Path::new("/tmp/p"))).is_err());
+    assert!(profile::refuse_session_change_for(None).is_ok());
+}
+
+#[test]
+fn profile_new_refuses_a_folder_that_already_holds_files() {
+    let home = temp("occupied");
+    let dir = home.join("mine");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("keep.txt"), "x").unwrap();
+    let out = anix(&home, &["--cli", "dev", "profile", "new", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!dir.join(profile::MARKER).exists());
+    // An empty existing folder is fine.
+    let empty = home.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert_eq!(anix(&home, &["--cli", "dev", "profile", "new", empty.to_str().unwrap()]).status.code(), Some(0));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn a_profile_flag_without_a_folder_is_refused_even_with_the_variable_set() {
+    let home = temp("noflag");
+    let other = new_profile(&home, "p");
+    for args in [&["--cli", "dev", "paths", "--profile"][..], &["--background", "--profile"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_anix"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &home)
+            .env("ANIX_PROFILE", &other)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{:?}", args);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--profile needs a folder"));
+    }
+    assert!(profile::from_args(&["anix".into(), "--profile".into()]).is_err());
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn json_flag_applies_to_version_and_log() {
+    let home = temp("json");
+    let dir = new_profile(&home, "p");
+    let version: Value = serde_json::from_str(&stdout(&anix(&home, &["--cli", "--version", "--json"]))).unwrap();
+    assert_eq!(version["version"], env!("CARGO_PKG_VERSION"));
+    let log = dir.join("data").join("anix");
+    std::fs::create_dir_all(&log).unwrap();
+    std::fs::write(log.join("anix.log"), "t  INFO one\nt  WARN two\n").unwrap();
+    let out = anix(&home, &["--cli", "--profile", dir.to_str().unwrap(), "dev", "log", "--json", "--level", "warn"]);
+    let parsed: Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(parsed["lines"], serde_json::json!(["t  WARN two"]));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn doctor_creates_nothing() {
+    let home = temp("doctor-ro");
+    let dir = new_profile(&home, "p");
+    let out = anix(&home, &["--cli", "--profile", dir.to_str().unwrap(), "dev", "doctor"]);
+    assert_eq!(out.status.code(), Some(0));
+    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(names, vec![std::ffi::OsString::from(profile::MARKER)], "doctor made no folders");
+    // Without a profile, nothing appears in HOME either.
+    assert_eq!(anix(&home, &["--cli", "dev", "doctor", "--json"]).status.code(), Some(0));
+    let mut entries: Vec<_> = std::fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name()).collect();
+    entries.sort();
+    assert_eq!(entries, vec![std::ffi::OsString::from("p")]);
     std::fs::remove_dir_all(&home).unwrap();
 }
 
@@ -232,27 +314,50 @@ fn db_commands_read_and_the_connection_is_read_only() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
+/// Runs the binary with its temp folder inside `home/tmp`, so the selftest's own profile is visible.
+fn selftest(home: &Path, extra: &[&str]) -> Output {
+    let tmp = home.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let mut args = vec!["--cli"];
+    args.extend_from_slice(extra);
+    args.extend(["dev", "selftest", "--json"]);
+    Command::new(env!("CARGO_BIN_EXE_anix"))
+        .args(args)
+        .env_clear()
+        .env("HOME", home)
+        .env("TMPDIR", &tmp)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .expect("anix runs")
+}
+
 #[test]
-fn selftest_passes_offline_and_cleans_up() {
+fn selftest_passes_offline_and_removes_its_profile() {
     let home = temp("selftest");
-    let out = anix(&home, &["--cli", "dev", "selftest", "--json"]);
+    let out = selftest(&home, &[]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{}\n{}", text, String::from_utf8_lossy(&out.stderr));
     let report: Value = serde_json::from_str(&text).expect("valid JSON");
     let checks = report["checks"].as_array().expect("checks");
-    assert!(checks.len() >= 5);
+    assert!(checks.len() >= 6);
     assert!(checks.iter().all(|c| c["ok"] == true), "{}", text);
-    assert!(is_empty_dir(&home), "the temporary profile is removed and nothing else is written");
+    assert!(checks.iter().any(|c| c["name"] == "cleanup"));
+    assert!(is_empty_dir(&home.join("tmp")), "the temporary profile is gone");
+    assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1, "nothing but tmp in HOME");
     std::fs::remove_dir_all(&home).unwrap();
 }
 
 #[test]
-fn selftest_refuses_a_profile_that_is_not_scratch() {
-    let home = temp("selftest-real");
-    let dir = home.join("real");
-    std::fs::create_dir_all(&dir).unwrap();
-    let out = anix(&home, &["--cli", "--profile", dir.to_str().unwrap(), "dev", "selftest"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(is_empty_dir(&dir));
+fn selftest_never_touches_the_active_profile() {
+    let home = temp("selftest-active");
+    let dir = new_profile(&home, "p");
+    let config = dir.join("config").join("anix");
+    std::fs::create_dir_all(&config).unwrap();
+    let settings = r#"{"app_language":"fr","anilist_token":"MINE"}"#;
+    std::fs::write(config.join("settings.json"), settings).unwrap();
+    let out = selftest(&home, &["--profile", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert_eq!(std::fs::read_to_string(config.join("settings.json")).unwrap(), settings);
+    assert!(!dir.join("data").exists() && !dir.join("selftest.mp4").exists());
     std::fs::remove_dir_all(&home).unwrap();
 }

@@ -34,7 +34,11 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
             EXIT_OK
         }
         Command::Version => {
-            println!("anix {}", env!("CARGO_PKG_VERSION"));
+            if out.json {
+                out.emit(&serde_json::json!({ "version": env!("CARGO_PKG_VERSION") }));
+            } else {
+                println!("anix {}", env!("CARGO_PKG_VERSION"));
+            }
             EXIT_OK
         }
         Command::NotYet(name) => {
@@ -43,13 +47,28 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
             EXIT_USAGE
         }
         Command::Dev(dev) => {
-            if let Some(dir) = &parsed.profile {
+            // A selftest makes its own profile; for the rest `main` applied the flag already.
+            let selftest = dev == args::Dev::Selftest;
+            let profile = parsed.profile.as_ref().filter(|_| !selftest && crate::profile::active().is_none());
+            if let Some(dir) = profile {
                 if let Err(e) = crate::profile::apply(dir) {
                     out::error(&format!("{}: {}", dir.display(), e));
                     return EXIT_FAILED;
                 }
             }
             init_logging(parsed.verbose);
+            // Before the runtime starts: it changes the environment.
+            let scratch = if selftest {
+                match dev::selftest::prepare() {
+                    Ok(scratch) => Some(scratch),
+                    Err(e) => {
+                        out::error(&e);
+                        return EXIT_FAILED;
+                    }
+                }
+            } else {
+                None
+            };
             let runtime = match tokio::runtime::Runtime::new() {
                 Ok(runtime) => runtime,
                 Err(e) => {
@@ -57,7 +76,7 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
                     return EXIT_FAILED;
                 }
             };
-            runtime.block_on(dev::run(dev, out))
+            runtime.block_on(dev::run(dev, out, scratch))
         }
     }
 }
@@ -68,6 +87,7 @@ fn init_logging(verbose: bool) {
     let _ = tracing_subscriber::fmt()
         .with_max_level(level)
         .log_internal_errors(false)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .with_writer(std::io::stderr)
         .try_init();
 }

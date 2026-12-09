@@ -1,6 +1,5 @@
 //! `dev selftest`: offline checks in a scratch profile. One line per check; exit 0 when all pass.
 
-use super::fail;
 use crate::cli::out::{Out, EXIT_FAILED, EXIT_OK};
 use crate::profile;
 use serde_json::{json, Value};
@@ -10,28 +9,34 @@ use std::time::Duration;
 
 type Check = Result<String, String>;
 
-pub async fn run(out: Out) -> i32 {
-    // Inside a profile it must be a scratch one; without, a temporary one is made and removed.
-    let (dir, temporary) = match profile::active() {
-        Some(dir) if profile::is_scratch(&dir) => (dir, false),
-        Some(dir) => return fail(&format!("{} is not a scratch profile (no {} inside)", dir.display(), profile::MARKER)),
-        None => {
-            let dir = std::env::temp_dir().join(format!("anix-selftest-{}", std::process::id()));
-            let made = profile::create(&dir).and_then(|dir| profile::apply(&dir).map_err(|e| e.to_string()));
-            match made {
-                Ok(dir) => (dir, true),
-                Err(e) => return fail(&e),
-            }
-        }
-    };
+/// What `prepare` set up: the temporary profile and the real timer's state before anything ran.
+pub struct Scratch {
+    dir: PathBuf,
+    timer_before: Option<String>,
+}
+
+/// Makes the selftest's own temporary profile and points this process at it, whatever profile
+/// was active (the user's files are never touched). Call before the async runtime starts: it
+/// changes the environment.
+pub fn prepare() -> Result<Scratch, String> {
+    let timer_before = super::doctor::timer_state();
+    let dir = std::env::temp_dir().join(format!("anix-selftest-{}", std::process::id()));
+    if profile::is_scratch(&dir) {
+        profile::remove(&dir)?;
+    }
+    let dir = profile::create(&dir)?;
+    profile::apply(&dir).map_err(|e| e.to_string())?;
+    Ok(Scratch { dir, timer_before })
+}
+
+pub async fn run(out: Out, scratch: Scratch) -> i32 {
+    let Scratch { dir, timer_before } = scratch;
     let mut checks: Vec<(&str, Check)> = Vec::new();
     checks.push(("database", database().await));
     checks.push(("settings", settings()));
     checks.extend(proxy(&dir).await);
-    checks.push(("leftovers", leftovers(&dir)));
-    if temporary {
-        let _ = profile::remove(&dir);
-    }
+    checks.push(("leftovers", leftovers(&dir, timer_before.as_deref())));
+    checks.push(("cleanup", profile::remove(&dir).map(|()| "the temporary profile is removed".to_string())));
 
     let ok = checks.iter().all(|(_, c)| c.is_ok());
     let items: Vec<Value> = checks
@@ -65,7 +70,10 @@ async fn database() -> Check {
     if tables != 3 {
         return Err(format!("expected 3 core tables, found {}", tables));
     }
-    Ok(format!("created and migrated twice; {} extensions installed", state.plugins.list_plugins().len()))
+    let message = format!("created and migrated twice; {} extensions installed", state.plugins.list_plugins().len());
+    // Closed before the profile is removed.
+    state.pool.close().await;
+    Ok(message)
 }
 
 fn settings() -> Check {
@@ -144,8 +152,9 @@ async fn proxy_checks(dir: &Path) -> Result<Vec<(&'static str, Check)>, String> 
     ])
 }
 
-/// Child processes of this one still running, and session files a profile must never get.
-fn leftovers(dir: &Path) -> Check {
+/// Child processes of this one still running; files a profile must never get (autostart, the
+/// timer units, the `anix://` handler); and the real timer's state, which must not have changed.
+fn leftovers(dir: &Path, timer_before: Option<&str>) -> Check {
     let me = std::process::id();
     let children: Vec<String> = std::fs::read_dir("/proc")
         .map(|entries| {
@@ -163,10 +172,18 @@ fn leftovers(dir: &Path) -> Check {
     if !children.is_empty() {
         return Err(format!("child processes still running: {}", children.join(", ")));
     }
-    for name in ["systemd", "autostart"] {
-        if dir.join("config").join(name).exists() {
-            return Err(format!("the profile got a {} folder: a login-session hook was not refused", name));
-        }
+    let hooks = [
+        dir.join("config").join("systemd"),
+        dir.join("config").join("autostart"),
+        crate::system::url_handler::handler_path(&dir.join("data")),
+    ];
+    if let Some(found) = hooks.iter().find(|p| p.exists()) {
+        return Err(format!("{} exists: a login-session hook was not refused", found.display()));
     }
-    Ok("no child processes; no timer, autostart or handler files".to_string())
+    let timer = match (timer_before, super::doctor::timer_state()) {
+        (Some(before), Some(after)) if before == after => format!("release-check timer unchanged ({})", after),
+        (Some(before), Some(after)) => return Err(format!("the release-check timer changed: {} -> {}", before, after)),
+        _ => "systemctl not available; timer not compared".to_string(),
+    };
+    Ok(format!("no child processes; no hook files; {}", timer))
 }

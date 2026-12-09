@@ -13,6 +13,7 @@ pub mod safe_mode;
 pub mod session_marker;
 pub mod tray;
 pub mod url_handler;
+pub mod webview_privacy;
 
 use serde::Serialize;
 use serde_json::Value;

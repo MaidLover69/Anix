@@ -782,9 +782,9 @@ async fn documents_a_script_loads_are_bounded_per_call() {
         r#"class Provider {
   getSettings() { return { episodeServers: [], supportsDub: false }; }
   run(name, arg) {
-    const page = '<div>' + '<p>x</p>'.repeat(100000) + '</div>';
+    const page = '<div>' + 'x'.repeat(2 * 1024 * 1024) + '</div>';
     let loaded = 0;
-    try { for (let i = 0; i < 200; i++) { LoadDoc(page); loaded++; } } catch (e) { return { loaded, error: String(e.message) }; }
+    try { for (let i = 0; i < 60; i++) { LoadDoc(page); loaded++; } } catch (e) { return { loaded, error: String(e.message) }; }
     return { loaded, error: null };
   }
 }"#,

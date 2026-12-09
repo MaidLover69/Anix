@@ -143,9 +143,15 @@ pub async fn mal_token(ctx: &Context<'_>, rejected: Option<&str>) -> Result<Opti
 
     match ctx.mal.refresh_token(MAL_CLIENT_ID, &session.refresh_token).await {
         Ok(tokens) => {
-            ctx.store
-                .save_mal_tokens(&tokens.access_token, &tokens.refresh_token, expires_at(&tokens))
-                .map_err(AppError::Other)?;
+            // A disk problem is not a refusal: `Other` would count toward dropping queued progress.
+            let saved = ctx
+                .store
+                .save_refreshed_mal_tokens(&session.access_token, &tokens.access_token, &tokens.refresh_token, expires_at(&tokens))
+                .map_err(AppError::Database)?;
+            if !saved {
+                // Signed out, or in again, while this refresh ran.
+                return Ok(ctx.store.mal().map(|session| session.access_token));
+            }
             Ok(Some(tokens.access_token))
         }
         Err(AppError::AuthRequired) => {

@@ -73,6 +73,7 @@ pub fn write_settings_file(path: &Path, settings: &Value) -> Result<(), String> 
         let _ = fs::remove_file(&tmp_path);
         return Err(e.to_string());
     }
+    crate::clients::app_settings::invalidate();
     Ok(())
 }
 

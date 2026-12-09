@@ -796,6 +796,16 @@ pub async fn save_match(pool: &SqlitePool, m: &SeriesMatch) -> Result<(), AppErr
     Ok(())
 }
 
+/// Stores a match a search found, unless the user confirmed one for the series meanwhile.
+pub async fn save_found_match(pool: &SqlitePool, m: &SeriesMatch) -> Result<(), AppError> {
+    let confirmed: Option<String> =
+        sqlx::query_scalar("SELECT status FROM local_library_matches WHERE series_key = ?1").bind(&m.key).fetch_optional(pool).await?;
+    if confirmed.as_deref().map(status_from) == Some(MatchStatus::Confirmed) {
+        return Ok(());
+    }
+    save_match(pool, m).await
+}
+
 /// Stores `candidate` as the user's choice for the series, keeping cached search results.
 pub async fn confirm_match(pool: &SqlitePool, key: &str, candidate: MatchCandidate) -> Result<SeriesMatch, AppError> {
     let mut candidates = load_matches(pool, &[key.to_string()])

@@ -140,6 +140,11 @@ fn read_from_disk() -> NetworkSettings {
     }
 }
 
+/// Forgets the cached settings; called after a save so the next read sees it.
+pub fn invalidate() {
+    *CACHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
 /// Current settings, re-read from disk at most every few seconds so a change made in the
 /// Settings screen applies without a restart.
 pub fn current() -> NetworkSettings {

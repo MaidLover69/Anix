@@ -237,7 +237,8 @@ pub async fn comick_token(ctx: &Context<'_>, rejected: Option<&str>) -> Result<O
                         scope: tokens.scope.as_deref(),
                     },
                 )
-                .map_err(AppError::Other)?;
+                // A disk problem is not a refusal: `Other` would count toward dropping queued progress.
+                .map_err(AppError::Database)?;
             if !saved {
                 // A new sign-in replaced the session while this refresh ran.
                 return Ok(ctx.store.comick().map(|session| session.access_token));

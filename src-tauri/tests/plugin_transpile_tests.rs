@@ -1,0 +1,30 @@
+//! Transpiling TypeScript payloads is safe for hostile input.
+
+use anix_lib::plugins::transpile::typescript_to_javascript;
+
+#[test]
+fn deeply_nested_typescript_is_refused_instead_of_overflowing_the_stack() {
+    // Run on a thread with the stack of the blocking pool the app transpiles on.
+    let outcome = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(|| {
+            let mut results = Vec::new();
+            for payload in [
+                format!("const x = {}1{};", "[".repeat(200_000), "]".repeat(200_000)),
+                format!("const x = {}1;", "!".repeat(400_000)),
+                format!("const x = {};", vec!["1"; 300_000].join("+")),
+            ] {
+                results.push(typescript_to_javascript(&payload));
+            }
+            results
+        })
+        .unwrap()
+        .join()
+        .expect("transpiling must not overflow the stack");
+    for result in outcome {
+        assert!(result.is_err(), "hostile payload was accepted");
+    }
+    // Ordinary nesting still works.
+    assert!(typescript_to_javascript("const x: number[][] = [[1, [2, [3]]]];").is_ok());
+}
+

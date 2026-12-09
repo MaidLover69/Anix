@@ -32,13 +32,17 @@ impl Document {
 #[derive(Default)]
 pub struct DomStore {
     documents: Vec<Document>,
-    /// Source bytes of the documents loaded since the last `clear`.
-    loaded_bytes: usize,
+    /// Estimated memory of the documents loaded since the last `clear`.
+    loaded_cost: usize,
 }
 
-/// Source bytes of documents one call may load. Parsed trees live outside the script heap
-/// limit and are several times the size of their source, so this bounds the host's memory.
-pub const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
+/// Estimated memory of the documents one call may load (all calls in flight share it). Parsed
+/// trees live outside the script heap limit; a measured worst case (dense tags) is ~35 times the
+/// HTML, so a document is charged that, with a floor for the empty document, and the worst real
+/// footprint stays near this figure (about 11 MB of HTML, several typical pages).
+pub const MAX_DOCUMENT_COST: usize = 384 * 1024 * 1024;
+const DOCUMENT_COST_FACTOR: usize = 35;
+const MIN_DOCUMENT_COST: usize = 4 * 1024;
 
 fn parse_selector(selector: &str) -> Result<Selector, String> {
     Selector::parse(selector).map_err(|_| format!("invalid or unsupported selector '{}'", selector))
@@ -78,13 +82,14 @@ fn node_text(node: NodeRef<'_, Node>, out: &mut String) {
 
 impl DomStore {
     pub fn load(&mut self, html: &str) -> Result<u32, String> {
-        if self.loaded_bytes.saturating_add(html.len()) > MAX_DOCUMENT_BYTES {
+        let cost = html.len().saturating_mul(DOCUMENT_COST_FACTOR).max(MIN_DOCUMENT_COST);
+        if self.loaded_cost.saturating_add(cost) > MAX_DOCUMENT_COST {
             return Err(format!(
-                "too many documents: a call may load {} MB of HTML in all",
-                MAX_DOCUMENT_BYTES / (1024 * 1024)
+                "too many documents: a call may load about {} MB of HTML in all",
+                MAX_DOCUMENT_COST / DOCUMENT_COST_FACTOR / (1024 * 1024)
             ));
         }
-        self.loaded_bytes += html.len();
+        self.loaded_cost += cost;
         self.documents.push(Document {
             html: Html::parse_document(html),
             nodes: Vec::new(),
@@ -96,11 +101,11 @@ impl DomStore {
     /// Forgets every document; handles given out before become empty selections.
     pub fn clear(&mut self) {
         self.documents.clear();
-        self.loaded_bytes = 0;
+        self.loaded_cost = 0;
     }
 
     pub fn is_empty(&self) -> bool {
-        self.documents.is_empty() && self.loaded_bytes == 0
+        self.documents.is_empty() && self.loaded_cost == 0
     }
 
     /// Operations that produce a node set, in document order per input node and without

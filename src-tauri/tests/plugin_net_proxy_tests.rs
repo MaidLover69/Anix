@@ -15,12 +15,20 @@ fn request(url: &str) -> WireRequest {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn fetches_work_through_a_local_proxy_and_private_targets_stay_refused() {
-    let proxy = Site::start(|_| Resp::text("via proxy")).await;
+    let aliases = loopback_aliases();
+    let hop = aliases.first().cloned();
+    let proxy = Site::start(move |req| {
+        if req.header("host").starts_with("redirect.test") {
+            let to = format!("http://{}:9/x", hop.clone().unwrap_or_else(|| "127.0.0.1".into()));
+            return Resp::status(302).with_header("Location", &to);
+        }
+        Resp::text("via proxy")
+    })
+    .await;
     // Set before any HTTP client exists in this process (the only test of this file).
     std::env::set_var("HTTP_PROXY", proxy.base());
-    // A name that bypasses the proxy and resolves to this machine (when /etc/hosts has one).
-    let alias = loopback_alias();
-    if let Some(name) = &alias {
+    // A second name that bypasses the proxy and resolves to this machine.
+    if let Some(name) = aliases.get(1) {
         std::env::set_var("NO_PROXY", name);
     }
     let net = NetContext::new("proxied", std::sync::Arc::new(NoSession), false);
@@ -33,22 +41,38 @@ async fn fetches_work_through_a_local_proxy_and_private_targets_stay_refused() {
     let refused = net.perform(request("http://127.0.0.1:9/x"), vec![], SessionUse::Create).await.unwrap_err();
     assert!(refused.contains("private network access denied"), "{}", refused);
 
-    // Bypassing the proxy does not bypass the address rule: the resolver filter still applies.
-    if let Some(name) = alias {
+    // The proxy would resolve a name itself: a name that points at this machine never reaches it.
+    if let Some(name) = aliases.first() {
         let reason = net.perform(request(&format!("http://{name}:9/x")), vec![], SessionUse::Create).await.unwrap_err();
         assert!(reason.contains("private network access denied"), "{}: {}", name, reason);
-        assert_eq!(proxy.count(&name), 0);
+        assert_eq!(proxy.count(name), 0, "the name was handed to the proxy");
+
+        // The same on a redirect hop.
+        let reason = net.perform(request("http://redirect.test/r"), vec![], SessionUse::Create).await.unwrap_err();
+        assert!(reason.contains("private network access denied"), "redirect hop: {}", reason);
+        assert_eq!(proxy.count(name), 0, "the redirect was followed to the proxy");
+    }
+
+    // Bypassing the proxy does not bypass the address rule: the resolver filter still applies.
+    if let Some(name) = aliases.get(1) {
+        let reason = net.perform(request(&format!("http://{name}:9/x")), vec![], SessionUse::Create).await.unwrap_err();
+        assert!(reason.contains("private network access denied"), "{}: {}", name, reason);
+        assert_eq!(proxy.count(name), 0);
     }
 }
 
-/// A name from `/etc/hosts` that points at loopback without looking like it (no dot, not
-/// `localhost`), so the system resolver answers it.
-fn loopback_alias() -> Option<String> {
-    let hosts = std::fs::read_to_string("/etc/hosts").ok()?;
-    hosts.lines().find_map(|line| {
-        let mut fields = line.split('#').next()?.split_whitespace();
-        let ip: std::net::IpAddr = fields.next()?.parse().ok()?;
-        ip.is_loopback().then_some(())?;
-        fields.find(|name| !name.contains('.') && *name != "localhost").map(String::from)
-    })
+/// Names from `/etc/hosts` that point at loopback without looking like it (no dot, not
+/// `localhost`), so the system resolver answers them.
+fn loopback_aliases() -> Vec<String> {
+    let hosts = std::fs::read_to_string("/etc/hosts").unwrap_or_default();
+    hosts
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('#').next()?.split_whitespace();
+            let ip: std::net::IpAddr = fields.next()?.parse().ok()?;
+            ip.is_loopback().then_some(())?;
+            Some(fields.filter(|name| !name.contains('.') && *name != "localhost").map(String::from).collect::<Vec<_>>())
+        })
+        .flatten()
+        .collect()
 }

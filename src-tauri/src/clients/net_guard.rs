@@ -110,6 +110,35 @@ pub async fn check_resolved_public(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
+/// Through a user proxy the proxy resolves the target's name, so `PublicResolver` never sees it:
+/// the name is resolved here first and refused when any answer is private. Checked for every
+/// target while a proxy is set (a host in `NO_PROXY` is then resolved twice, which is harmless).
+/// The proxy resolves again later, so rebinding is narrowed, not closed.
+pub async fn check_proxied_target(url: &Url) -> Result<(), String> {
+    if !env_proxy_configured() {
+        return Ok(());
+    }
+    check_resolved_public(url).await
+}
+
+/// `check_proxied_target` for a redirect hop, whose policy callback is not async. The lookup
+/// blocks briefly; shortcut: only while a proxy is set, upgrade if hops must not block a worker.
+fn check_proxied_hop(url: &Url) -> Result<(), String> {
+    use std::net::ToSocketAddrs;
+    if !env_proxy_configured() {
+        return Ok(());
+    }
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return Ok(());
+    };
+    if let Ok(addrs) = (host.trim_matches(['[', ']']), port).to_socket_addrs() {
+        if addrs.into_iter().any(|addr| is_private_address(addr.ip())) {
+            return Err(format!("private network access denied: {} resolves to a private address", host));
+        }
+    }
+    Ok(())
+}
+
 /// The app's resolver (DoH settings and all) with every private address taken out of the
 /// answer. A name with only private addresses fails before any connection is opened.
 #[derive(Debug, Default, Clone, Copy)]
@@ -187,7 +216,7 @@ fn redirects_checked_by(check: fn(&Url) -> Result<(), String>) -> Policy {
         if attempt.previous().len() > MAX_REDIRECTS {
             return attempt.error("too many redirects");
         }
-        match check(attempt.url()) {
+        match check(attempt.url()).and_then(|()| check_proxied_hop(attempt.url())) {
             Ok(()) => attempt.follow(),
             Err(reason) => attempt.error(reason),
         }

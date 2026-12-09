@@ -40,3 +40,43 @@ async fn the_schedule_is_asked_in_airing_order() {
     let first = &server.requests()[0];
     assert!(first.body.contains("sort: TIME"), "a cut-off week must lose its last airings, not random ones");
 }
+
+// ---- a long week cannot fail the whole schedule call ------------------------------------------
+
+use anix_lib::catalogue::{Catalogue, Endpoints};
+use anix_lib::clients::app_settings::CatalogueSource;
+use std::time::{Duration, Instant};
+
+fn catalogue_on(server: &FakeServer, limit: Duration) -> Catalogue {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let urls = Endpoints { anilist: format!("{}/graphql", server.base), ..Endpoints::default() };
+    Catalogue::with_endpoints(client, None, urls, Some(CatalogueSource::AniList))
+        .with_timeout(limit)
+        .with_schedule_limit(limit)
+}
+
+#[tokio::test]
+async fn a_week_whose_pages_arrive_slowly_returns_what_it_has_marked_partial() {
+    // Arrange: every page takes 300 ms and there is always a next one; the call may take 1.5 s.
+    let server = FakeServer::start(|request| {
+        std::thread::sleep(Duration::from_millis(300));
+        (200, page_body(request))
+    });
+    let catalogue = catalogue_on(&server, Duration::from_millis(1500));
+    let started = Instant::now();
+    // Act
+    let served = catalogue.schedule(0, 100_000, false).await.expect("a slow week is not an error");
+    // Assert: the pages read so far are returned, flagged so they are not kept as the whole week.
+    assert!(served.partial);
+    assert!(started.elapsed() < Duration::from_millis(1500), "{:?}", started.elapsed());
+    assert!(served.value.len() >= 100 && served.value.len() < (PAGES * 50) as usize, "{}", served.value.len());
+}
+
+#[tokio::test]
+async fn a_week_read_in_time_is_not_marked_partial() {
+    let server = FakeServer::start(|request| (200, page_body(request)));
+    let catalogue = catalogue_on(&server, Duration::from_secs(15));
+    let served = catalogue.schedule(0, 100_000, false).await.unwrap();
+    assert!(!served.partial);
+    assert_eq!(served.value.len(), (PAGES * 50) as usize);
+}

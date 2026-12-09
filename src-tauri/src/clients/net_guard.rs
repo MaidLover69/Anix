@@ -92,6 +92,24 @@ pub fn check_public_url(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
+/// `check_public_url`, and then the host name is resolved by the system resolver, as a webview
+/// does, and refused when any answer is private. For callers that hand a URL to something that
+/// resolves it itself (the in-app browser); the answer may still change before it connects, so
+/// this narrows DNS rebinding rather than closing it.
+pub async fn check_resolved_public(url: &Url) -> Result<(), String> {
+    check_public_url(url)?;
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return Ok(());
+    };
+    // A failed lookup is left to the connection that follows.
+    if let Ok(addrs) = tokio::net::lookup_host((host.trim_matches(['[', ']']), port)).await {
+        if addrs.into_iter().any(|addr| is_private_address(addr.ip())) {
+            return Err(format!("private network access denied: {} resolves to a private address", host));
+        }
+    }
+    Ok(())
+}
+
 /// The app's resolver (DoH settings and all) with every private address taken out of the
 /// answer. A name with only private addresses fails before any connection is opened.
 #[derive(Debug, Default, Clone, Copy)]
@@ -128,6 +146,14 @@ fn env_proxy_hosts() -> &'static [String] {
             .collect();
         proxy_hosts(values.iter().map(String::as_str))
     })
+}
+
+/// True when the user's environment names a proxy. Then the connection goes to the proxy, which
+/// resolves the target itself, so the peer address says nothing about the target.
+pub fn env_proxy_configured() -> bool {
+    ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]
+        .iter()
+        .any(|key| std::env::var(key).is_ok_and(|value| !value.trim().is_empty()))
 }
 
 impl Resolve for PublicResolver {

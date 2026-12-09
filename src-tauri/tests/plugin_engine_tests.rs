@@ -774,3 +774,25 @@ async fn community_placeholders_are_replaced_by_their_defaults() {
     checked.sort();
     assert_eq!(checked, ["animekai", "animeunity", "gojowtf"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn documents_a_script_loads_are_bounded_per_call() {
+    let engine = runtime(
+        "docs",
+        r#"class Provider {
+  getSettings() { return { episodeServers: [], supportsDub: false }; }
+  run(name, arg) {
+    const page = '<div>' + 'x'.repeat(2 * 1024 * 1024) + '</div>';
+    let loaded = 0;
+    try { for (let i = 0; i < 60; i++) { LoadDoc(page); loaded++; } } catch (e) { return { loaded, error: String(e.message) }; }
+    return { loaded, error: null };
+  }
+}"#,
+    );
+    let out = run(&engine, "x", Value::Null).await.unwrap();
+    assert!(out["error"].as_str().unwrap_or("").contains("too many documents"), "{}", out);
+    assert!(out["loaded"].as_u64().unwrap() >= 1, "{}", out);
+    // The budget is released when the call ends.
+    let again = run(&engine, "x", Value::Null).await.unwrap();
+    assert!(again["loaded"].as_u64().unwrap() >= 1, "{}", again);
+}

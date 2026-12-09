@@ -1352,9 +1352,13 @@ pub fn window_title(label: &str) -> String {
     format!("Verify to continue — {}", label)
 }
 
-fn site_url(origin: &str, path: &str) -> Result<Url, AppError> {
-    Url::parse(&format!("{}{}", origin, path))
-        .map_err(|e| AppError::Other(format!("invalid site address {}: {}", origin, e)))
+/// The address a site window is pointed at; never this machine or the home network, whatever
+/// origin an extension named.
+pub fn site_url(origin: &str, path: &str) -> Result<Url, AppError> {
+    let url = Url::parse(&format!("{}{}", origin, path))
+        .map_err(|e| AppError::Other(format!("invalid site address {}: {}", origin, e)))?;
+    crate::clients::net_guard::check_public_url(&url).map_err(AppError::Other)?;
+    Ok(url)
 }
 
 fn page_event(key: &'static str, url: &Url, finished: bool) {

@@ -15,8 +15,9 @@ pub const CLI_ARG: &str = "--cli";
 /// Entry point from `main`: `args` is the whole command line. Returns the exit code.
 pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
     let words: Vec<String> = args
+        .get(1..)
+        .unwrap_or_default()
         .iter()
-        .skip(1)
         .filter(|a| *a != CLI_ARG)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();

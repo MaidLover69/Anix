@@ -204,8 +204,9 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
         .iter()
         .chain(["dev profile", "dev db", "dev doctor", "dev paths", "dev log", "dev settings", "dev selftest"].iter())
         .find(|p| {
-            let parts: Vec<&str> = p.split(' ').skip(1).collect();
-            words.len() >= parts.len() && words[..parts.len()] == parts[..]
+            let all: Vec<&str> = p.split(' ').collect();
+            let parts = &all[1..]; // split always yields at least one piece
+            words.len() >= parts.len() && words[..parts.len()] == *parts
         })
         .copied();
     let Some(path) = path else {

@@ -32,7 +32,7 @@ fn env_profile() -> Option<PathBuf> {
 /// in `ANIX_PROFILE`. A `--profile` without a folder is an error: running on the real data
 /// instead would defeat the point.
 pub fn from_args(args: &[OsString]) -> Result<Option<PathBuf>, String> {
-    let mut iter = args.iter().skip(1);
+    let mut iter = args.get(1..).unwrap_or_default().iter();
     while let Some(arg) = iter.next() {
         if arg == FLAG {
             return match iter.next() {

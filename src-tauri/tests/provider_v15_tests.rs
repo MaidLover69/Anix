@@ -6,7 +6,6 @@ use std::sync::Arc;
 use tiny_http::{Header, Response, Server};
 
 #[tokio::test]
-#[ignore = "fixed in wave 3"]
 async fn a_redirected_master_playlist_resolves_relative_variants_against_its_final_address() {
     // Arrange: /go/master.m3u8 redirects to /real/master.m3u8, whose variant "v/index.m3u8" is relative.
     let server = Arc::new(Server::http("127.0.0.1:0").unwrap());

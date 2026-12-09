@@ -771,13 +771,15 @@ impl AniListClient {
         from_ts: i64,
         to_ts: i64,
     ) -> Result<Vec<AiringEntry>, AppError> {
+        /// 50 airings a page; a week is a few hundred.
+        const MAX_SCHEDULE_PAGES: i32 = 20;
         const AIRING_SCHEDULE_QUERY: &str = r#"
         query ($from: Int, $to: Int, $page: Int) {
             Page(page: $page, perPage: 50) {
                 pageInfo {
                     hasNextPage
                 }
-                airingSchedules(airingAt_greater: $from, airingAt_lesser: $to) {
+                airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {
                     id
                     airingAt
                     episode
@@ -868,7 +870,7 @@ impl AniListClient {
             }
 
             let has_next_page = page_data["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false);
-            if !has_next_page || page >= 10 {
+            if !has_next_page || page >= MAX_SCHEDULE_PAGES {
                 break;
             }
             page += 1;

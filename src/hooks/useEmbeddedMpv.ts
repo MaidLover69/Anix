@@ -19,6 +19,7 @@ import type { StartLatch } from '../lib/startLatch';
 import { normalizeLanguage } from '../lib/languages';
 import { avoidSignsSongs } from '../lib/signsSongs';
 import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../lib/mpvSubtitles';
+import { startAfterFailure } from '../lib/mpvResume';
 
 /** The hidden hardware decoding self-test's stored result. */
 export interface HwdecSelfTest {
@@ -263,6 +264,8 @@ export function useMpvEngine({
     enabled
   );
   const startRef = { get current() { return startLatch.current!.value; } };
+  /** Where the stream that failed had got to, for the next one. */
+  const failedRef = useRef<{ streams: unknown; at: number }>({ streams: null, at: 0 });
   /** Play or pause asked for since loading began (null: none); the next stream after a failed one keeps it. */
   const pausedChoice = useRef<boolean | null>(null);
 
@@ -303,12 +306,15 @@ export function useMpvEngine({
       return;
     }
     const start = startRef.current;
+    // After a stream died, the next one continues where it stopped (the web engine does the same).
+    const failedAt = failedRef.current.streams === streams ? failedRef.current.at : 0;
+    const startAt = startAfterFailure(start.startAt, failedAt);
     setLoaded(false);
     const url = buildProxyUrl(proxyBase, stream);
     // The stand-in reopens this stream itself for a replay after the end.
     media.src = url;
     sendMpv({ action: 'set_pause', paused: pausedChoice.current ?? !start.autoplay });
-    mpvAction({ action: 'load', url, start: start.startAt > 0 ? start.startAt : null }).catch(
+    mpvAction({ action: 'load', url, start: startAt > 0 ? startAt : null }).catch(
       (e) => onFailRef.current(String(e))
     );
   }, [media, listening, enabled, proxyBase, streams, streamIndex]);
@@ -317,12 +323,13 @@ export function useMpvEngine({
   useEffect(() => {
     if (!media) return;
     const onError = () => {
+      failedRef.current = { streams, at: media.currentTime };
       if (streamIndex < streams.length - 1) setStreamIndex(streamIndex + 1);
       else onFailRef.current(t('useEmbeddedMpv.couldNotPlay', { reason: media.error?.message ?? t('useEmbeddedMpv.unknownError') }));
     };
     media.addEventListener('error', onError);
     return () => media.removeEventListener('error', onError);
-  }, [media, streamIndex, streams.length]);
+  }, [media, streamIndex, streams]);
 
   // The proxy URL of the extension's subtitle file `index` for the current stream. mpv renders
   // the raw file's ASS styling itself.

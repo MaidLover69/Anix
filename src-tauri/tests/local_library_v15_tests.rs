@@ -1,0 +1,43 @@
+//! A search finishing late must not replace the series match the user confirmed meanwhile.
+
+use anix_lib::db;
+use anix_lib::local_library::{self, CandidateTitle, MatchCandidate, MatchStatus, SeriesMatch};
+
+fn candidate(id: i32, name: &str) -> MatchCandidate {
+    MatchCandidate {
+        id,
+        title: CandidateTitle { romaji: Some(name.to_string()), ..Default::default() },
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_late_search_result_does_not_replace_a_confirmed_match() {
+    // Arrange: the user confirms series "k" while a batch search for it is still running.
+    let pool = db::init_db_in_memory().await.unwrap();
+    local_library::confirm_match(&pool, "k", candidate(2, "Chosen")).await.unwrap();
+    let late = SeriesMatch {
+        key: "k".to_string(),
+        status: MatchStatus::Auto,
+        media: Some(candidate(1, "Guess")),
+        candidates: vec![candidate(1, "Guess")],
+        updated_at: 5,
+    };
+    // Act: the batch stores its result.
+    local_library::save_found_match(&pool, &late).await.unwrap();
+    // Assert
+    let stored = local_library::load_matches(&pool, &["k".to_string()]).await.unwrap().remove("k").unwrap();
+    assert_eq!(stored.status, MatchStatus::Confirmed);
+    assert_eq!(stored.media.map(|m| m.id), Some(2));
+}
+
+#[tokio::test]
+async fn a_found_match_still_replaces_an_automatic_one() {
+    let pool = db::init_db_in_memory().await.unwrap();
+    let first = SeriesMatch { key: "k".into(), status: MatchStatus::Auto, media: Some(candidate(1, "A")), candidates: vec![], updated_at: 1 };
+    let second = SeriesMatch { media: Some(candidate(3, "B")), updated_at: 2, ..first.clone() };
+    local_library::save_found_match(&pool, &first).await.unwrap();
+    local_library::save_found_match(&pool, &second).await.unwrap();
+    let stored = local_library::load_matches(&pool, &["k".to_string()]).await.unwrap().remove("k").unwrap();
+    assert_eq!(stored.media.map(|m| m.id), Some(3));
+}

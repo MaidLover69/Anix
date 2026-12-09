@@ -1,6 +1,6 @@
 //! The font families installed on the system, for the subtitle font choice.
 
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The most families returned; a desktop has a few hundred, so this only stops a runaway list.
 pub const MAX_FONT_FAMILIES: usize = 10_000;
@@ -27,7 +27,7 @@ pub fn parse_fc_families(output: &str) -> Vec<String> {
 #[tauri::command]
 pub async fn list_system_fonts() -> Vec<String> {
     tokio::task::spawn_blocking(|| {
-        let output = Command::new("fc-list").args(["--format", "%{family[0]}\\n"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        let output = crate::commands::player::sanitized_command("fc-list").args(["--format", "%{family[0]}\\n"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
         match output {
             Ok(out) if out.status.success() => parse_fc_families(&String::from_utf8_lossy(&out.stdout)),
             _ => Vec::new(),

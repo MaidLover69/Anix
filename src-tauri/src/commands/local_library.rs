@@ -207,14 +207,12 @@ pub async fn match_local_series(
                 lists.reverse();
                 let candidates: Vec<MatchCandidate> = lists.into_iter().flatten().collect();
                 let m = match_from_candidates(request, candidates, current_unix_millis());
-                let saved = if force {
-                    local_library::save_match(&state.pool, &m).await
+                let stored = if force {
+                    local_library::save_match(&state.pool, &m).await.map(|()| m)
                 } else {
                     local_library::save_found_match(&state.pool, &m).await
                 };
-                saved
-                    .map_err(|e| e.to_string())?;
-                batch.matches.push(m);
+                batch.matches.push(stored.map_err(|e| e.to_string())?);
             }
         }
         Err(e) => {

@@ -4,10 +4,17 @@
 fn main() {
     // A profile keeps every folder inside one directory; it must be set before anything reads them.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    if let Some(dir) = anix_lib::profile::from_args(&args) {
-        if let Err(e) = anix_lib::profile::apply(&dir) {
-            eprintln!("anix: profile {}: {}", dir.display(), e);
-            std::process::exit(1);
+    match anix_lib::profile::from_args(&args) {
+        Ok(Some(dir)) => {
+            if let Err(e) = anix_lib::profile::apply(&dir) {
+                eprintln!("anix: profile {}: {}", dir.display(), e);
+                std::process::exit(1);
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("anix: {}", e);
+            std::process::exit(2);
         }
     }
 

@@ -1387,6 +1387,7 @@ fn build_window(app: &AppHandle, site: &'static SiteSpec, url: Url) -> tauri::Re
         // Nothing a site offers is ever saved to disk from these windows.
         .on_download(|_webview, event| !matches!(event, DownloadEvent::Requested { .. }))
         .build()?;
+    crate::system::webview_privacy::apply(&window);
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
             // The session lives in this window, so closing it only hides it.

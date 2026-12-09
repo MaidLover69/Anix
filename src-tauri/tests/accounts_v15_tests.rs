@@ -56,3 +56,26 @@ async fn a_refresh_that_cannot_save_its_tokens_is_not_counted_as_a_refusal() {
     let error = result.expect_err("the tokens could not be saved");
     assert!(!is_refusal(&error), "{error:?}");
 }
+
+#[tokio::test]
+async fn a_comick_refresh_that_cannot_save_its_tokens_is_not_counted_as_a_refusal() {
+    // Arrange: Comick answers, the settings folder cannot be written to.
+    let body = json!({ "access_token": "ck-new", "refresh_token": "ck-refresh-new", "expires_in": 3600, "token_type": "Bearer" }).to_string();
+    let server = FakeServer::start(move |_| (200, body.clone()));
+    let world = World::new(&server.base).await;
+    let tokens = anix_lib::accounts::store::ComickTokenSet {
+        access_token: "ck-access",
+        refresh_token: Some("ck-refresh"),
+        expires_at: 0,
+        scope: None,
+    };
+    world.store.save_comick(&tokens, "uuid", "Reader", None).unwrap();
+    let folder = world.store.path().parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // Act
+    let result = session::comick_token(&world.ctx(), None).await;
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Assert
+    let error = result.expect_err("the tokens could not be saved");
+    assert!(!is_refusal(&error), "{error:?}");
+}

@@ -130,6 +130,14 @@ fn env_proxy_hosts() -> &'static [String] {
     })
 }
 
+/// True when the user's environment names a proxy. Then the connection goes to the proxy, which
+/// resolves the target itself, so the peer address says nothing about the target.
+pub fn env_proxy_configured() -> bool {
+    ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]
+        .iter()
+        .any(|key| std::env::var(key).is_ok_and(|value| !value.trim().is_empty()))
+}
+
 impl Resolve for PublicResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();

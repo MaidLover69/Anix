@@ -196,13 +196,15 @@ fn guard(url: &Url, allow_private: bool) -> Result<(), String> {
     }
 }
 
-async fn fetch_playlist(client: &Client, url: &Url, stream: &StreamItem, allow_private: bool) -> Result<String, String> {
+async fn fetch_playlist(client: &Client, url: &Url, stream: &StreamItem, allow_private: bool) -> Result<(String, Url), String> {
     guard(url, allow_private)?;
     let request = apply_stream_headers(client.get(url.clone()), stream).timeout(VERIFY_REQUEST_TIMEOUT);
     let mut response = request.send().await.map_err(transport_reason)?;
     let host = host_of(&response);
     let headers = lowered_headers(&response);
     let status = response.status();
+    // Relative entries are resolved against where the playlist was served, after redirects.
+    let final_url = response.url().clone();
     let mut bytes: Vec<u8> = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(transport_reason)? {
         if bytes.len() + chunk.len() > MAX_PLAYLIST_BYTES {
@@ -225,7 +227,7 @@ async fn fetch_playlist(client: &Client, url: &Url, stream: &StreamItem, allow_p
             "not an HLS playlist".to_string()
         });
     }
-    Ok(text)
+    Ok((text, final_url))
 }
 
 fn head_of_text(text: &str) -> &str {
@@ -239,15 +241,15 @@ fn head_of_text(text: &str) -> &str {
 async fn check_hls(stream: &StreamItem, url: Url, allow_private: bool) -> Result<(), String> {
     let client = if allow_private { http_client() } else { public_http_client() }.map_err(|e| e.reason())?;
 
-    let playlist = fetch_playlist(&client, &url, stream, allow_private).await?;
+    let (playlist, url) = fetch_playlist(&client, &url, stream, allow_private).await?;
     let first = first_playlist_uri(&playlist).ok_or("empty playlist")?;
     let mut target = url.join(first).map_err(|_| "playlist entry is not a URL")?;
 
     let is_master = playlist.contains("#EXT-X-STREAM-INF") || target.path().ends_with(".m3u8");
     if is_master {
-        let media_playlist = fetch_playlist(&client, &target, stream, allow_private).await?;
+        let (media_playlist, media_url) = fetch_playlist(&client, &target, stream, allow_private).await?;
         let segment = first_playlist_uri(&media_playlist).ok_or("empty media playlist")?;
-        target = target.join(segment).map_err(|_| "segment entry is not a URL")?;
+        target = media_url.join(segment).map_err(|_| "segment entry is not a URL")?;
     }
 
     guard(&target, allow_private)?;

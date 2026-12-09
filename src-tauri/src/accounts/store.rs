@@ -385,6 +385,27 @@ impl AccountStore {
         })
     }
 
+    /// Saves a refreshed pair only while `previous_access_token` is still the stored one;
+    /// false when the user signed out or in again meanwhile.
+    pub fn save_refreshed_mal_tokens(
+        &self,
+        previous_access_token: &str,
+        access_token: &str,
+        refresh_token: &str,
+        expires_at: i64,
+    ) -> Result<bool, String> {
+        let mut saved = false;
+        self.update(|settings| {
+            if settings.get(MAL_ACCESS_TOKEN).and_then(Value::as_str) == Some(previous_access_token) {
+                settings.insert(MAL_ACCESS_TOKEN.to_string(), json!(access_token));
+                settings.insert(MAL_REFRESH_TOKEN.to_string(), json!(refresh_token));
+                settings.insert(MAL_TOKEN_EXPIRES_AT.to_string(), json!(expires_at));
+                saved = true;
+            }
+        })?;
+        Ok(saved)
+    }
+
     pub fn save_mal(
         &self,
         access_token: &str,

@@ -100,6 +100,12 @@ pub fn get_config_dir() -> Result<PathBuf, AppError> {
     ensure_dir(choose_app_dir(dirs::config_dir(), home_base, &["settings.json"]), "config")
 }
 
+/// Where [`get_config_dir`] points, without creating it.
+pub fn config_dir_path() -> Option<PathBuf> {
+    let home_base = dirs::home_dir().map(|h| h.join(".config"));
+    choose_app_dir(dirs::config_dir(), home_base, &["settings.json"])
+}
+
 /// The database file in `app_dir`: `anix.db`, or a database still under its earlier name when
 /// that is the only one there.
 pub fn database_path(app_dir: &Path) -> PathBuf {

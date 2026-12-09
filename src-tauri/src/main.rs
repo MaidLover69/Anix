@@ -2,6 +2,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // A profile keeps every folder inside one directory; it must be set before anything reads them.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(dir) = anix_lib::profile::from_args(&args) {
+        if let Err(e) = anix_lib::profile::apply(&dir) {
+            eprintln!("anix: profile {}: {}", dir.display(), e);
+            std::process::exit(1);
+        }
+    }
+
+    // The command line: no window, no webview (see cli/).
+    if args.iter().any(|arg| arg == anix_lib::cli::CLI_ARG) {
+        std::process::exit(anix_lib::cli::run(args));
+    }
+
     // Release checks only: no window, no webview.
     if std::env::args().any(|arg| arg == anix_lib::system::BACKGROUND_ARG) {
         std::process::exit(anix_lib::system::background::run());

@@ -14,6 +14,7 @@ pub mod session_marker;
 pub mod tray;
 pub mod url_handler;
 
+use crate::profile;
 use serde::Serialize;
 use serde_json::Value;
 use std::ffi::OsString;
@@ -161,6 +162,19 @@ pub fn is_flatpak() -> bool {
 /// autostart entry. The entry is only written while the tray is on, since it starts hidden.
 pub fn apply(app: &tauri::AppHandle, settings: SystemSettings) {
     tray::set_enabled(app, settings.minimize_to_tray);
+    if let Some(why) = profile::refusal(profile::active().as_deref()) {
+        if settings.start_with_desktop || settings.background_alerts {
+            tracing::warn!("Start at login and alerts while closed are off: {}", why);
+            if let Some(state) = app.try_state::<crate::state::AppState>() {
+                let pool = state.pool.clone();
+                let text = format!("Start at login and alerts while Anix is closed stay off. {}", why);
+                tauri::async_runtime::spawn(async move {
+                    let _ = crate::notices::push(&pool, crate::notices::SYSTEM, "Profile in use", &text, None).await;
+                });
+            }
+        }
+        return;
+    }
     if is_flatpak() {
         return;
     }

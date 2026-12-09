@@ -1,0 +1,98 @@
+//! `anix --cli dev`: testing and debugging tools. They read, or write only inside a scratch
+//! profile. Output is English only.
+
+pub mod db;
+mod doctor;
+mod log;
+mod selftest;
+
+use super::args::Dev;
+use super::out::{self, Out, EXIT_FAILED, EXIT_OK};
+use crate::profile;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+pub async fn run(dev: Dev, out: Out) -> i32 {
+    match dev {
+        Dev::ProfileNew(dir) => match profile::create(&dir) {
+            Ok(dir) => {
+                out.emit(&json!({ "profile": dir, "marker": profile::MARKER }));
+                EXIT_OK
+            }
+            Err(e) => fail(&e),
+        },
+        Dev::ProfileRm(dir) => match profile::remove(&dir) {
+            Ok(()) => {
+                out.emit(&json!({ "removed": dir }));
+                EXIT_OK
+            }
+            Err(e) => fail(&e),
+        },
+        Dev::Doctor { net } => {
+            out.emit(&doctor::report(net).await);
+            EXIT_OK
+        }
+        Dev::Paths => {
+            out.emit(&paths());
+            EXIT_OK
+        }
+        Dev::Log { follow, level, lines } => log::run(follow, level.as_deref(), lines).await,
+        Dev::Settings => match settings() {
+            Ok(value) => {
+                out.emit(&value);
+                EXIT_OK
+            }
+            Err(e) => fail(&e),
+        },
+        Dev::Db(command) => db::run(command, out).await,
+        Dev::Selftest => selftest::run(out).await,
+    }
+}
+
+fn fail(message: &str) -> i32 {
+    out::error(message);
+    EXIT_FAILED
+}
+
+pub(crate) fn data_dir() -> Option<PathBuf> {
+    crate::db::app_dir_path()
+}
+
+pub(crate) fn config_dir() -> Option<PathBuf> {
+    crate::db::config_dir_path()
+}
+
+pub(crate) fn log_path() -> Option<PathBuf> {
+    data_dir().map(|dir| dir.join(crate::migration::LOG_FILE_NAME))
+}
+
+/// The folders the app uses, without creating any of them.
+pub(crate) fn paths() -> Value {
+    json!({
+        "profile": profile::active(),
+        "data": data_dir(),
+        "config": config_dir(),
+        "cache": dirs::cache_dir().map(|dir| dir.join(crate::db::APP_DIR_NAME)),
+        "log": log_path(),
+        "plugins": data_dir().map(|dir| dir.join("plugins")),
+    })
+}
+
+/// `settings.json` with the account logins removed. Read-only: the file is not even re-chmodded.
+fn settings() -> Result<Value, String> {
+    let path = config_dir().ok_or("the config folder is unknown")?.join("settings.json");
+    let mut settings = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str::<Value>(&text).map_err(|e| format!("{}: {}", path.display(), e))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(format!("{}: {}", path.display(), e)),
+    };
+    crate::accounts::store::redact_secrets(&mut settings);
+    // Keys that look like logins but are not in the account list.
+    if let Some(map) = settings.as_object_mut() {
+        map.retain(|key, _| {
+            let key = key.to_ascii_lowercase();
+            !["token", "secret", "password", "cookie"].iter().any(|w| key.contains(w))
+        });
+    }
+    Ok(settings)
+}

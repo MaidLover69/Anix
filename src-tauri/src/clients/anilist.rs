@@ -887,8 +887,12 @@ impl AniListClient {
             }
 
             let has_next_page = page_data["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false);
-            if !has_next_page || page >= MAX_SCHEDULE_PAGES {
+            if !has_next_page {
                 break;
+            }
+            if page >= MAX_SCHEDULE_PAGES {
+                // More pages exist: the week is cut off, so it must not be cached as complete.
+                return Ok((all_entries, true));
             }
             page += 1;
         }

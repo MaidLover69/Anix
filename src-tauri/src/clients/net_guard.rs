@@ -92,6 +92,24 @@ pub fn check_public_url(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
+/// `check_public_url`, and then the host name is resolved by the system resolver, as a webview
+/// does, and refused when any answer is private. For callers that hand a URL to something that
+/// resolves it itself (the in-app browser); the answer may still change before it connects, so
+/// this narrows DNS rebinding rather than closing it.
+pub async fn check_resolved_public(url: &Url) -> Result<(), String> {
+    check_public_url(url)?;
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return Ok(());
+    };
+    // A failed lookup is left to the connection that follows.
+    if let Ok(addrs) = tokio::net::lookup_host((host.trim_matches(['[', ']']), port)).await {
+        if addrs.into_iter().any(|addr| is_private_address(addr.ip())) {
+            return Err(format!("private network access denied: {} resolves to a private address", host));
+        }
+    }
+    Ok(())
+}
+
 /// The app's resolver (DoH settings and all) with every private address taken out of the
 /// answer. A name with only private addresses fails before any connection is opened.
 #[derive(Debug, Default, Clone, Copy)]

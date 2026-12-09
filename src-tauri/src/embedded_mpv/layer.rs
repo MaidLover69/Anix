@@ -2,7 +2,7 @@
 //! place in the window. Everything here runs on the GTK main thread.
 
 use super::ffi::{self, Handle, Lib, OpenGlFbo, OpenGlInitParams, RenderContext, RenderParam};
-use super::policy::{self, BlackWatch};
+use super::policy::{self, BlackSampler};
 use super::selftest::Gl;
 use gtk::glib;
 use gtk::glib::translate::ToGlibPtr;
@@ -25,7 +25,7 @@ thread_local! {
     static AREA: RefCell<Option<gtk::GLArea>> = const { RefCell::new(None) };
     static CONTEXT: Cell<RenderContext> = const { Cell::new(null_mut()) };
     static GL: Cell<Option<Gl>> = const { Cell::new(None) };
-    static BLACK: RefCell<(std::time::Instant, BlackWatch)> = RefCell::new((std::time::Instant::now(), BlackWatch::default()));
+    static BLACK: RefCell<BlackSampler> = RefCell::new(BlackSampler::new(std::time::Instant::now()));
 }
 
 pub(super) unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
@@ -166,11 +166,8 @@ fn watch_for_black(gl: &Gl, w: c_int, h: c_int) {
         return;
     }
     BLACK.with(|cell| {
-        let mut cell = cell.borrow_mut();
-        let now = cell.0.elapsed().as_secs_f64();
-        if !cell.1.sample_due(now) {
-            return;
-        }
+        let mut sampler = cell.borrow_mut();
+        let Some(now) = sampler.due(std::time::Instant::now()) else { return };
         let [left, right, top, bottom] = *super::MARGINS.lock().unwrap_or_else(|p| p.into_inner());
         let (x0, x1) = (left * w as f64, (1.0 - right) * w as f64);
         // GL rows count from the bottom.
@@ -185,7 +182,7 @@ fn watch_for_black(gl: &Gl, w: c_int, h: c_int) {
             }
         }
         let time_pos = f64::from_bits(super::TIME_POS.load(Relaxed));
-        if cell.1.observe(now, policy::all_black(&samples), time_pos) {
+        if sampler.observe(now, policy::all_black(&samples), time_pos) {
             tracing::warn!("Black picture at {:.1} s with full interop, samples: {:?}", time_pos, samples);
             super::interop_drew_black();
         }

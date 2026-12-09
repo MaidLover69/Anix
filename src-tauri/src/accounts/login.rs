@@ -232,6 +232,7 @@ pub fn open(app: &AppHandle, service: Service) -> Result<(), String> {
             ))
         }
     };
+    crate::system::webview_privacy::apply(&window);
 
     tracing::info!("{} sign-in: window opened", service.label());
     let closed = (attempt, app.clone());

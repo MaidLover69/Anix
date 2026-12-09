@@ -60,6 +60,7 @@ pub fn needs_writing(existing: Option<&str>, exists: impl Fn(&Path) -> bool) -> 
 /// Writes the handler for `appimage` under `data_home` when [`needs_writing`] says so.
 /// Returns whether it wrote the file.
 pub fn register(data_home: &Path, appimage: &Path) -> io::Result<bool> {
+    crate::profile::refuse_session_change()?;
     let path = handler_path(data_home);
     let existing = match fs::read_to_string(&path) {
         Ok(text) => Some(text),
@@ -94,6 +95,10 @@ pub fn register_for_appimage() {
     let Some(appimage) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()).map(PathBuf::from) else {
         return;
     };
+    if let Some(why) = crate::profile::refusal(crate::profile::active().as_deref()) {
+        tracing::warn!("anix:// links are not registered: {}", why);
+        return;
+    }
     let Some(data_home) = dirs::data_dir() else { return };
     match register(&data_home, &appimage) {
         Ok(false) => {}

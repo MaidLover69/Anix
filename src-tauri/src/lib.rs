@@ -10,7 +10,9 @@ pub mod db;
 pub mod diagnostics;
 pub mod downloads;
 pub mod embedded_mpv;
+pub mod cli;
 pub mod error;
+pub mod headless;
 pub mod i18n;
 pub mod image_cache;
 pub mod local_library;
@@ -24,6 +26,7 @@ pub mod notifier;
 pub mod offline;
 pub mod party;
 pub mod plugins;
+pub mod profile;
 pub mod providers;
 pub mod release_check;
 pub mod release_parser;
@@ -51,7 +54,8 @@ pub(crate) fn init_logging() {
     // report it with `eprintln!`, which panics when stderr is gone.
     let builder = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).log_internal_errors(false);
 
-    if cfg!(debug_assertions) {
+    // A profile keeps a log file in dev builds too, so `dev log` has something to read.
+    if cfg!(debug_assertions) && profile::active().is_none() {
         let _ = builder.with_writer(std::io::stderr).try_init();
         return;
     }
@@ -104,12 +108,16 @@ pub fn run() {
     // Before the window is built, so a start that crashes while building it is counted too.
     let unclean = db::get_app_dir().map(|dir| system::session_marker::begin(&dir)).unwrap_or(0);
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    // Not with a profile: a test launch would hand its arguments to the owner's running Anix.
+    if profile::single_instance(profile::active().as_deref()) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // A second launch (for example from an anix:// link) brings the running window
             // forward, also when it is hidden in the tray.
             system::tray::show_main_window(app);
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
         .manage(commands::party::PartyState::default())

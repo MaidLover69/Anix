@@ -74,6 +74,7 @@ pub fn desktop_entry(exec: &Path) -> String {
 /// Writes (when `exec` is given) or removes the entry under `config_home`. Only an entry this
 /// app wrote is removed or replaced. Writing an unchanged entry does nothing.
 pub fn set_enabled(config_home: &Path, exec: Option<&Path>) -> io::Result<()> {
+    crate::profile::refuse_session_change()?;
     write_ours(&entry_path(config_home), exec.map(desktop_entry).as_deref(), MARKER).map(|_| ())
 }
 

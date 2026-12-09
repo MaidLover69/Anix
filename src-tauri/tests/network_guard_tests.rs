@@ -277,3 +277,23 @@ fn the_users_own_proxy_names_are_let_through_the_guard() {
         vec!["localhost", "proxy.lan", "clash"]
     );
 }
+
+#[tokio::test]
+async fn a_site_session_target_is_refused_when_it_is_or_resolves_to_a_private_address() {
+    for raw in ["http://127.0.0.1/", "http://localhost:8080/", "http://[::1]/", "http://192.168.1.10/"] {
+        let url = Url::parse(raw).unwrap();
+        let reason = anix_lib::clients::net_guard::check_resolved_public(&url).await.unwrap_err();
+        assert!(reason.contains("private network access denied"), "{}: {}", raw, reason);
+        // The in-app browser window is never pointed there either.
+        let refused = anix_lib::web_session::site_url(&format!("{}://{}", url.scheme(), url.host_str().unwrap()), "/");
+        assert!(refused.is_err(), "{} must not open in the in-app browser", raw);
+    }
+    if let Some((name, _)) = loopback_alias() {
+        let url = Url::parse(&format!("http://{}/", name)).unwrap();
+        let reason = anix_lib::clients::net_guard::check_resolved_public(&url).await.unwrap_err();
+        assert!(reason.contains("private network access denied"), "{}: {}", name, reason);
+    }
+    let public = Url::parse("http://93.184.216.34/").unwrap();
+    assert!(anix_lib::clients::net_guard::check_resolved_public(&public).await.is_ok());
+    assert!(anix_lib::web_session::site_url("https://example.org", "/a").is_ok());
+}

@@ -4,7 +4,7 @@
 
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{
-    is_private_address, private_target, public_http_client, public_no_redirect_client,
+    check_resolved_public, env_proxy_configured, is_private_address, private_target, public_http_client, public_no_redirect_client,
 };
 use crate::error::AppError;
 use crate::providers::common::{
@@ -350,8 +350,9 @@ impl NetContext {
             error.reason()
         })?;
 
-        // Kept as a second line behind the resolver filter.
-        if !self.allow_private {
+        // Kept as a second line behind the resolver filter. Through a proxy the peer is the proxy
+        // (the literal host was checked before sending), so there is nothing to compare.
+        if !self.allow_private && !env_proxy_configured() {
             if let Some(remote) = response.remote_addr() {
                 if is_private_address(remote.ip()) {
                     return Err(format!(
@@ -538,6 +539,12 @@ impl NetContext {
             }
             SessionChoice::Refused(_) => return give_up(self, NetNote::Blocked, "blocked by anti-bot check"),
             SessionChoice::Ask => {}
+        }
+
+        // The in-app browser resolves names itself; a name that has turned private since the plain
+        // request (DNS rebinding) must not be loaded in it.
+        if !self.allow_private {
+            check_resolved_public(&url).await?;
         }
 
         let warm = self.session.state(site) == SessionState::Warm;

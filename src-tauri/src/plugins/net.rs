@@ -4,7 +4,7 @@
 
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{
-    is_private_address, private_target, public_http_client, public_no_redirect_client,
+    env_proxy_configured, is_private_address, private_target, public_http_client, public_no_redirect_client,
 };
 use crate::error::AppError;
 use crate::providers::common::{
@@ -350,8 +350,9 @@ impl NetContext {
             error.reason()
         })?;
 
-        // Kept as a second line behind the resolver filter.
-        if !self.allow_private {
+        // Kept as a second line behind the resolver filter. Through a proxy the peer is the proxy
+        // (the literal host was checked before sending), so there is nothing to compare.
+        if !self.allow_private && !env_proxy_configured() {
             if let Some(remote) = response.remote_addr() {
                 if is_private_address(remote.ip()) {
                     return Err(format!(

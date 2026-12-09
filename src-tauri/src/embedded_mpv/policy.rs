@@ -238,12 +238,23 @@ pub fn all_black(samples: &[[u8; 3]]) -> bool {
 #[derive(Debug, Default)]
 pub struct BlackWatch {
     since: Option<(f64, f64)>,
+    last_sample: Option<f64>,
     fired: bool,
 }
 
 pub const BLACK_SECONDS: f64 = 3.0;
+pub const BLACK_CHECK_EVERY: f64 = 0.5;
 
 impl BlackWatch {
+    /// True when a picture sample is due; `now` must come from one steady clock (not reset per sample).
+    pub fn sample_due(&mut self, now: f64) -> bool {
+        if self.last_sample.is_some_and(|last| now - last < BLACK_CHECK_EVERY) {
+            return false;
+        }
+        self.last_sample = Some(now);
+        true
+    }
+
     /// `now` in seconds of any clock, `time_pos` the playhead. True once, when to switch.
     pub fn observe(&mut self, now: f64, black: bool, time_pos: f64) -> bool {
         if self.fired {

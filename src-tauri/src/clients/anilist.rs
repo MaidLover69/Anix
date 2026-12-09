@@ -4,6 +4,7 @@ use crate::models::{AiringEntry, CoverImage, Media, MediaTitle};
 use reqwest::header::RETRY_AFTER;
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
+use std::time::Duration;
 
 pub const ANILIST_GRAPHQL_URL: &str = "https://graphql.anilist.co";
 
@@ -766,11 +767,18 @@ impl AniListClient {
         })
     }
 
-    pub async fn fetch_airing_schedule(
+    pub async fn fetch_airing_schedule(&self, from_ts: i64, to_ts: i64) -> Result<Vec<AiringEntry>, AppError> {
+        Ok(self.fetch_airing_schedule_within(from_ts, to_ts, Duration::MAX).await?.0)
+    }
+
+    /// Like [`Self::fetch_airing_schedule`], but stops reading pages once `budget` is used up.
+    /// The flag is true when pages were left unread, so the entries are not the whole window.
+    pub async fn fetch_airing_schedule_within(
         &self,
         from_ts: i64,
         to_ts: i64,
-    ) -> Result<Vec<AiringEntry>, AppError> {
+        budget: Duration,
+    ) -> Result<(Vec<AiringEntry>, bool), AppError> {
         /// 50 airings a page; a week is a few hundred.
         const MAX_SCHEDULE_PAGES: i32 = 20;
         const AIRING_SCHEDULE_QUERY: &str = r#"
@@ -808,8 +816,13 @@ impl AniListClient {
         let hide_adult = app_settings::current().hide_adult_content;
         let mut all_entries = Vec::new();
         let mut page = 1;
+        let started = std::time::Instant::now();
 
         loop {
+            let remaining = budget.saturating_sub(started.elapsed());
+            if page > 1 && remaining.is_zero() {
+                return Ok((all_entries, true));
+            }
             let body = json!({
                 "query": AIRING_SCHEDULE_QUERY,
                 "variables": {
@@ -819,7 +832,11 @@ impl AniListClient {
                 }
             });
 
-            let data = self.graphql(&body, None).await?;
+            let data = match tokio::time::timeout(remaining, self.graphql(&body, None)).await {
+                Ok(data) => data?,
+                Err(_) if page > 1 => return Ok((all_entries, true)),
+                Err(_) => return Err(AppError::Network("AniList timed out".to_string())),
+            };
             let page_data = &data["Page"];
             let schedules = page_data["airingSchedules"]
                 .as_array()
@@ -876,7 +893,7 @@ impl AniListClient {
             page += 1;
         }
 
-        Ok(all_entries)
+        Ok((all_entries, false))
     }
 }
 

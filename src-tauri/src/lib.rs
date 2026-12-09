@@ -123,6 +123,8 @@ pub fn run() {
         .manage(commands::party::PartyState::default())
         .setup(move |app| {
             web_session::init(app.handle().clone());
+            // Whatever happens below, the main window exists: deny its camera and microphone.
+            system::webview_privacy::apply_to_label(app.handle(), "main");
             match tauri::async_runtime::block_on(db::init_db()) {
                 Ok(pool) => {
                     match tauri::async_runtime::block_on(migration::repoint_download_paths(&pool, &bases)) {
@@ -187,7 +189,6 @@ pub fn run() {
                     embedded_mpv::install(app.handle());
                     #[cfg(target_os = "linux")]
                     system::page_crash::watch(app.handle());
-                    system::webview_privacy::apply_to_label(app.handle(), "main");
                 }
                 Err(e) => {
                     tracing::error!("Failed to initialize database: {}", e);

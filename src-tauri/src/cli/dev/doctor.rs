@@ -1,7 +1,7 @@
 //! `dev doctor`: what a bug report needs, as JSON or text. Never logins.
 
 use super::{data_dir, paths};
-use crate::plugins::registry::PluginRegistry;
+use crate::plugins::registry::{PluginRegistry, RegistryOptions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -61,12 +61,22 @@ fn libmpv() -> Value {
     json!({ "found": bundled.is_some() || system.is_some(), "bundled": bundled, "system": system })
 }
 
+/// Only whether the tool is installed: running it would write GStreamer's registry cache.
 fn gstreamer() -> Value {
-    let version = which("gst-inspect-1.0").and_then(|bin| {
-        let out = std::process::Command::new(bin).arg("--version").output().ok()?;
-        String::from_utf8_lossy(&out.stdout).lines().next().map(str::to_string)
-    });
-    json!({ "found": version.is_some(), "version": version })
+    let tool = which("gst-inspect-1.0");
+    json!({ "found": tool.is_some(), "tool": tool })
+}
+
+/// The real release-check timer, asked read-only: `is-enabled` and `is-active`. `None` when
+/// `systemctl` cannot be run.
+pub(super) fn timer_state() -> Option<String> {
+    let ask = |verb: &str| {
+        std::process::Command::new("systemctl")
+            .args(["--user", verb, &format!("{}.timer", crate::system::background::UNIT_NAME)])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    Some(format!("enabled={} active={}", ask("is-enabled").ok()?, ask("is-active").ok()?))
 }
 
 fn release_check_timer() -> Value {
@@ -85,10 +95,13 @@ fn release_check_timer() -> Value {
     json!({ "installed": installed, "enabled": enabled })
 }
 
-async fn extensions() -> Value {
-    let registry = PluginRegistry::open_default();
-    registry.load_all().await;
-    let plugins = registry.list_plugins();
+/// Read from the plugin state file; nothing is created, loaded or run.
+fn extensions() -> Value {
+    let dir = data_dir().map(|dir| dir.join("plugins"));
+    let Some(dir) = dir.filter(|d| d.is_dir()) else {
+        return json!({ "count": 0, "enabled": 0, "failed": [], "note": "no plugins folder" });
+    };
+    let plugins = PluginRegistry::open(dir, RegistryOptions::default()).list_plugins();
     json!({
         "count": plugins.len(),
         "enabled": plugins.iter().filter(|p| p.enabled).count(),
@@ -139,7 +152,7 @@ pub async fn report(net: bool) -> Value {
             "ffmpeg": which("ffmpeg"),
             "fzf": which("fzf"),
         },
-        "extensions": extensions().await,
+        "extensions": extensions(),
         "release_check_timer": release_check_timer(),
         "other_anix_pids": other_anix_pids(),
     });

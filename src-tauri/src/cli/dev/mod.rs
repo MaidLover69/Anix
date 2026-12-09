@@ -4,7 +4,7 @@
 pub mod db;
 mod doctor;
 mod log;
-mod selftest;
+pub mod selftest;
 
 use super::args::Dev;
 use super::out::{self, Out, EXIT_FAILED, EXIT_OK};
@@ -12,7 +12,7 @@ use crate::profile;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-pub async fn run(dev: Dev, out: Out) -> i32 {
+pub async fn run(dev: Dev, out: Out, scratch: Option<selftest::Scratch>) -> i32 {
     match dev {
         Dev::ProfileNew(dir) => match profile::create(&dir) {
             Ok(dir) => {
@@ -36,7 +36,7 @@ pub async fn run(dev: Dev, out: Out) -> i32 {
             out.emit(&paths());
             EXIT_OK
         }
-        Dev::Log { follow, level, lines } => log::run(follow, level.as_deref(), lines).await,
+        Dev::Log { follow, level, lines } => log::run(follow, level.as_deref(), lines, out).await,
         Dev::Settings => match settings() {
             Ok(value) => {
                 out.emit(&value);
@@ -45,7 +45,10 @@ pub async fn run(dev: Dev, out: Out) -> i32 {
             Err(e) => fail(&e),
         },
         Dev::Db(command) => db::run(command, out).await,
-        Dev::Selftest => selftest::run(out).await,
+        Dev::Selftest => match scratch {
+            Some(scratch) => selftest::run(out, scratch).await,
+            None => fail("selftest needs its own profile"),
+        },
     }
 }
 

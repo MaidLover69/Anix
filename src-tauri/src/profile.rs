@@ -7,6 +7,11 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// The profile this process was actually pointed at by [`apply`]. The environment variable alone
+/// is not trusted: a start that failed to apply it must not look like a profile run.
+static APPLIED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Names the environment variable that selects a profile.
 pub const ENV_VAR: &str = "ANIX_PROFILE";
@@ -16,22 +21,30 @@ const FLAG: &str = "--profile";
 
 /// The profile of this process, if any.
 pub fn active() -> Option<PathBuf> {
+    APPLIED.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+fn env_profile() -> Option<PathBuf> {
     std::env::var_os(ENV_VAR).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 /// The profile named on the command line (`--profile <dir>` or `--profile=<dir>`), else the one
-/// in `ANIX_PROFILE`. A flag without a value is ignored here; the CLI parser reports it.
-pub fn from_args(args: &[OsString]) -> Option<PathBuf> {
+/// in `ANIX_PROFILE`. A `--profile` without a folder is an error: running on the real data
+/// instead would defeat the point.
+pub fn from_args(args: &[OsString]) -> Result<Option<PathBuf>, String> {
     let mut iter = args.iter().skip(1);
     while let Some(arg) = iter.next() {
         if arg == FLAG {
-            return iter.next().map(PathBuf::from);
+            return match iter.next() {
+                Some(dir) => Ok(Some(PathBuf::from(dir))),
+                None => Err("--profile needs a folder".to_string()),
+            };
         }
         if let Some(value) = arg.to_str().and_then(|a| a.strip_prefix("--profile=")) {
-            return Some(PathBuf::from(value));
+            return Ok(Some(PathBuf::from(value)));
         }
     }
-    active()
+    Ok(env_profile())
 }
 
 /// Points this process at `dir` (made if missing). Call before any thread starts: it changes
@@ -49,12 +62,18 @@ pub fn apply(dir: &Path) -> io::Result<PathBuf> {
         std::env::set_var(name, dir.join(sub));
     }
     std::env::set_var(ENV_VAR, &dir);
+    *APPLIED.lock().unwrap_or_else(|p| p.into_inner()) = Some(dir.clone());
     Ok(dir)
 }
 
-/// Makes `dir` a scratch profile: the folder and its marker.
+/// Makes `dir` a scratch profile: the folder and its marker. An existing folder must be empty
+/// (or already a scratch profile), so `rm` can never delete files that were there before.
 pub fn create(dir: &Path) -> Result<PathBuf, String> {
     let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
+    let occupied = std::fs::read_dir(&dir).is_ok_and(|mut entries| entries.next().is_some());
+    if occupied && !is_scratch(&dir) {
+        return Err(format!("{} already holds files and is not a scratch profile; use an empty or new folder", dir.display()));
+    }
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     std::fs::write(dir.join(MARKER), "made by `anix --cli dev profile new`\n")
         .map_err(|e| format!("{}: {}", dir.display(), e))?;
@@ -71,7 +90,21 @@ pub fn remove(dir: &Path) -> Result<(), String> {
     if !is_scratch(dir) {
         return Err(format!("{} is not a scratch profile (no {} inside); nothing was deleted", dir.display(), MARKER));
     }
-    std::fs::remove_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))
+    // The marker goes last, so a failed removal still leaves a folder `rm` accepts again.
+    let fail = |e: io::Error| format!("{}: {}", dir.display(), e);
+    for entry in std::fs::read_dir(dir).map_err(fail)? {
+        let path = entry.map_err(fail)?.path();
+        if path.file_name().is_some_and(|n| n == MARKER) {
+            continue;
+        }
+        if std::fs::symlink_metadata(&path).map_err(fail)?.is_dir() {
+            std::fs::remove_dir_all(&path).map_err(fail)?;
+        } else {
+            std::fs::remove_file(&path).map_err(fail)?;
+        }
+    }
+    std::fs::remove_file(dir.join(MARKER)).map_err(fail)?;
+    std::fs::remove_dir(dir).map_err(fail)
 }
 
 /// Whether the app registers as the single instance. With a profile it must not: a test launch
@@ -88,7 +121,11 @@ pub fn refusal(profile: Option<&Path>) -> Option<&'static str> {
 
 /// For the functions that touch the login session: an error while a profile is active.
 pub fn refuse_session_change() -> io::Result<()> {
-    match refusal(active().as_deref()) {
+    refuse_session_change_for(active().as_deref())
+}
+
+pub fn refuse_session_change_for(profile: Option<&Path>) -> io::Result<()> {
+    match refusal(profile) {
         Some(why) => Err(io::Error::new(io::ErrorKind::PermissionDenied, why)),
         None => Ok(()),
     }

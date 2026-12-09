@@ -796,3 +796,21 @@ async fn documents_a_script_loads_are_bounded_per_call() {
     let again = run(&engine, "x", Value::Null).await.unwrap();
     assert!(again["loaded"].as_u64().unwrap() >= 1, "{}", again);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_documents_are_not_free() {
+    let engine = runtime(
+        "emptydocs",
+        r#"class Provider {
+  getSettings() { return { episodeServers: [], supportsDub: false }; }
+  run(name, arg) {
+    let loaded = 0;
+    try { for (let i = 0; i < 400000; i++) { LoadDoc(''); loaded++; } } catch (e) { return { loaded, error: String(e.message) }; }
+    return { loaded, error: null };
+  }
+}"#,
+    );
+    let out = run(&engine, "x", Value::Null).await.unwrap();
+    assert!(out["error"].as_str().unwrap_or("").contains("too many documents"), "{}", out);
+    assert!(out["loaded"].as_u64().unwrap() < 200_000, "{}", out);
+}

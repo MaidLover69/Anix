@@ -1,0 +1,73 @@
+//! `anix --cli`: a command line that runs before Tauri starts (no window, no webview, no
+//! single-instance clash), so it works next to an open Anix. The watching commands come in a
+//! later release; `dev` holds the testing and debugging tools.
+
+pub mod args;
+pub mod dev;
+pub mod out;
+
+use args::Command;
+use out::{Out, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
+
+/// The flag that selects this mode.
+pub const CLI_ARG: &str = "--cli";
+
+/// Entry point from `main`: `args` is the whole command line. Returns the exit code.
+pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
+    let words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .filter(|a| *a != CLI_ARG)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let parsed = match args::parse(&words) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            eprintln!("anix: {}\n{}", e.message, e.usage);
+            return EXIT_USAGE;
+        }
+    };
+    let out = Out { json: parsed.json };
+    match parsed.command {
+        Command::Help(text) => {
+            println!("{}", text);
+            EXIT_OK
+        }
+        Command::Version => {
+            println!("anix {}", env!("CARGO_PKG_VERSION"));
+            EXIT_OK
+        }
+        Command::NotYet(name) => {
+            eprintln!("anix: '{}' is not available yet in this build (watching from the terminal comes later)", name);
+            eprintln!("usage: anix --cli --help");
+            EXIT_USAGE
+        }
+        Command::Dev(dev) => {
+            if let Some(dir) = &parsed.profile {
+                if let Err(e) = crate::profile::apply(dir) {
+                    out::error(&format!("{}: {}", dir.display(), e));
+                    return EXIT_FAILED;
+                }
+            }
+            init_logging(parsed.verbose);
+            let runtime = match tokio::runtime::Runtime::new() {
+                Ok(runtime) => runtime,
+                Err(e) => {
+                    out::error(&format!("cannot start: {}", e));
+                    return EXIT_FAILED;
+                }
+            };
+            runtime.block_on(dev::run(dev, out))
+        }
+    }
+}
+
+/// Logs go to stderr: warnings by default, everything with `-v`.
+fn init_logging(verbose: bool) {
+    let level = if verbose { tracing::Level::DEBUG } else { tracing::Level::WARN };
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(level)
+        .log_internal_errors(false)
+        .with_writer(std::io::stderr)
+        .try_init();
+}

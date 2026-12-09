@@ -495,6 +495,10 @@ async fn merge_stand_ins(conn: &mut SqliteConnection) -> Result<(), AppError> {
         // AniList id has a link (copied just before, or the user's own).
         let link_check = if table == "local_media_files" {
             " AND EXISTS (SELECT 1 FROM local_media_links AS l WHERE l.anilist_id = m.anilist_id)"
+        } else if table == "episode_bookmarks" {
+            // No unique key to ignore on: a mapping that flips back would copy the same mark twice.
+            " AND NOT EXISTS (SELECT 1 FROM episode_bookmarks AS o WHERE o.anilist_id = m.anilist_id \
+             AND o.episode_number = t.episode_number AND o.position_ms = t.position_ms AND o.label = t.label)"
         } else {
             ""
         };

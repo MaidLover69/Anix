@@ -17,8 +17,6 @@ pub(super) type GetProc = unsafe extern "C" fn(*const c_char) -> *mut c_void;
 pub(super) const GL_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
 const GL_RGBA: u32 = 0x1908;
 const GL_UNSIGNED_BYTE: u32 = 0x1401;
-/// How often the drawn picture is sampled for the black-picture watch.
-const BLACK_CHECK_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
 
 static GL_GET_PROC: OnceCell<GetProc> = OnceCell::new();
 static FIRST_FRAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -27,7 +25,7 @@ thread_local! {
     static AREA: RefCell<Option<gtk::GLArea>> = const { RefCell::new(None) };
     static CONTEXT: Cell<RenderContext> = const { Cell::new(null_mut()) };
     static GL: Cell<Option<Gl>> = const { Cell::new(None) };
-    static BLACK: RefCell<(Option<std::time::Instant>, BlackWatch)> = RefCell::new((None, BlackWatch::default()));
+    static BLACK: RefCell<(std::time::Instant, BlackWatch)> = RefCell::new((std::time::Instant::now(), BlackWatch::default()));
 }
 
 pub(super) unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
@@ -169,12 +167,10 @@ fn watch_for_black(gl: &Gl, w: c_int, h: c_int) {
     }
     BLACK.with(|cell| {
         let mut cell = cell.borrow_mut();
-        let now = std::time::Instant::now();
-        if cell.0.is_some_and(|last| now.duration_since(last) < BLACK_CHECK_EVERY) {
+        let now = cell.0.elapsed().as_secs_f64();
+        if !cell.1.sample_due(now) {
             return;
         }
-        let started = *cell.0.get_or_insert(now);
-        cell.0 = Some(now);
         let [left, right, top, bottom] = *super::MARGINS.lock().unwrap_or_else(|p| p.into_inner());
         let (x0, x1) = (left * w as f64, (1.0 - right) * w as f64);
         // GL rows count from the bottom.
@@ -189,8 +185,7 @@ fn watch_for_black(gl: &Gl, w: c_int, h: c_int) {
             }
         }
         let time_pos = f64::from_bits(super::TIME_POS.load(Relaxed));
-        let elapsed = now.duration_since(started).as_secs_f64();
-        if cell.1.observe(elapsed, policy::all_black(&samples), time_pos) {
+        if cell.1.observe(now, policy::all_black(&samples), time_pos) {
             tracing::warn!("Black picture at {:.1} s with full interop, samples: {:?}", time_pos, samples);
             super::interop_drew_black();
         }

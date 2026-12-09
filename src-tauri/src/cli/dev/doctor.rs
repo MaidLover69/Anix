@@ -68,15 +68,17 @@ fn gstreamer() -> Value {
 }
 
 /// The real release-check timer, asked read-only: `is-enabled` and `is-active`. `None` when
-/// `systemctl` cannot be run.
+/// `systemctl` cannot be run or reaches no user session (it then prints nothing on stdout).
 pub(super) fn timer_state() -> Option<String> {
     let ask = |verb: &str| {
         std::process::Command::new("systemctl")
             .args(["--user", verb, &format!("{}.timer", crate::system::background::UNIT_NAME)])
             .output()
+            .ok()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|answer| !answer.is_empty())
     };
-    Some(format!("enabled={} active={}", ask("is-enabled").ok()?, ask("is-active").ok()?))
+    Some(format!("enabled={} active={}", ask("is-enabled")?, ask("is-active")?))
 }
 
 fn release_check_timer() -> Value {

@@ -179,15 +179,13 @@ pub fn run() -> i32 {
         }
     };
     runtime.block_on(async move {
-        let pool = match crate::db::init_db().await {
-            Ok(pool) => pool,
+        let state = match crate::headless::state().await {
+            Ok(state) => state,
             Err(e) => {
                 tracing::error!("Background release checks cannot open the database: {}", e);
                 return 1;
             }
         };
-        let state = crate::state::AppState::new(pool);
-        state.plugins.load_all().await;
         tracing::info!("Background release checks started (no window)");
 
         let on_click: crate::notifier::OnClick = Arc::new(open_app);
@@ -382,6 +380,8 @@ fn systemctl(args: &[&str]) {
 
 /// Applies the "Alerts while Anix is closed" switch for this login.
 pub fn install(config_home: &Path, exec: Option<&Path>) -> io::Result<()> {
+    // Also when removing: that would stop the real timer.
+    crate::profile::refuse_session_change()?;
     let how = starter(systemd_user_session());
     let timer = format!("{}.timer", UNIT_NAME);
     if exec.is_none() && how == Starter::SystemdTimer && unit_paths(config_home).1.exists() {

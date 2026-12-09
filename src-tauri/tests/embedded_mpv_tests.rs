@@ -534,3 +534,36 @@ fn subtitle_line_jumps_take_only_one_step_either_way() {
         assert!(step(direction).is_err(), "sub-step {direction} must be refused");
     }
 }
+
+// ---- the render layer's sampling decision (what `layer.rs` calls) ----------------------------
+
+#[test]
+fn black_sampler_takes_a_sample_every_half_second_on_one_steady_clock() {
+    // Arrange: a render loop drawing a frame every 100 ms.
+    let start = std::time::Instant::now();
+    let mut sampler = policy::BlackSampler::new(start);
+    // Act
+    let due: Vec<f64> = (0..20)
+        .filter_map(|step| sampler.due(start + std::time::Duration::from_millis(step * 100)))
+        .collect();
+    // Assert: the clock keeps running between samples, so seconds grow instead of restarting.
+    assert_eq!(due.len(), 4, "{due:?}");
+    assert!(due.windows(2).all(|w| (w[1] - w[0] - 0.5).abs() < 0.01), "{due:?}");
+    assert!(due[3] > 1.4, "{due:?}");
+}
+
+#[test]
+fn black_sampler_switches_the_session_after_three_seconds_of_black() {
+    let start = std::time::Instant::now();
+    let mut sampler = policy::BlackSampler::new(start);
+    let mut fired_at = None;
+    for step in 0..60u64 {
+        if let Some(now) = sampler.due(start + std::time::Duration::from_millis(step * 100)) {
+            if sampler.observe(now, true, 10.0 + now) {
+                fired_at = Some(now);
+            }
+        }
+    }
+    let at = fired_at.expect("a black picture for 3 s must switch the session");
+    assert!((3.0..=3.6).contains(&at), "fired at {at}");
+}

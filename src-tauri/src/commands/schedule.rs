@@ -41,6 +41,10 @@ pub async fn fetch_airing_schedule(
     };
     offline::mark_served(&app, served.notice());
     let entries = served.value;
+    // A week cut short by the time budget is shown, but neither cached nor saved as complete.
+    if served.partial {
+        return Ok(entries);
+    }
 
     // An estimated schedule is not kept as the window's answer, so AniList's replaces it
     // as soon as AniList is back.

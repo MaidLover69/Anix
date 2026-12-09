@@ -24,8 +24,10 @@ async fn a_late_search_result_does_not_replace_a_confirmed_match() {
         updated_at: 5,
     };
     // Act: the batch stores its result.
-    local_library::save_found_match(&pool, &late).await.unwrap();
-    // Assert
+    let kept = local_library::save_found_match(&pool, &late).await.unwrap();
+    // Assert: the match handed back to the screen is the confirmed one, not the guess.
+    assert_eq!(kept.status, MatchStatus::Confirmed);
+    assert_eq!(kept.media.map(|m| m.id), Some(2));
     let stored = local_library::load_matches(&pool, &["k".to_string()]).await.unwrap().remove("k").unwrap();
     assert_eq!(stored.status, MatchStatus::Confirmed);
     assert_eq!(stored.media.map(|m| m.id), Some(2));
@@ -37,7 +39,8 @@ async fn a_found_match_still_replaces_an_automatic_one() {
     let first = SeriesMatch { key: "k".into(), status: MatchStatus::Auto, media: Some(candidate(1, "A")), candidates: vec![], updated_at: 1 };
     let second = SeriesMatch { media: Some(candidate(3, "B")), updated_at: 2, ..first.clone() };
     local_library::save_found_match(&pool, &first).await.unwrap();
-    local_library::save_found_match(&pool, &second).await.unwrap();
+    let saved = local_library::save_found_match(&pool, &second).await.unwrap();
+    assert_eq!(saved.media.map(|m| m.id), Some(3));
     let stored = local_library::load_matches(&pool, &["k".to_string()]).await.unwrap().remove("k").unwrap();
     assert_eq!(stored.media.map(|m| m.id), Some(3));
 }

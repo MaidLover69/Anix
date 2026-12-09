@@ -179,6 +179,7 @@ pub fn run() {
                     embedded_mpv::install(app.handle());
                     #[cfg(target_os = "linux")]
                     system::page_crash::watch(app.handle());
+                    system::webview_privacy::apply_to_label(app.handle(), "main");
                 }
                 Err(e) => {
                     tracing::error!("Failed to initialize database: {}", e);

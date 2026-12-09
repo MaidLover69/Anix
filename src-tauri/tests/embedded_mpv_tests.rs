@@ -199,6 +199,29 @@ fn black_watch_switches_after_three_seconds_of_black_while_playing() {
 }
 
 #[test]
+fn black_watch_fires_when_sampled_every_half_second_for_three_seconds() {
+    // Models the render loop: a frame every 100 ms, a sample only when `sample_due`, picture black, playhead moving.
+    let mut watch = BlackWatch::default();
+    let mut fired_at = None;
+    for step in 0..60 {
+        let now = step as f64 * 0.1;
+        if watch.sample_due(now) && watch.observe(now, true, 10.0 + now) {
+            fired_at = Some(now);
+        }
+    }
+    let at = fired_at.expect("a black picture for 3 s must switch the session");
+    assert!((3.0..=3.6).contains(&at), "fired at {at}");
+}
+
+#[test]
+fn black_watch_samples_at_most_twice_a_second() {
+    let mut watch = BlackWatch::default();
+    assert!(watch.sample_due(0.0));
+    assert!(!watch.sample_due(0.3));
+    assert!(watch.sample_due(0.5));
+}
+
+#[test]
 fn cache_settings_map_to_mpv_options() {
     let dir = Path::new("/var/cache/anix/video-cache");
     let defaults = cache_options(&json!({}), dir);

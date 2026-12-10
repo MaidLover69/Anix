@@ -9,6 +9,19 @@ use crate::plugins::health::PluginHealth;
 use crate::plugins::registry::PluginRegistry;
 use serde_json::{json, Value};
 
+/// The installed list without loading, creating or moving anything. `PluginRegistry::open` would
+/// rename an unreadable state file aside, so that file is checked first and reported instead.
+pub fn list_active(out: Out) -> i32 {
+    if let Some(path) = super::data_dir().map(|d| d.join("plugins").join("state.json")).filter(|p| p.is_file()) {
+        let readable = std::fs::read_to_string(&path).ok().is_some_and(|text| serde_json::from_str::<Value>(&text).is_ok());
+        if !readable {
+            out::error(&format!("{} is unreadable (not valid JSON); it was left as it is", path.display()));
+            return EXIT_FAILED;
+        }
+    }
+    list(&read_only_registry(), out)
+}
+
 pub fn list(registry: &PluginRegistry, out: Out) -> i32 {
     let plugins = registry.list_plugins();
     if out.json {

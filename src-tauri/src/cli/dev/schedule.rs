@@ -19,7 +19,7 @@ pub fn report(preview: &Preview, enabled: bool) -> Value {
             "episodes": n.episodes.iter().map(airing_json).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "would_record_silently": preview.silent.iter().map(airing_json).collect::<Vec<_>>(),
-        "checks_to_start": preview.checks_start.iter().map(airing_json).collect::<Vec<_>>(),
+        "checks_to_start": preview.checks_start.iter().map(|(a, track)| json!({ "media_id": a.media_id, "episode": a.episode, "airing_at": a.airing_at, "track": track.as_str() })).collect::<Vec<_>>(),
         "checks_due": preview.checks_due.iter().map(|(media_id, episode, track)| json!({ "media_id": media_id, "episode": episode, "track": track })).collect::<Vec<_>>(),
         "schedule_error": preview.schedule_error,
     })

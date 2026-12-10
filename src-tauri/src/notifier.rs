@@ -1201,8 +1201,8 @@ pub struct Preview {
     /// Episodes that would be recorded without a notification (too old, estimated, or from
     /// before the bell).
     pub silent: Vec<Airing>,
-    /// Aired episodes for which a source check would be started.
-    pub checks_start: Vec<Airing>,
+    /// Aired episodes and tracks for which a source check would be started.
+    pub checks_start: Vec<(Airing, Category)>,
     /// `(media_id, episode, track)` of source checks that are due now.
     pub checks_due: Vec<(i64, i32, String)>,
     /// The schedule could not be read; nothing above is known.
@@ -1234,17 +1234,20 @@ pub async fn preview(
     preview.fire = plan.fire;
     preview.silent = plan.mark_seen;
     if let Some(snapshot) = notifier.snapshot.as_ref() {
-        // Episodes that already have check rows (finished or not) are not started again.
-        let known: HashSet<(i64, i32)> = sqlx::query("SELECT media_id, episode FROM release_checks")
+        // The real step starts one row per episode and track; rows that exist are not started again.
+        let known: HashSet<(i64, i32, String)> = sqlx::query("SELECT media_id, episode, track FROM release_checks")
             .fetch_all(pool)
             .await?
             .iter()
-            .map(|r| (sqlx::Row::get::<i64, _>(r, "media_id"), sqlx::Row::get::<i32, _>(r, "episode")))
+            .map(|r| (sqlx::Row::get::<i64, _>(r, "media_id"), sqlx::Row::get::<i32, _>(r, "episode"), sqlx::Row::get::<String, _>(r, "track")))
             .collect();
-        preview.checks_start = release_check::starts(snapshot, &bells, notifier.silenced_until, now, limit_s)
-            .into_iter()
-            .filter(|a| !known.contains(&(a.media_id, a.episode)))
-            .collect();
+        for airing in release_check::starts(snapshot, &bells, notifier.silenced_until, now, limit_s) {
+            for track in release_check::TRACKS {
+                if !known.contains(&(airing.media_id, airing.episode, track.as_str().to_string())) {
+                    preview.checks_start.push((airing.clone(), track));
+                }
+            }
+        }
     }
     let rows = release_check::pending(pool).await?;
     preview.checks_due = release_check::plan(&rows, now, limit_s)

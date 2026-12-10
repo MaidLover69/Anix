@@ -336,12 +336,16 @@ async fn schedule_preview_skips_episodes_that_already_have_check_rows() {
     let pref = NotificationPreference { media_id: 101, enabled: true, media_title: "Show 101".into(), cover_image: None };
     db::save_notification_preference_at(&pool, &pref, NOW - 1000).await.unwrap();
     let source = Fake(vec![Airing { media_id: 101, episode: 12, airing_at: NOW - 100 }, Airing { media_id: 101, episode: 13, airing_at: NOW - 50 }]);
+    use anix_lib::models::Category;
     let first = notifier::preview(&pool, &source, true, 3 * 3600, NOW).await.unwrap();
-    assert_eq!(first.checks_start.len(), 2);
-    anix_lib::release_check::start(&pool, &first.checks_start[0], &anix_lib::models::Category::Sub).await.unwrap();
+    // One entry per episode and track, like the real step.
+    assert_eq!(first.checks_start.len(), 4);
+    let sub12 = first.checks_start.iter().find(|(a, t)| a.episode == 12 && *t == Category::Sub).unwrap().0.clone();
+    anix_lib::release_check::start(&pool, &sub12, &Category::Sub).await.unwrap();
     let second = notifier::preview(&pool, &source, true, 3 * 3600, NOW).await.unwrap();
-    assert_eq!(second.checks_start.len(), 1);
-    assert_eq!(second.checks_start[0].episode, first.checks_start[1].episode);
+    assert_eq!(second.checks_start.len(), 3);
+    assert!(second.checks_start.iter().any(|(a, t)| a.episode == 12 && *t == Category::Dub), "the dub check of a sub-only episode still starts");
+    assert!(!second.checks_start.iter().any(|(a, t)| a.episode == 12 && *t == Category::Sub));
 }
 
 // ---------------------------------------------------------------------------- D5: no writes
@@ -421,5 +425,21 @@ fn installed_extension_runs_refuse_outside_a_scratch_profile() {
     // profile::apply makes the folders; the refusal itself writes nothing more.
     assert!(tree(&profile).iter().all(|(name, _)| name.is_empty() || !name.ends_with("anix.db")), "no database");
     let _ = before;
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn ext_list_reports_an_unreadable_state_file_and_leaves_it_alone() {
+    let home = temp("broken-state");
+    let profile = home.join("p");
+    assert_eq!(anix(&home, &["--cli", "dev", "profile", "new", profile.to_str().unwrap()]).status.code(), Some(0));
+    let plugins = profile.join("data").join("anix").join("plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::write(plugins.join("state.json"), "{broken").unwrap();
+    let before = tree(&profile);
+    let out = anix(&home, &["--cli", "--profile", profile.to_str().unwrap(), "dev", "ext", "list"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unreadable"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(tree(&profile), before, "state.json must stay where it is");
     std::fs::remove_dir_all(&home).unwrap();
 }

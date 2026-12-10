@@ -20,10 +20,10 @@ pub struct Scratch {
 /// changes the environment.
 pub fn prepare() -> Result<Scratch, String> {
     let timer_before = super::doctor::timer_state();
-    let dir = std::env::temp_dir().join(format!("anix-selftest-{}", std::process::id()));
-    if profile::is_scratch(&dir) {
-        profile::remove(&dir)?;
-    }
+    // Always a fresh folder: `create_dir` fails when the name is taken, so nothing that was
+    // there before can be mistaken for the profile.
+    let dir = std::env::temp_dir().join(format!("anix-selftest-{}-{:016x}", std::process::id(), rand::random::<u64>()));
+    std::fs::create_dir(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     let dir = profile::create(&dir)?;
     profile::apply(&dir).map_err(|e| e.to_string())?;
     Ok(Scratch { dir, timer_before })

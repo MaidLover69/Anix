@@ -28,6 +28,7 @@ struct Record {
     driver_start: Option<String>,
     app_pid: Option<u32>,
     app_start: Option<String>,
+    binary: Option<PathBuf>,
     port: u16,
     session: String,
 }
@@ -41,13 +42,14 @@ impl Record {
             Err(e) => return Err(format!("{}: {}", path.display(), e)),
         };
         let v: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e))?;
-        let pid = |name: &str| v[name].as_u64().map(|p| p as u32);
+        let pid = |name: &str| v[name].as_u64().and_then(|p| u32::try_from(p).ok()).filter(|p| (1..=i32::MAX as u32).contains(p));
         let text = |name: &str| v[name].as_str().map(str::to_string);
         Ok(Some(Record {
             driver_pid: pid("driver_pid"),
             driver_start: text("driver_start"),
             app_pid: pid("app_pid"),
             app_start: text("app_start"),
+            binary: text("binary").map(PathBuf::from),
             port: v["port"].as_u64().unwrap_or(0) as u16,
             session: text("session").unwrap_or_default(),
         }))
@@ -56,7 +58,7 @@ impl Record {
     fn write(&self, dir: &Path) -> Result<(), String> {
         let value = json!({
             "driver_pid": self.driver_pid, "driver_start": self.driver_start,
-            "app_pid": self.app_pid, "app_start": self.app_start,
+            "app_pid": self.app_pid, "app_start": self.app_start, "binary": self.binary,
             "port": self.port, "session": self.session,
         });
         std::fs::write(dir.join(RECORD_FILE), value.to_string()).map_err(|e| format!("{}: {}", RECORD_FILE, e))
@@ -66,7 +68,7 @@ impl Record {
     fn live(&self) -> Vec<u32> {
         [(self.app_pid, &self.app_start), (self.driver_pid, &self.driver_start)]
             .into_iter()
-            .filter_map(|(pid, start)| pid.filter(|p| is_same_process(*p, start.as_deref())))
+            .filter_map(|(pid, start)| pid.filter(|p| is_recorded_process(*p, start.as_deref())))
             .collect()
     }
 }
@@ -92,6 +94,12 @@ fn is_same_process(pid: u32, recorded_start: Option<&str>) -> bool {
     fields.first().is_some_and(|state| state != "Z") && recorded_start.is_none_or(|start| fields.get(19).map(String::as_str) == Some(start))
 }
 
+/// The recorded process itself: a start time was recorded and still matches. A record without
+/// one (hand-written, or from a failed start) never lets a pid be signalled.
+fn is_recorded_process(pid: u32, recorded_start: Option<&str>) -> bool {
+    recorded_start.is_some() && is_same_process(pid, recorded_start)
+}
+
 fn parent_of(pid: u32) -> Option<u32> {
     stat_fields(pid)?.get(1)?.parse().ok()
 }
@@ -114,6 +122,38 @@ fn descendants(roots: &[u32]) -> Vec<(u32, String)> {
         }
     }
     found
+}
+
+/// Processes whose parent is `pid`.
+fn children_of(pid: u32) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return Vec::new() };
+    entries
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|child| parent_of(*child) == Some(pid))
+        .collect()
+}
+
+/// App instances of this profile that are not in the record, such as the one an app that
+/// restarted itself leaves: running the recorded binary with `--profile` set to exactly `dir`.
+fn restarted_apps(dir: &Path, binary: Option<&Path>) -> Vec<u32> {
+    let Some(binary) = binary else { return Vec::new() };
+    let exe = binary.canonicalize().unwrap_or_else(|_| binary.to_path_buf());
+    let Ok(entries) = std::fs::read_dir("/proc") else { return Vec::new() };
+    let me = std::process::id();
+    entries
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != me)
+        .filter(|pid| {
+            let args: Vec<String> = std::fs::read(format!("/proc/{}/cmdline", pid))
+                .map(|raw| raw.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
+                .unwrap_or_default();
+            let runs_binary = std::fs::read_link(format!("/proc/{}/exe", pid)).is_ok_and(|e| e == exe)
+                || args.first().is_some_and(|a| Path::new(a) == binary);
+            let dir = dir.to_string_lossy();
+            let names_profile = args.windows(2).any(|w| w[0] == "--profile" && w[1] == dir) || args.iter().any(|a| a.strip_prefix("--profile=") == Some(&*dir));
+            runs_binary && names_profile
+        })
+        .collect()
 }
 
 fn find_driver() -> Result<PathBuf, String> {
@@ -153,7 +193,13 @@ pub async fn run(command: AppCmd, out: Out) -> i32 {
     let result = match command {
         AppCmd::Start { port, web_player, build } => start(&dir, port, web_player, build).await,
         AppCmd::Stop => stop(&dir).await,
-        other => drive(&dir, other).await,
+        other => drive(&dir, other).await.map_err(|e| {
+            if e.contains("invalid session id") {
+                format!("{} (the app probably restarted itself, e.g. the player check went unanswered or a setting needs a restart; run `dev app stop` then `dev app start`; --web-player avoids the player check)", e)
+            } else {
+                e
+            }
+        }),
     };
     match result {
         Ok(value) => {
@@ -173,9 +219,16 @@ async fn start(dir: &Path, port: u16, web_player: bool, build: Option<PathBuf>) 
         let _ = std::fs::remove_file(dir.join(RECORD_FILE));
     }
     let driver = find_driver()?;
+    if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+        return Err(format!("something already answers on port {}; choose another with --port", port));
+    }
     let binary = match build {
         Some(path) => std::path::absolute(path).map_err(|e| e.to_string())?,
-        None => std::env::current_exe().map_err(|e| e.to_string())?,
+        // An AppImage's own exe is a mount that vanishes when this command exits.
+        None => match std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
+            Some(appimage) => appimage,
+            None => std::env::current_exe().map_err(|e| e.to_string())?,
+        },
     };
     if !binary.is_file() {
         return Err(format!("{} is not a file", binary.display()));
@@ -192,7 +245,7 @@ async fn start(dir: &Path, port: u16, web_player: bool, build: Option<PathBuf>) 
         .spawn()
         .map_err(|e| format!("{}: {}", driver.display(), e))?;
     let driver_pid = child.id();
-    let mut record = Record { driver_pid: Some(driver_pid), driver_start: start_time(driver_pid), app_pid: None, app_start: None, port, session: String::new() };
+    let mut record = Record { driver_pid: Some(driver_pid), driver_start: start_time(driver_pid), app_pid: None, app_start: None, binary: Some(binary.clone()), port, session: String::new() };
     // Recorded before anything else can fail, so `stop` always finds what was started.
     record.write(dir)?;
     match open_session(dir, &binary, port, web_player, driver_pid).await {
@@ -227,7 +280,7 @@ async fn open_session(dir: &Path, binary: &Path, port: u16, web_player: bool, dr
     let session = value["sessionId"].as_str().ok_or("the WebDriver gave no session id")?.to_string();
     // Scripts that wait for the app (invoke) may take a while.
     let _ = call(port, reqwest::Method::POST, &format!("/session/{}/timeouts", session), Some(json!({ "script": 120_000 })), Duration::from_secs(5)).await;
-    let app = descendants(&[driver_pid]).into_iter().find(|(_, name)| name == "anix").map(|(pid, _)| pid);
+    let app = children_of(driver_pid).into_iter().next();
     Ok((session, app))
 }
 
@@ -256,10 +309,10 @@ async fn run_script(record: &Record, source: &str, args: &[Value]) -> Result<Val
         let path = format!("/session/{}/execute/async", record.session);
         call(record.port, reqwest::Method::POST, &path, Some(json!({ "script": script, "args": args })), CALL_TIMEOUT).await
     };
-    let syntax = is_parse_error;
+    // Only a script the page could not parse is run again as a body; a runtime error of a
+    // script that did run (JSON.parse's SyntaxError, say) never runs it twice.
     let answer = match attempt(format!("return ({});", source)).await {
-        Err(e) if syntax(&e) => attempt(source.to_string()).await?,
-        Ok(v) if v["err"].as_str().is_some_and(syntax) => attempt(source.to_string()).await?,
+        Err(e) if is_parse_error(&e) => attempt(source.to_string()).await?,
         other => other?,
     };
     match answer.get("err").and_then(Value::as_str) {
@@ -289,7 +342,11 @@ async fn drive(dir: &Path, command: AppCmd) -> Result<Value, String> {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(value.as_str().ok_or("the WebDriver gave no image")?)
                 .map_err(|e| format!("the screenshot is not valid base64: {}", e))?;
-            std::fs::write(&file, &bytes).map_err(|e| format!("{}: {}", file.display(), e))?;
+            let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => format!("{} already exists; choose another file (nothing was overwritten)", file.display()),
+                _ => format!("{}: {}", file.display(), e),
+            })?;
+            std::io::Write::write_all(&mut target, &bytes).map_err(|e| format!("{}: {}", file.display(), e))?;
             Ok(json!({ "screenshot": file, "bytes": bytes.len(), "note": "the page only; the embedded mpv plane is not in it" }))
         }
         AppCmd::Start { .. } | AppCmd::Stop => unreachable!("handled by run"),
@@ -298,7 +355,7 @@ async fn drive(dir: &Path, command: AppCmd) -> Result<Value, String> {
 
 /// SIGTERM, a short wait, then SIGKILL, for one recorded process. True when it was running.
 async fn terminate(pid: u32, start: Option<&str>) -> bool {
-    if !is_same_process(pid, start) {
+    if !is_recorded_process(pid, start) {
         return false;
     }
     let signal = |sig: i32| unsafe { libc::kill(pid as i32, sig) };
@@ -330,6 +387,16 @@ async fn stop(dir: &Path) -> Result<Value, String> {
             }
         }
     }
+    // One app per scratch profile: another instance of the recorded binary on this profile is
+    // this profile's app after it restarted itself.
+    let mut restarted = Vec::new();
+    for pid in restarted_apps(dir, record.binary.as_deref()) {
+        if let Some(start) = start_time(pid) {
+            if terminate(pid, Some(&start)).await {
+                restarted.push(pid);
+            }
+        }
+    }
     std::fs::remove_file(dir.join(RECORD_FILE)).map_err(|e| format!("{}: {}", RECORD_FILE, e))?;
     // Listed, never stopped: they are not in the record.
     let leftovers: Vec<Value> = family
@@ -337,7 +404,7 @@ async fn stop(dir: &Path) -> Result<Value, String> {
         .filter(|(pid, _)| is_same_process(*pid, None))
         .map(|(pid, name)| json!({ "pid": pid, "name": name }))
         .collect();
-    Ok(json!({ "stopped": stopped, "leftovers": leftovers }))
+    Ok(json!({ "stopped": stopped, "restarted_app": restarted, "leftovers": leftovers }))
 }
 
 #[cfg(test)]

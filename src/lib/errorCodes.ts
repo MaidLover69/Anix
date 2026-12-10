@@ -39,6 +39,7 @@ export function errorCode(message: string): string {
   let inner: string | null;
   if ((inner = after('Network error: ')) !== null) return `${domain(inner)}-${networkDetail(inner) ?? 'ERR'}`;
   if ((inner = after('Connection failed: ')) !== null) return `${domain(inner)}-${connectionDetail(inner)}`;
+  if ((inner = after('Verify link: ')) !== null) return `VERIFY-${inner.toUpperCase()}`;
   if (m.startsWith('Database error: ')) return 'DB-ERR';
   if ((inner = after('Parse error: ')) !== null) return `${domain(inner)}-PARSE`;
   if ((inner = after('Provider error: ')) !== null) return `SRC-${networkDetail(inner) ?? 'ERR'}`;

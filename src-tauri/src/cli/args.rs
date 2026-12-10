@@ -74,7 +74,7 @@ next start; no other episode's progress is lowered.
   test [<id>]              search through every enabled extension (or one): working, found nothing,
                            not responding, needs Verify or error; two at a time
   verify <id>              open Anix's \"Verify to continue\" window for that extension's site
-The same checks and limits as Settings > Plugins. A running Anix reads the changes at its next start."),
+The same checks and limits as Settings > Plugins. on, off, refresh, add and remove need Anix closed\n(use Settings > Plugins while it runs); list, test and verify work either way."),
     ("ext list", "usage: anix --cli ext list [--json]", "Lists installed extensions with their version, language and on/off state."),
     ("ext on", "usage: anix --cli ext on <id>", "Switches one extension on."),
     ("ext off", "usage: anix --cli ext off <id>", "Switches one extension off."),
@@ -84,7 +84,7 @@ The same checks and limits as Settings > Plugins. A running Anix reads the chang
     ("ext test", "usage: anix --cli ext test [<id>] [--json]", "Runs the Settings > Plugins test search through every enabled extension, or one, two at a time.\nExit 0 when at least one works, 1 when none does, 2 for an unknown id, 5 when none is enabled."),
     ("ext verify", "usage: anix --cli ext verify <id>", "Asks Anix (started when it is not running) to open the \"Verify to continue\" window of the extension's site,\nthrough the link anix://verify/<id>. The check always happens in that window.\nThe command line cannot fetch from a verified site: play those titles in Anix."),
     ("schedule", "usage: anix --cli schedule [--today|--week] [--json]", "What airs for the titles you have the bell on for and your Watching list (default: the next 7 days).\nTimes marked \"estimated\" come from a catalogue that has no exact time."),
-    ("bell", "usage: anix --cli bell <title> on|off [--first] [--json]\n       anix --cli bell --id <anilist id> on|off", "Switches the \"notify me\" bell of one title.\n  --id <n>   the AniList id instead of a title\n  --first    take the first search result without asking"),
+    ("bell", "usage: anix --cli bell <title> on|off [--first] [--json]\n       anix --cli bell --id <anilist id> on|off", "Switches the \"notify me\" bell of one title.\nA running Anix picks the change up at its next refresh (within 30 minutes).\n  --id <n>   the AniList id instead of a title\n  --first    take the first search result without asking"),
     ("completions", "usage: anix --cli completions <fish|bash|zsh>", "Prints a completion script: commands, options, extension ids and the titles in your history.\n  fish:  anix --cli completions fish > ~/.config/fish/completions/anix.fish\n  bash:  source <(anix --cli completions bash)\n  zsh:   anix --cli completions zsh > ~/.zfunc/_anix   (with ~/.zfunc in fpath)"),
     ("dev", "usage: anix --cli dev <profile|doctor|paths|log|settings|db|selftest> [args]", "\
   profile new|rm <dir>   make or delete a scratch profile

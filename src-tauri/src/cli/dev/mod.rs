@@ -1,13 +1,19 @@
 //! `anix --cli dev`: testing and debugging tools. They read, or write only inside a scratch
 //! profile. Output is English only.
 
+pub mod catalogue;
 pub mod db;
 mod doctor;
+pub mod ext;
 mod log;
+mod notify;
+pub mod plugin_run;
+mod schedule;
 pub mod selftest;
 
 use super::args::Dev;
 use super::out::{self, Out, EXIT_FAILED, EXIT_OK};
+use crate::plugins::registry::PluginRegistry;
 use crate::profile;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -45,6 +51,16 @@ pub async fn run(dev: Dev, out: Out, scratch: Option<selftest::Scratch>) -> i32 
             Err(e) => fail(&e),
         },
         Dev::Db(command) => db::run(command, out).await,
+        Dev::ExtList => ext::list(&PluginRegistry::open_default(), out),
+        Dev::ExtTest { target, title, episode, dub, allow_local } => {
+            ext::test(&PluginRegistry::open_default(), &target, &title, episode, dub, allow_local).await
+        }
+        Dev::ExtHealth { jobs } => ext::health(&PluginRegistry::open_default(), jobs, out).await,
+        Dev::ExtRepo(link) => ext::repo(&link).await,
+        Dev::CatalogueSearch { query, source, down } => catalogue::run(&query, source, &down, out).await,
+        // Always read-only, so `--dry-run` only states that.
+        Dev::Schedule { dry_run: _ } => schedule::run(out).await,
+        Dev::NotifyTest => notify::run(out).await,
         Dev::Selftest => match scratch {
             Some(scratch) => selftest::run(out, scratch).await,
             None => fail("selftest needs its own profile"),

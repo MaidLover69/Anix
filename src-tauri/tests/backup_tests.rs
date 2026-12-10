@@ -356,3 +356,35 @@ fn writing_a_backup_file_leaves_no_temporary_file_and_replaces_the_old_one() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_backup_file_is_private_to_the_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("anix-backup-mode-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("backup.json.gz");
+    std::fs::write(&target, b"old").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+    anix_lib::commands::playlists::write_atomic(&target, b"new").unwrap();
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(mode, 0o600);
+}
+
+#[test]
+fn writing_through_a_symlink_keeps_the_link_and_updates_its_target() {
+    let dir = std::env::temp_dir().join(format!("anix-backup-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("real.json.gz");
+    let link = dir.join("link.json.gz");
+    std::fs::write(&real, b"old").unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    anix_lib::commands::playlists::write_atomic(&link, b"new").unwrap();
+    let still_link = std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink();
+    let target = std::fs::read(&real).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(still_link, "the link must stay a link");
+    assert_eq!(target, b"new");
+}

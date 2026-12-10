@@ -380,6 +380,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), AppError> {
     migrate_watchlist_episodes(&mut tx).await?;
     migrate_schedule_cache_hide_adult(&mut tx).await?;
     migrate_download_languages(&mut tx).await?;
+    migrate_download_owner(&mut tx).await?;
     migrate_playlist_rule(&mut tx).await?;
 
     sqlx::query("CREATE INDEX IF NOT EXISTS idx_history_updated ON watch_history(updated_at DESC)")
@@ -1258,13 +1259,23 @@ pub async fn create_download(
     pool: &SqlitePool,
     record: &DownloadRecord,
 ) -> Result<String, AppError> {
+    create_download_owned(pool, record, None).await
+}
+
+/// [`create_download`] for a row a command-line process runs itself: `owner` (see
+/// `downloads::this_process_owner`) is written with the row, so the app's queue never sees it unowned.
+pub async fn create_download_owned(
+    pool: &SqlitePool,
+    record: &DownloadRecord,
+    owner: Option<&str>,
+) -> Result<String, AppError> {
     let now = current_unix_millis();
     let status = parse_download_status(&record.status).unwrap_or(STATUS_QUEUED);
 
     sqlx::query(
         r#"
-        INSERT INTO downloads (id, anilist_id, episode_num, episode_title, series_title, series_cover, provider, category, quality, status, progress, file_path, file_size, duration_s, error_msg, created_at, updated_at, audio_lang, sub_lang)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+        INSERT INTO downloads (id, anilist_id, episode_num, episode_title, series_title, series_cover, provider, category, quality, status, progress, file_path, file_size, duration_s, error_msg, created_at, updated_at, audio_lang, sub_lang, owner)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
         "#
     )
     .bind(&record.id)
@@ -1286,6 +1297,7 @@ pub async fn create_download(
     .bind(now)
     .bind(&record.audio_lang)
     .bind(&record.sub_lang)
+    .bind(owner)
     .execute(pool)
     .await?;
 
@@ -1332,6 +1344,100 @@ async fn migrate_download_languages(conn: &mut SqliteConnection) -> Result<(), A
         }
     }
     Ok(())
+}
+
+/// Adds the owner column of 1.5.0: who runs a row, as `<pid>:<start time>` of a command-line
+/// process, or empty for the app's own queue.
+async fn migrate_download_owner(conn: &mut SqliteConnection) -> Result<(), AppError> {
+    let has_owner = sqlx::query("PRAGMA table_info(downloads)")
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .any(|r| r.get::<String, _>("name") == "owner");
+    if !has_owner {
+        sqlx::query("ALTER TABLE downloads ADD COLUMN owner TEXT").execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+/// `(id, owner)` of every download a command-line process runs.
+pub async fn list_download_owners(pool: &SqlitePool) -> Result<Vec<(String, String)>, AppError> {
+    let rows = sqlx::query("SELECT id, owner FROM downloads WHERE owner IS NOT NULL").fetch_all(pool).await?;
+    Ok(rows.into_iter().map(|r| (r.get("id"), r.get("owner"))).collect())
+}
+
+/// Like [`claim_next_queued_download`], for the oldest `QUEUED` row `owner` owns.
+pub async fn claim_next_queued_owned(pool: &SqlitePool, owner: &str) -> Result<Option<DownloadRecord>, AppError> {
+    let sql = format!(
+        r#"
+        UPDATE downloads
+        SET status = 'DOWNLOADING', progress = 0.0, error_msg = NULL, updated_at = ?1
+        WHERE id = (
+            SELECT id FROM downloads
+            WHERE status = 'QUEUED' AND owner = ?2
+            ORDER BY created_at ASC, rowid ASC
+            LIMIT 1
+        )
+        RETURNING {}
+        "#,
+        DOWNLOAD_COLUMNS
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(current_unix_millis()).bind(owner).fetch_optional(pool).await?;
+    Ok(row.map(map_download_row))
+}
+
+/// How many rows `owner` still has queued or running.
+pub async fn count_open_owned_downloads(pool: &SqlitePool, owner: &str) -> Result<i64, AppError> {
+    let row = sqlx::query("SELECT COUNT(*) AS n FROM downloads WHERE owner = ?1 AND status IN ('QUEUED', 'DOWNLOADING')")
+        .bind(owner)
+        .fetch_one(pool)
+        .await?;
+    Ok(row.get("n"))
+}
+
+/// Gives row `id` to `owner`. Only a `QUEUED` or `FAILED` row nobody owns changes; false otherwise.
+pub async fn take_download(pool: &SqlitePool, id: &str, owner: &str) -> Result<bool, AppError> {
+    let result = sqlx::query(
+        "UPDATE downloads SET owner = ?1, status = 'QUEUED', progress = 0.0, file_size = NULL, error_msg = NULL, updated_at = ?2 \
+         WHERE id = ?3 AND owner IS NULL AND status IN ('QUEUED', 'FAILED')",
+    )
+    .bind(owner)
+    .bind(current_unix_millis())
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// The owner stops (or ends): its open rows become `FAILED` with `message`, so Try again in the
+/// app works, and every row it had is released.
+pub async fn release_owner_failing_open(pool: &SqlitePool, owner: &str, message: &str) -> Result<u64, AppError> {
+    let failed = sqlx::query(
+        "UPDATE downloads SET status = 'FAILED', error_msg = ?1, updated_at = ?2 WHERE owner = ?3 AND status IN ('QUEUED', 'DOWNLOADING')",
+    )
+    .bind(message)
+    .bind(current_unix_millis())
+    .bind(owner)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    sqlx::query("UPDATE downloads SET owner = NULL WHERE owner = ?1").bind(owner).execute(pool).await?;
+    Ok(failed)
+}
+
+/// The owner is gone: its rows go to the app's queue, running ones queued again to resume.
+pub async fn release_dead_owner(pool: &SqlitePool, owner: &str) -> Result<u64, AppError> {
+    let queued = sqlx::query(
+        "UPDATE downloads SET status = 'QUEUED', progress = 0.0, file_size = NULL, error_msg = NULL, updated_at = ?1 \
+         WHERE owner = ?2 AND status = 'DOWNLOADING'",
+    )
+    .bind(current_unix_millis())
+    .bind(owner)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    sqlx::query("UPDATE downloads SET owner = NULL WHERE owner = ?1").bind(owner).execute(pool).await?;
+    Ok(queued)
 }
 
 pub async fn update_download_status(
@@ -1426,7 +1532,7 @@ pub async fn claim_next_queued_download(
         SET status = 'DOWNLOADING', progress = 0.0, error_msg = NULL, updated_at = ?1
         WHERE id = (
             SELECT id FROM downloads
-            WHERE status = 'QUEUED'
+            WHERE status = 'QUEUED' AND owner IS NULL
             ORDER BY created_at ASC, rowid ASC
             LIMIT 1
         )
@@ -1451,7 +1557,7 @@ pub async fn reconcile_stale_downloads(pool: &SqlitePool) -> Result<u64, AppErro
         r#"
         UPDATE downloads
         SET status = 'QUEUED', progress = 0.0, file_size = NULL, error_msg = NULL, updated_at = ?1
-        WHERE status = 'DOWNLOADING'
+        WHERE status = 'DOWNLOADING' AND owner IS NULL
         "#,
     )
     .bind(current_unix_millis())

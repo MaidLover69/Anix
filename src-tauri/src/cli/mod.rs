@@ -4,7 +4,10 @@
 
 pub mod args;
 pub mod dev;
+pub mod download;
 pub mod episodes;
+pub mod mark;
+pub mod new_episodes;
 pub mod out;
 pub mod pick;
 pub mod session;

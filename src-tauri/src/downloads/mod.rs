@@ -2647,16 +2647,20 @@ pub async fn reconcile_on_startup(pool: &SqlitePool) -> Result<(), AppError> {
         return Ok(());
     }
 
+    // A command-line run that died leaves its rows to the app; a live one keeps them.
+    release_dead_owners(pool).await?;
     let requeued = db::reconcile_stale_downloads(pool).await?;
     if requeued > 0 {
         info!("Re-queued {} download(s) interrupted by the previous exit", requeued);
     }
 
-    // Queued rows keep what they had fetched, so they resume instead of starting over.
+    // Queued rows keep what they had fetched, so they resume instead of starting over; so do the
+    // rows a live command-line run is working on.
+    let owned: Vec<String> = db::list_download_owners(pool).await?.into_iter().map(|(id, _)| id).collect();
     let keep: Vec<String> = db::get_all_downloads(pool)
         .await?
         .iter()
-        .filter(|r| r.status == db::STATUS_QUEUED)
+        .filter(|r| r.status == db::STATUS_QUEUED || owned.contains(&r.id))
         .map(|r| work_tag(&r.id))
         .collect();
     let removed = tokio::task::spawn_blocking(move || {
@@ -2722,6 +2726,10 @@ async fn run_queue(pool: SqlitePool, lookup: LookupFn, place: Place, allowed: fn
             return;
         };
 
+        // A command-line run that died while this app runs: its rows are the queue's again.
+        if let Err(e) = release_dead_owners(&pool).await {
+            warn!("Could not check for downloads left by a command-line run: {}", e);
+        }
         match db::claim_next_queued_download(&pool).await {
             Ok(Some(record)) => start_try(pool.clone(), record, &lookup, place.clone(), permit),
             Ok(None) => {
@@ -2742,6 +2750,124 @@ async fn run_queue(pool: SqlitePool, lookup: LookupFn, place: Place, allowed: fn
 #[doc(hidden)]
 pub fn spawn_queue_under(pool: SqlitePool, lookup: LookupFn, root: PathBuf) {
     tokio::spawn(run_queue(pool, lookup, Place::Under(root), || MAX_QUEUE_DOWNLOADS));
+}
+
+// ---------------------------------------------------------------------------------------
+// Rows run by `anix --cli`
+// ---------------------------------------------------------------------------------------
+
+/// The start time of process `pid` in clock ticks since boot (`/proc/<pid>/stat`, field 22).
+fn process_start(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?;
+    // The name (field 2) is in brackets and may hold spaces; the fields after it do not.
+    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// Names a process in a download row: its pid and start time, so a pid reused by another
+/// process later does not look like the owner.
+pub fn process_owner(pid: u32) -> Option<String> {
+    process_start(pid).map(|start| format!("{}:{}", pid, start))
+}
+
+/// The owner mark of this process.
+pub fn this_process_owner() -> String {
+    process_owner(std::process::id()).unwrap_or_else(|| format!("{}:0", std::process::id()))
+}
+
+/// Whether the process an owner mark names still runs.
+pub fn owner_is_alive(owner: &str) -> bool {
+    let Some((pid, start)) = owner.split_once(':') else { return false };
+    let (Ok(pid), Ok(start)) = (pid.parse::<u32>(), start.parse::<u64>()) else { return false };
+    process_start(pid) == Some(start)
+}
+
+/// The pid inside an owner mark.
+pub fn owner_pid(owner: &str) -> Option<u32> {
+    owner.split_once(':')?.0.parse().ok()
+}
+
+/// Gives the rows of owners that no longer run back to the app's queue. Returns how many owners
+/// were gone.
+pub async fn release_dead_owners(pool: &SqlitePool) -> Result<usize, AppError> {
+    let mut owners: Vec<String> = db::list_download_owners(pool).await?.into_iter().map(|(_, owner)| owner).collect();
+    owners.sort();
+    owners.dedup();
+    let mut gone = 0;
+    for owner in owners.iter().filter(|o| !owner_is_alive(o)) {
+        let queued = db::release_dead_owner(pool, owner).await?;
+        info!("The command-line run {} is gone; {} of its downloads are queued again", owner, queued);
+        gone += 1;
+    }
+    Ok(gone)
+}
+
+/// Finds streams for the rows the app would: the app's extensions, searched by the catalogue's
+/// romaji title and MyAnimeList id.
+pub fn lookup_from_state(state: Arc<AppState>) -> LookupFn {
+    Arc::new(move |record, ask| {
+        let state = state.clone();
+        Box::pin(async move {
+            let (mal_id, romaji) = lookup_search_keys(&state, record.anilist_id).await;
+            let title = romaji.or_else(|| Some(record.series_title.clone()).filter(|t| !t.trim().is_empty()));
+            ask_manager(&state.provider_manager, &record, mal_id, title, &ask).await
+        })
+    })
+}
+
+/// Runs the rows `owner` owns, `parallel` at a time (at most the app's own limit), with the same
+/// queue code as the app: sources, tries, naming and files. Returns when none is queued or
+/// running, or when `stop` turns true; then the running ones are cancelled (ffmpeg gone, working
+/// files removed) and the rows are left for the caller to release. `root` replaces the
+/// configured download folder (tests).
+pub async fn run_owned_queue(
+    pool: SqlitePool,
+    lookup: LookupFn,
+    root: Option<PathBuf>,
+    owner: String,
+    parallel: usize,
+    mut stop: watch::Receiver<bool>,
+) {
+    let place = root.map_or(Place::Default, Place::Under);
+    let slots = Arc::new(Semaphore::new(parallel.clamp(1, MAX_QUEUE_DOWNLOADS)));
+    while !*stop.borrow() {
+        match db::count_open_owned_downloads(&pool, &owner).await {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(e) => {
+                warn!("The download queue could not count its rows: {}", e);
+                return;
+            }
+        }
+        let permit = tokio::select! {
+            permit = slots.clone().acquire_owned() => match permit { Ok(p) => p, Err(_) => return },
+            _ = stop.changed() => continue,
+        };
+        match db::claim_next_queued_owned(&pool, &owner).await {
+            Ok(Some(record)) => start_try(pool.clone(), record, &lookup, place.clone(), permit),
+            other => {
+                if let Err(e) = other {
+                    warn!("The download queue could not read the next row: {}", e);
+                }
+                drop(permit);
+                tokio::select! {
+                    _ = QUEUE_WAKE.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                    _ = stop.changed() => {}
+                }
+            }
+        }
+    }
+    let ids: Vec<String> = db::list_download_owners(&pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, o)| *o == owner)
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        cancel_download(&id).await;
+        forget_queued_source(&id);
+    }
 }
 
 /// Starts the next try of a claimed row: the stream the player picked on a first try, else one

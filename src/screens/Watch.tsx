@@ -525,6 +525,9 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
     else navigate(`/detail/${anilistId}`, { replace: true });
   }, [anilistId, navigate]);
 
+  // Esc with nothing left to close: the anime's page (the same unmount as Back, so the resume point is saved).
+  const handleLeave = useCallback(() => navigate(`/detail/${anilistId}`, { replace: true }), [anilistId, navigate]);
+
   const setRouteChoice = useCallback(
     (nextCategory: Category, provider: string) => {
       setSearchParams(
@@ -934,6 +937,7 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
           upNext={upNext}
           onLookAhead={lookAhead}
           onBack={handleBack}
+          onLeave={handleLeave}
           onOpenEpisodes={openEpisodes}
           onOpenServers={openServers}
           onReload={handleReload}

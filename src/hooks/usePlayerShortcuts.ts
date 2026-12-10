@@ -3,6 +3,9 @@ import { hasOpenModal } from '../components/ui/Modal';
 import { useUIStore } from '../stores/uiStore';
 import { HOLD_MS } from '../components/player/playerLogic';
 import { keyJumpFraction } from '../lib/playerKeys';
+import { activeOverrides, lookupAction } from '../lib/shortcuts';
+import { PLAYER_ACTIONS } from '../lib/shortcutsFull';
+import { getFullscreenElement } from './useFullscreen';
 
 export interface PlayerShortcutActions {
   togglePlay: () => void;
@@ -48,6 +51,8 @@ export interface PlayerShortcutActions {
   /** Enter / Esc while the skip countdown runs; true when there was one. */
   confirmSkip: () => boolean;
   cancelSkip: () => boolean;
+  /** Esc with nothing else to close: back to the anime's page. */
+  leave: () => void;
 }
 
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'password', 'number', 'tel', 'url']);
@@ -82,18 +87,60 @@ function anyDialogOpen(): boolean {
   );
 }
 
+/** What each registry action does; `repeat` lets a held key run it again and again. */
+const RUN: Record<string, { run: (a: PlayerShortcutActions) => void; repeat?: boolean }> = {
+  'player.play': { run: (a) => a.togglePlay() },
+  'player.speedDown': { run: (a) => a.speedBy(-1), repeat: true },
+  'player.speedUp': { run: (a) => a.speedBy(1), repeat: true },
+  'player.fullscreen': { run: (a) => a.toggleFullscreen() },
+  'player.subSmaller': { run: (a) => a.subtitleSizeBy(-1), repeat: true },
+  'player.subBigger': { run: (a) => a.subtitleSizeBy(1), repeat: true },
+  'player.captions': { run: (a) => a.toggleSubtitles() },
+  'player.abLoop': { run: (a) => a.cycleAbLoop() },
+  'player.subEarlier': { run: (a) => a.subtitleDelayBy(-1), repeat: true },
+  'player.subLater': { run: (a) => a.subtitleDelayBy(1), repeat: true },
+  'player.syncThis': { run: (a) => a.syncSubtitles('this') },
+  'player.syncNext': { run: (a) => a.syncSubtitles('next') },
+  'player.lineBack': { run: (a) => a.subtitleLineBy(-1), repeat: true },
+  'player.lineNext': { run: (a) => a.subtitleLineBy(1), repeat: true },
+  'player.bookmark': { run: (a) => a.addBookmark() },
+  'player.subUp': { run: (a) => a.subtitleHeightBy(1), repeat: true },
+  'player.subDown': { run: (a) => a.subtitleHeightBy(-1), repeat: true },
+  'player.resetSpeed': { run: (a) => a.resetSpeed() },
+  'player.start': { run: (a) => a.jumpTo(0) },
+  'player.end': { run: (a) => a.jumpTo(1) },
+  'player.mute': { run: (a) => a.toggleMute() },
+  'player.screenshot': { run: (a) => a.screenshot() },
+  'player.skip': { run: (a) => a.skipSegment() },
+  'player.stats': { run: (a) => a.toggleStats() },
+  'player.mini': { run: (a) => a.toggleMiniPlayer() },
+  'player.frameNext': { run: (a) => a.frameStep(1) },
+  'player.framePrev': { run: (a) => a.frameStep(-1) },
+  'player.seekBack10': { run: (a) => a.seekBy(-10), repeat: true },
+  'player.seekFwd10': { run: (a) => a.seekBy(10), repeat: true },
+  'player.seekBack5': { run: (a) => a.seekBy(-5), repeat: true },
+  'player.seekFwd5': { run: (a) => a.seekBy(5), repeat: true },
+  'player.seekBack30': { run: (a) => a.seekBy(-30), repeat: true },
+  'player.seekFwd30': { run: (a) => a.seekBy(30), repeat: true },
+  'player.volUp': { run: (a) => a.volumeBy(0.05), repeat: true },
+  'player.volDown': { run: (a) => a.volumeBy(-0.05), repeat: true },
+  'player.nextEpisode': { run: (a) => a.nextEpisode() },
+  'player.prevEpisode': { run: (a) => a.previousEpisode() },
+};
+
 /**
- * Keyboard shortcuts of the player. They stand down while a modifier other than Shift is
- * held, while focus is in a text field and while any dialog, drawer or menu is open.
- * `HotkeyCheatSheet` lists exactly the keys handled here.
+ * Keyboard shortcuts of the player; which key runs what comes from `lib/shortcuts.ts` (the user's
+ * own keys included). They stand down while Ctrl, Alt or Meta is held, while focus is in a text
+ * field and while any dialog, drawer or menu is open. Enter, Esc and 0-9 are fixed.
  */
 export function usePlayerShortcuts(actions: PlayerShortcutActions) {
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
 
   useEffect(() => {
-    // Space is pressed since, its hold timer, and whether it plays fast right now.
+    // The key of the Space-style action is pressed since, its hold timer, and whether it plays fast right now.
     let spaceDownAt: number | null = null;
+    let heldKey = '';
     let holdTimer: number | null = null;
     let holding = false;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -101,130 +148,33 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
       if (isTextEntry(e.target) || anyDialogOpen()) return;
 
       const a = actionsRef.current;
-      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       let handled = true;
 
-      switch (key) {
-        case ' ':
+      if (e.key === 'Enter') {
+        handled = !isActivatable(e.target) && a.confirmSkip();
+      } else if (e.key === 'Escape') {
+        // Cancels a skip countdown; otherwise useFullscreen's own listener leaves fullscreen, and
+        // with neither the player leaves for the anime page.
+        if (!a.cancelSkip()) {
+          if (getFullscreenElement()) handled = false;
+          else if (!e.repeat) a.leave();
+        }
+      } else {
+        const id = lookupAction(PLAYER_ACTIONS, e, activeOverrides())?.id;
+        if (id === 'player.holdPlay') {
           // A tap toggles play when it is let go; held longer, it plays fast (see keyup).
-          if (e.shiftKey || isActivatable(e.target)) handled = false;
+          if (isActivatable(e.target)) handled = false;
           else if (!e.repeat && spaceDownAt === null) {
             spaceDownAt = Date.now();
+            heldKey = e.key;
             holdTimer = window.setTimeout(() => {
               holding = true;
               actionsRef.current.holdStart();
             }, HOLD_MS);
           }
-          break;
-        case 'k':
-          if (e.shiftKey) handled = false;
-          else if (!e.repeat) a.togglePlay();
-          break;
-        case '[':
-          a.speedBy(-1);
-          break;
-        case ']':
-          a.speedBy(1);
-          break;
-        case 'Enter':
-          handled = !isActivatable(e.target) && a.confirmSkip();
-          break;
-        case 'f':
-          if (e.shiftKey) a.subtitleSizeBy(-1);
-          else if (!e.repeat) a.toggleFullscreen();
-          break;
-        case 'g':
-          if (e.shiftKey) a.subtitleSizeBy(1);
-          else handled = false;
-          break;
-        case 'c':
-          if (e.shiftKey) handled = false;
-          else if (!e.repeat) a.toggleSubtitles();
-          break;
-        case 'a':
-          if (e.shiftKey) handled = false;
-          else if (!e.repeat) a.cycleAbLoop();
-          break;
-        case 'z':
-          a.subtitleDelayBy(e.shiftKey ? 1 : -1);
-          break;
-        case 'y':
-          if (!e.repeat) a.syncSubtitles(e.shiftKey ? 'next' : 'this');
-          break;
-        case ';':
-        case "'":
-          // No Shift check: on German, Spanish and other layouts these characters need Shift.
-          a.subtitleLineBy(key === ';' ? -1 : 1);
-          break;
-        case 'b':
-          if (e.shiftKey) handled = false;
-          else if (!e.repeat) a.addBookmark();
-          break;
-        case 'r':
-        case 't':
-          if (e.shiftKey) handled = false;
-          else a.subtitleHeightBy(key === 'r' ? 1 : -1);
-          break;
-        case 'Backspace':
-          if (!e.repeat) a.resetSpeed();
-          break;
-        case 'Home':
-          if (!e.repeat) a.jumpTo(0);
-          break;
-        case 'End':
-          if (!e.repeat) a.jumpTo(1);
-          break;
-        case 'm':
-          if (e.shiftKey) handled = false;
-          else if (!e.repeat) a.toggleMute();
-          break;
-        case 's':
-          if (e.repeat) break;
-          if (e.shiftKey) a.screenshot();
-          else a.skipSegment();
-          break;
-        case 'i':
-          if (e.repeat) break;
-          if (e.shiftKey) a.toggleStats();
-          else a.toggleMiniPlayer();
-          break;
-        case '.':
-        case ',':
-          if (e.shiftKey) handled = false;
-          else a.frameStep(key === '.' ? 1 : -1);
-          break;
-        case 'j':
-          a.seekBy(-10);
-          break;
-        case 'l':
-          a.seekBy(10);
-          break;
-        case 'ArrowLeft':
-          a.seekBy(e.shiftKey ? -30 : -5);
-          break;
-        case 'ArrowRight':
-          a.seekBy(e.shiftKey ? 30 : 5);
-          break;
-        case 'ArrowUp':
-          a.volumeBy(0.05);
-          break;
-        case 'ArrowDown':
-          a.volumeBy(-0.05);
-          break;
-        case 'n':
-          if (!e.shiftKey) handled = false;
-          else if (!e.repeat) a.nextEpisode();
-          break;
-        case 'p':
-          if (!e.shiftKey) handled = false;
-          else if (!e.repeat) a.previousEpisode();
-          break;
-        case 'Escape':
-          // Cancels a skip countdown; otherwise useFullscreen's own listener leaves fullscreen.
-          if (a.cancelSkip()) break;
-          handled = false;
-          break;
-        default: {
+        } else if (id !== undefined && (!e.repeat || RUN[id]?.repeat)) {
+          RUN[id].run(a);
+        } else if (id === undefined) {
           const fraction = keyJumpFraction(e);
           if (fraction === null) handled = false;
           else a.jumpTo(fraction);
@@ -245,7 +195,7 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
       else if (pressed && toggle) actionsRef.current.togglePlay();
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key !== ' ' || spaceDownAt === null) return;
+      if (e.key !== heldKey || spaceDownAt === null) return;
       e.preventDefault();
       endSpace(true);
     };

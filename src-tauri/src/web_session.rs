@@ -188,6 +188,15 @@ pub fn site_for_origin(origin: &str) -> Option<&'static SiteSpec> {
     Some(site)
 }
 
+/// The site already made for `origin`, if any. Unlike `site_for_origin` it never makes one.
+pub fn known_site_for_origin(origin: &str) -> Option<&'static SiteSpec> {
+    let origin = normalized_origin(origin)?;
+    let mut known = DYNAMIC_SITES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = known.get_mut(&origin)?;
+    entry.last_used = SITE_USES.fetch_add(1, Ordering::SeqCst) + 1;
+    Some(entry.site)
+}
+
 /// A same-origin request to make inside the site's page.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WebRequest {

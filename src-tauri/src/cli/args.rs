@@ -1,23 +1,42 @@
 //! The command line, parsed by hand (no argument-parser dependency). `--help` works on every
 //! level; global flags (`--json`, `-v`, `--profile`) may stand anywhere.
 
+use super::episodes::{self, Episodes};
 use std::path::PathBuf;
 
-const TOP: &str = "usage: anix --cli [--json] [-v] [--profile <dir>] <command> [args]
+const TOP: &str = "usage: anix --cli [--json] [-v] [--profile <dir>] [<command> | <title>] [args]
+With no command Anix asks what to watch: search, pick a title, an episode and sub or dub.
 commands:
-  dev <tool>      testing and debugging tools (anix --cli dev --help)
-  play, continue, history, watching, or a title to search
-                  watching from the terminal: not available yet in this build
+  play <title> -e <list>   play episodes (anix --cli play --help)
+  continue                 the last title you watched, where you left off
+  history [--limit N]      what you watched lately
+  watching                 your Watching list
+  <title>                  search for <title> and pick from the results
+  dev <tool>               testing and debugging tools (anix --cli dev --help)
 options:
-  --json          machine-readable output
+  --json          machine-readable output (not for the interactive menus)
   -v, --verbose   log to stderr
   --profile <dir> keep every folder inside <dir> (also ANIX_PROFILE)
   -V, --version   print the version
   -h, --help      help for any command
 exit codes: 0 ok, 1 failed, 2 usage, 3 nothing found, 4 site needs Verify, 5 no extension enabled, 6 player not installed";
 
+const WATCH_OPTIONS: &str = "  --dub             play the dubbed audio (default: subtitles)
+  --player <p>      mpv, vlc or print (print shows the command instead of starting a player)
+  --ext <id>        use only this extension
+  --yes | --no      answer \"mark the episode watched?\" without asking
+  --no-fzf          numbered menus even when fzf is installed (also ANIX_CLI_FZF=0)";
+
 /// (path, usage line, description) of every command level that has help.
 const HELP: &[(&str, &str, &str)] = &[
+    ("play", "usage: anix --cli play <title> -e <list> [--dub] [--player mpv|vlc|print] [--ext <id>] [--first] [--yes|--no] [--json]\n       anix --cli play --id <anilist id> -e <list> [...]", "\
+Plays the episodes of one title, in order. <list> is 1, 1,2,3, 1-5, 1-3,7 or all.
+  --id <n>          the AniList id instead of a title (a negative stand-in id works too)
+  --first           take the first search result without asking
+  --json            with --player print: the command as JSON"),
+    ("continue", "usage: anix --cli continue [--dub] [--player mpv|vlc|print] [--ext <id>] [--yes|--no] [--json]", "Plays the last title you watched: where you left off, or its next episode."),
+    ("history", "usage: anix --cli history [--limit N] [--json]", "Lists what you watched lately, newest first (default 20)."),
+    ("watching", "usage: anix --cli watching [--json]", "Lists the titles on your Watching list."),
     ("dev", "usage: anix --cli dev <profile|doctor|paths|log|settings|db|selftest> [args]", "\
   profile new|rm <dir>   make or delete a scratch profile
   doctor [--net]         versions, build kind, paths, tools, extensions, other anix processes
@@ -42,7 +61,9 @@ These commands only read, or write inside a scratch profile. Output is English o
     ("dev selftest", "usage: anix --cli dev selftest [--json]", "Offline checks in a fresh temporary profile: database, settings, stream proxy, leftovers.\nOne line per check; exit 0 when all pass, else 1."),
 ];
 
-const NOT_YET: &[&str] = &["play", "continue", "history", "watching"];
+const WATCH_WORDS: &[&str] = &["play", "continue", "history", "watching"];
+/// The history list's length when `--limit` is not given.
+const DEFAULT_HISTORY_LIMIT: usize = 20;
 const LEVELS: &[&str] = &["error", "warn", "info", "debug", "trace"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,14 +85,59 @@ pub enum Dev {
     Selftest,
 }
 
+/// Which player starts the stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerChoice {
+    Mpv,
+    Vlc,
+    /// Print the command line instead of starting anything.
+    Print,
+}
+
+/// What to answer "mark the episode watched?" with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mark {
+    #[default]
+    Ask,
+    Yes,
+    No,
+}
+
+/// The options every watching command shares.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WatchOpts {
+    pub dub: bool,
+    pub player: Option<PlayerChoice>,
+    pub ext: Option<String>,
+    pub first: bool,
+    pub mark: Mark,
+    pub no_fzf: bool,
+}
+
+/// What `play` is asked to find.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Query(String),
+    Id(i64),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Watch {
+    /// The menu: search (asking when no title was given), pick, play.
+    Interactive { query: Option<String>, opts: WatchOpts },
+    Play { target: Target, episodes: Option<Episodes>, opts: WatchOpts },
+    Continue { opts: WatchOpts },
+    History { limit: usize },
+    Watching,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Help text to print (exit 0).
     Help(String),
     Version,
     Dev(Dev),
-    /// A watching command (or a title): recognised, built in a later release.
-    NotYet(String),
+    Watch(Watch),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +161,7 @@ fn usage_line(path: &str) -> String {
 
 fn help_text(path: &str) -> String {
     match HELP.iter().find(|(p, _, _)| *p == path) {
+        Some((_, usage, body)) if matches!(path, "play" | "continue") => format!("{}\n{}\n{}", usage, body, WATCH_OPTIONS),
         Some((_, usage, body)) => format!("{}\n{}", usage, body),
         None => TOP.to_string(),
     }
@@ -131,6 +198,15 @@ impl Rest {
             None => Ok(default),
             Some(v) => v.parse().map_err(|_| err(path, format!("{} needs a whole number, not '{}'", name, v))),
         }
+    }
+
+    /// The words left, joined, as one title; no option may remain. `None` when there are none.
+    fn title(self, path: &str) -> Result<Option<String>, UsageError> {
+        if let Some(opt) = self.items.iter().find(|a| a.starts_with('-') && a.len() > 1) {
+            return Err(err(path, format!("unknown option {}", opt)));
+        }
+        let title = self.items.join(" ");
+        Ok(Some(title.trim().to_string()).filter(|t| !t.is_empty()))
     }
 
     /// Everything left must be exactly `count` positional words.
@@ -176,19 +252,89 @@ pub fn parse(args: &[String]) -> Result<Parsed, UsageError> {
 
 fn command(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
     let Some(first) = rest.first().cloned() else {
-        return Ok(Command::Help(help_text("")));
+        // Bare `--help` is the overview; bare `--cli` is the menu.
+        return Ok(if help { Command::Help(help_text("")) } else { Command::Watch(Watch::Interactive { query: None, opts: WatchOpts::default() }) });
     };
-    if NOT_YET.contains(&first.as_str()) || (!first.starts_with('-') && first != "dev") {
-        return Ok(if help {
-            Command::Help(format!("{}\n(watching from the terminal is not available yet in this build)", TOP))
-        } else {
-            Command::NotYet(first)
-        });
+    if first == "dev" {
+        return dev(rest[1..].to_vec(), help);
     }
-    if first != "dev" {
-        return Err(err("", format!("unknown option {}", first)));
+    if WATCH_WORDS.contains(&first.as_str()) {
+        if help {
+            return Ok(Command::Help(help_text(&first)));
+        }
+        return watch(&first, rest[1..].to_vec()).map(Command::Watch);
     }
-    dev(rest[1..].to_vec(), help)
+    if help {
+        return Ok(Command::Help(help_text("")));
+    }
+    watch("", rest).map(Command::Watch)
+}
+
+/// The options shared by the watching commands, taken out of `rest`.
+fn watch_opts(rest: &mut Rest, path: &str) -> Result<WatchOpts, UsageError> {
+    let player = match rest.value(path, "--player")?.as_deref() {
+        None => None,
+        Some("mpv") => Some(PlayerChoice::Mpv),
+        Some("vlc") => Some(PlayerChoice::Vlc),
+        Some("print") => Some(PlayerChoice::Print),
+        Some(other) => return Err(err(path, format!("--player is mpv, vlc or print, not '{}'", other))),
+    };
+    let (yes, no) = (rest.flag(&["--yes", "-y"]), rest.flag(&["--no"]));
+    if yes && no {
+        return Err(err(path, "--yes and --no cannot be used together"));
+    }
+    Ok(WatchOpts {
+        dub: rest.flag(&["--dub"]),
+        player,
+        ext: rest.value(path, "--ext")?,
+        first: rest.flag(&["--first"]),
+        mark: if yes { Mark::Yes } else if no { Mark::No } else { Mark::Ask },
+        no_fzf: rest.flag(&["--no-fzf"]),
+    })
+}
+
+/// `play`, `continue`, `history`, `watching`, or (`path` empty) a title to search for.
+fn watch(path: &str, items: Vec<String>) -> Result<Watch, UsageError> {
+    let mut rest = Rest { items };
+    match path {
+        "history" => {
+            let limit = rest.number(path, "--limit", DEFAULT_HISTORY_LIMIT)?;
+            rest.positionals(path, 0)?;
+            Ok(Watch::History { limit })
+        }
+        "watching" => {
+            rest.positionals(path, 0)?;
+            Ok(Watch::Watching)
+        }
+        "continue" => {
+            let opts = watch_opts(&mut rest, path)?;
+            rest.positionals(path, 0)?;
+            Ok(Watch::Continue { opts })
+        }
+        "play" => {
+            let opts = watch_opts(&mut rest, path)?;
+            let id = match rest.value(path, "--id")? {
+                None => None,
+                Some(v) => Some(v.parse::<i64>().map_err(|_| err(path, format!("--id needs a whole number, not '{}'", v)))?),
+            };
+            let episodes = match rest.value(path, "-e")?.or(rest.value(path, "--episodes")?) {
+                None => None,
+                Some(spec) => Some(episodes::parse(&spec).map_err(|m| err(path, m))?),
+            };
+            let target = match (id, rest.title(path)?) {
+                (Some(_), Some(_)) => return Err(err(path, "give a title or --id, not both")),
+                (Some(id), None) => Target::Id(id),
+                (None, Some(title)) => Target::Query(title),
+                (None, None) => return Err(err(path, "a title or --id is needed")),
+            };
+            Ok(Watch::Play { target, episodes, opts })
+        }
+        _ => {
+            let opts = watch_opts(&mut rest, "")?;
+            let query = rest.title("")?;
+            Ok(Watch::Interactive { query, opts })
+        }
+    }
 }
 
 fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {

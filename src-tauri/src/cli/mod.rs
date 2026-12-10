@@ -79,7 +79,7 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
         }
         Command::Dev(dev) => {
             // A selftest makes its own profile; for the rest `main` applied the flag already.
-            let selftest = dev == args::Dev::Selftest;
+            let selftest = matches!(dev, args::Dev::Selftest { .. });
             let profile = parsed.profile.as_ref().filter(|_| !selftest && crate::profile::active().is_none());
             if let Some(dir) = profile {
                 if let Err(e) = crate::profile::apply(dir) {

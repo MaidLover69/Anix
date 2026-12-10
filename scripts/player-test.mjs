@@ -549,7 +549,12 @@ console.log('stall watchdog: ok');
   let big = {};
   for (let i = 1; i <= 205; i++) big = sm.withFallbackSeconds(big, i, 90);
   assert.equal(Object.keys(big).length, 200, 'the map stays bounded');
-  assert.ok(!(1 in big) && 205 in big, 'the oldest entries make room');
+  assert.ok(205 in big, 'the show just set is kept');
+  let full = {};
+  for (let i = 1; i <= 200; i++) full = sm.withFallbackSeconds(full, 1000 + i, 90);
+  full = sm.withFallbackSeconds(full, 5, 95);
+  assert.equal(full[5], 95, 'a low id set on a full map is not the one dropped');
+  assert.equal(Object.keys(full).length, 200);
 
   const ep = await import('../src/lib/episodeProgress.ts');
   const rows = [[1, 720_000, 1_440_000], [2.5, 1_440_000, 1_440_000]];

@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+use tokio::signal::unix::Signal;
 use tokio::sync::watch;
 
 /// Episodes downloaded at the same time from the command line.
@@ -119,19 +120,31 @@ async fn report(pool: &SqlitePool, ids: &[String], seen: &mut HashMap<String, (S
     }
 }
 
-/// Runs the rows `owner` owns until they are done or Ctrl+C. Whatever is not done is left
-/// `FAILED` (Try again works) and everything is released. The exit code is 0 when all of `ids`
-/// finished.
-async fn run_owned(deps: &Deps, out: Out, ids: &[String], owner: &str) -> i32 {
-    let lang = i18n::current();
-    let (stop_tx, stop_rx) = watch::channel(false);
-    let mut interrupt = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
+/// The owner lock and the Ctrl+C handler of a run, both in place before any row is queued or
+/// claimed, so an interrupt can never leave rows owned by a process that is gone.
+fn start_run() -> Option<(downloads::OwnerLock, Signal)> {
+    let interrupt = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
         Ok(signal) => signal,
         Err(e) => {
             out::error(&e.to_string());
-            return EXIT_FAILED;
+            return None;
         }
     };
+    match downloads::OwnerLock::acquire() {
+        Ok(lock) => Some((lock, interrupt)),
+        Err(e) => {
+            out::error(&e.to_string());
+            None
+        }
+    }
+}
+
+/// Runs the rows `owner` owns until they are done or Ctrl+C. Whatever is not done is left
+/// `FAILED` (Try again works) and everything is released. The exit code is 0 when all of `ids`
+/// finished.
+async fn run_owned(deps: &Deps, out: Out, ids: &[String], owner: &str, interrupt: &mut Signal) -> i32 {
+    let lang = i18n::current();
+    let (stop_tx, stop_rx) = watch::channel(false);
     let lookup = downloads::lookup_from_state(deps.state.clone());
     let mut queue = tokio::spawn(downloads::run_owned_queue(deps.pool.clone(), lookup, None, owner.to_string(), PARALLEL, stop_rx));
     let mut seen = HashMap::new();
@@ -214,7 +227,8 @@ pub(super) async fn run(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes
             return EXIT_FAILED;
         }
     }
-    let owner = downloads::this_process_owner();
+    let Some((lock, mut interrupt)) = start_run() else { return EXIT_FAILED };
+    let owner = lock.token().to_string();
     let queued = match queue_episodes(&deps.pool, &title, &numbers, opts.dub, opts.ext.as_deref(), &quality, &owner).await {
         Ok(q) => q,
         Err(e) => {
@@ -231,7 +245,7 @@ pub(super) async fn run(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes
     if !out.json {
         println!("{}", i18n::fill(lang, "cli_dl_queued", &[("count", &queued.ids.len().to_string()), ("title", &title.title)]));
     }
-    run_owned(deps, out, &queued.ids, &owner).await
+    run_owned(deps, out, &queued.ids, &owner, &mut interrupt).await
 }
 
 /// What `downloads retry|cancel <n>` found out about row `n`.
@@ -317,7 +331,8 @@ async fn retry(deps: &Deps, out: Out, lang: &str, number: usize, record: &Downlo
     if require_extension(deps).is_some() {
         return super::out::EXIT_NO_EXTENSION;
     }
-    let owner = downloads::this_process_owner();
+    let Some((lock, mut interrupt)) = start_run() else { return EXIT_FAILED };
+    let owner = lock.token().to_string();
     match db::take_download(&deps.pool, &record.id, &owner).await {
         Ok(true) => {}
         Ok(false) => {
@@ -329,15 +344,27 @@ async fn retry(deps: &Deps, out: Out, lang: &str, number: usize, record: &Downlo
             return EXIT_FAILED;
         }
     }
-    run_owned(deps, out, std::slice::from_ref(&record.id), &owner).await
+    run_owned(deps, out, std::slice::from_ref(&record.id), &owner, &mut interrupt).await
 }
 
 async fn cancel(deps: &Deps, out: Out, lang: &str, number: usize, record: &DownloadRecord) -> i32 {
-    downloads::forget_queued_source(&record.id);
-    if let Err(e) = db::delete_download(&deps.pool, &record.id).await {
-        out::error(&e.to_string());
+    let n = number.to_string();
+    if record.status != db::STATUS_QUEUED && record.status != db::STATUS_FAILED {
+        out::error(&i18n::fill(lang, "cli_dl_not_open", &[("n", &n)]));
         return EXIT_FAILED;
     }
+    match db::remove_open_unowned_download(&deps.pool, &record.id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            out::error(&i18n::fill(lang, "cli_dl_changed", &[("n", &n)]));
+            return EXIT_FAILED;
+        }
+        Err(e) => {
+            out::error(&e.to_string());
+            return EXIT_FAILED;
+        }
+    }
+    downloads::forget_queued_source(&record.id);
     // What a failed try kept for Try again is not wanted any more.
     let record = record.clone();
     let _ = tokio::task::spawn_blocking(move || downloads::get_download_dir().map(|dir| downloads::remove_resume_files(&dir, &record))).await;

@@ -17,7 +17,7 @@ fn title(id: i64, name: &str, released: Option<i32>) -> Title {
     Title { id, title: name.into(), year: None, format: None, episodes: None, mal_id: None, released }
 }
 
-struct Fake(Vec<Title>);
+struct Fake(Vec<Title>, Vec<i64>);
 
 #[async_trait]
 impl Lookup for Fake {
@@ -27,12 +27,19 @@ impl Lookup for Fake {
     async fn title(&self, id: i64) -> Result<Title, AppError> {
         self.0.iter().find(|t| t.id == id).cloned().ok_or_else(|| AppError::Other("all down".into()))
     }
+    async fn finished(&self, id: i64) -> bool {
+        self.1.contains(&id)
+    }
 }
 
 async fn deps(titles: Vec<Title>) -> Deps {
+    deps_with_finished(titles, vec![]).await
+}
+
+async fn deps_with_finished(titles: Vec<Title>, finished: Vec<i64>) -> Deps {
     english_ui();
     let pool = db::init_db_in_memory().await.unwrap();
-    Deps { state: Arc::new(anix_lib::state::AppState::new(pool.clone())), pool, lookup: Arc::new(Fake(titles)), providers: None }
+    Deps { state: Arc::new(anix_lib::state::AppState::new(pool.clone())), pool, lookup: Arc::new(Fake(titles, finished)), providers: None }
 }
 
 async fn bell(pool: &sqlx::SqlitePool, id: i64, name: &str) {
@@ -144,4 +151,39 @@ async fn a_bell_that_is_off_is_not_listed() {
         .await
         .unwrap();
     assert!(collect(&deps).await.unwrap().is_empty());
+}
+
+fn with_total(mut t: Title, total: i32) -> Title {
+    t.episodes = Some(total);
+    t
+}
+
+#[tokio::test]
+async fn an_airing_show_with_only_a_total_lists_nothing_past_the_confirmed_episodes() {
+    let deps = deps(vec![with_total(title(10, "Airing", None), 24)]).await;
+    bell(&deps.pool, 10, "Airing").await;
+    watched(&deps.pool, 10, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]).await;
+    sqlx::query("INSERT INTO release_checks (media_id, episode, track, airing_at, outcome) VALUES (10, 12, 'sub', 1, 'found')")
+        .execute(&deps.pool)
+        .await
+        .unwrap();
+    let list = collect(&deps).await.unwrap();
+    assert_eq!(pairs(&list), vec![(10, 11, false), (10, 12, true)], "episodes 13 to 24 have not aired");
+}
+
+#[tokio::test]
+async fn an_airing_show_with_a_total_and_no_confirmed_episode_lists_nothing() {
+    let deps = deps(vec![with_total(title(10, "Airing", None), 24)]).await;
+    bell(&deps.pool, 10, "Airing").await;
+    watched(&deps.pool, 10, &[1.0]).await;
+    assert!(collect(&deps).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_finished_show_counts_its_total_as_aired() {
+    let deps = deps_with_finished(vec![with_total(title(10, "Done", None), 12)], vec![10]).await;
+    bell(&deps.pool, 10, "Done").await;
+    watched(&deps.pool, 10, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]).await;
+    let list = collect(&deps).await.unwrap();
+    assert_eq!(pairs(&list), vec![(10, 11, false), (10, 12, false)]);
 }

@@ -9,6 +9,10 @@ With no command Anix asks what to watch: search, pick a title, an episode and su
 commands:
   play <title> -e <list>   play episodes (anix --cli play --help)
   continue                 the last title you watched, where you left off
+  ne                       new episodes of the titles you have the bell on (alias: new)
+  d <title> -e <list>      download episodes (alias: download; anix --cli d --help)
+  downloads [retry|cancel <n>]  the download queue
+  mark <title> -e <list> <watched|unwatched>  change progress without playing
   history [--limit N]      what you watched lately
   watching                 your Watching list
   ext <subcommand>         list, switch, add, test and verify extensions (anix --cli ext --help)
@@ -39,6 +43,26 @@ Plays the episodes of one title, in order. <list> is 1, 1,2,3, 1-5, 1-3,7 or all
   --first           take the first search result without asking
   --json            with --player print: the command as JSON"),
     ("continue", "usage: anix --cli continue [--dub] [--player mpv|vlc|print] [--ext <id>] [--yes|--no] [--json]", "Plays the last title you watched: where you left off, or its next episode."),
+    ("ne", "usage: anix --cli ne [--dub] [--player mpv|vlc|print] [--ext <id>] [--yes|--no] [--json]\n       anix --cli new [...]", "\
+Lists the new episodes of the titles you have the bell on: aired after the last one you watched, marked
+\"source found\" when the release check confirmed a source, else \"aired\". Pick one or several (fzf
+multi-select, or numbers like 1,3,5-7 and a = all); they play in order, lowest episode first per title.
+  --json            list them without playing; exit 3 when there is nothing new"),
+    ("d", "usage: anix --cli d <title> -e <list> [--dub] [--ext <id>] [--first] [--json]\n       anix --cli d --id <anilist id> -e <list> [...]", "\
+Queues the episodes in Anix's Downloads (same folder, names and checks as the app) and downloads them
+here, two at a time, one progress line each. Ctrl+C stops and leaves them in Anix › Downloads to retry.
+  --id <n>          the AniList id instead of a title
+  --first           take the first search result without asking
+  --dub             the dubbed audio (default: subtitles)
+  --ext <id>        use only this extension"),
+    ("downloads", "usage: anix --cli downloads [--json]\n       anix --cli downloads retry <n>\n       anix --cli downloads cancel <n>", "\
+Lists the download queue, numbered. retry <n> queues a failed one again and downloads it here; cancel <n>
+removes a queued or failed one. A download another running Anix command owns is left alone."),
+    ("mark", "usage: anix --cli mark <title> -e <list> watched|unwatched [--first] [--id <n>]", "\
+Marks episodes watched or not watched without playing. Watching queues the list update for the app's
+next start; no other episode's progress is lowered.
+  --id <n>          the AniList id instead of a title
+  --first           take the first search result without asking"),
     ("history", "usage: anix --cli history [--limit N] [--json]", "Lists what you watched lately, newest first (default 20)."),
     ("watching", "usage: anix --cli watching [--json]", "Lists the titles on your Watching list."),
     ("ext", "usage: anix --cli ext <list|on|off|refresh|add|remove|test|verify> [args] [--json]", "\
@@ -86,7 +110,7 @@ These commands only read, or write inside a scratch profile. Output is English o
     ("dev selftest", "usage: anix --cli dev selftest [--json]", "Offline checks in a fresh temporary profile: database, settings, stream proxy, leftovers.\nOne line per check; exit 0 when all pass, else 1."),
 ];
 
-const WATCH_WORDS: &[&str] = &["play", "continue", "history", "watching"];
+const WATCH_WORDS: &[&str] = &["play", "continue", "history", "watching", "ne", "new", "d", "download", "downloads", "mark"];
 /// The history list's length when `--limit` is not given.
 const DEFAULT_HISTORY_LIMIT: usize = 20;
 const LEVELS: &[&str] = &["error", "warn", "info", "debug", "trace"];
@@ -146,8 +170,22 @@ pub enum Target {
     Id(i64),
 }
 
+/// What `downloads` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadsCmd {
+    List,
+    /// The 1-based number in the list.
+    Retry(usize),
+    Cancel(usize),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Watch {
+    /// New episodes of the titles with the bell on.
+    New { opts: WatchOpts },
+    Download { target: Target, episodes: Episodes, opts: WatchOpts },
+    Downloads(DownloadsCmd),
+    MarkEpisodes { target: Target, episodes: Episodes, watched: bool, opts: WatchOpts },
     /// The menu: search (asking when no title was given), pick, play.
     Interactive { query: Option<String>, opts: WatchOpts },
     Play { target: Target, episodes: Option<Episodes>, opts: WatchOpts },
@@ -225,7 +263,7 @@ fn usage_line(path: &str) -> String {
 
 fn help_text(path: &str) -> String {
     match HELP.iter().find(|(p, _, _)| *p == path) {
-        Some((_, usage, body)) if matches!(path, "play" | "continue") => format!("{}\n{}\n{}", usage, body, WATCH_OPTIONS),
+        Some((_, usage, body)) if matches!(path, "play" | "continue" | "ne") => format!("{}\n{}\n{}", usage, body, WATCH_OPTIONS),
         Some((_, usage, body)) => format!("{}\n{}", usage, body),
         None => TOP.to_string(),
     }
@@ -342,7 +380,12 @@ fn command(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
     }
     if WATCH_WORDS.contains(&first.as_str()) {
         if help {
-            return Ok(Command::Help(help_text(&first)));
+            let alias = match first.as_str() {
+                "new" => "ne",
+                "download" => "d",
+                other => other,
+            };
+            return Ok(Command::Help(help_text(alias)));
         }
         return watch(&first, rest[1..].to_vec()).map(Command::Watch);
     }
@@ -388,6 +431,22 @@ fn watch(path: &str, items: Vec<String>) -> Result<Watch, UsageError> {
             rest.positionals(path, 0)?;
             Ok(Watch::Watching)
         }
+        "ne" | "new" => {
+            let opts = watch_opts(&mut rest, "ne")?;
+            rest.positionals("ne", 0)?;
+            Ok(Watch::New { opts })
+        }
+        "d" | "download" => {
+            let opts = watch_opts(&mut rest, "d")?;
+            let (target, episodes, _) = title_and_episodes(&mut rest, "d", false)?;
+            Ok(Watch::Download { target, episodes, opts })
+        }
+        "downloads" => downloads_command(rest),
+        "mark" => {
+            let opts = watch_opts(&mut rest, path)?;
+            let (target, episodes, watched) = title_and_episodes(&mut rest, path, true)?;
+            Ok(Watch::MarkEpisodes { target, episodes, watched, opts })
+        }
         "continue" => {
             let opts = watch_opts(&mut rest, path)?;
             rest.positionals(path, 0)?;
@@ -416,6 +475,51 @@ fn watch(path: &str, items: Vec<String>) -> Result<Watch, UsageError> {
             let query = rest.title("")?;
             Ok(Watch::Interactive { query, opts })
         }
+    }
+}
+
+/// `-e <list>` (required) and a title or `--id`, for the commands that need both. With `state`
+/// the last word must be `watched` or `unwatched`; the bool says which.
+fn title_and_episodes(rest: &mut Rest, path: &str, state: bool) -> Result<(Target, Episodes, bool), UsageError> {
+    let id = match rest.value(path, "--id")? {
+        None => None,
+        Some(v) => Some(v.parse::<i64>().map_err(|_| err(path, format!("--id needs a whole number, not '{}'", v)))?),
+    };
+    let episodes = match rest.value(path, "-e")?.or(rest.value(path, "--episodes")?) {
+        None => return Err(err(path, "an episode list is needed: -e <list>")),
+        Some(spec) => episodes::parse(&spec).map_err(|m| err(path, m))?,
+    };
+    let mut watched = false;
+    if state {
+        match rest.items.last().map(String::as_str) {
+            Some("watched") => watched = true,
+            Some("unwatched") => {}
+            _ => return Err(err(path, "end with watched or unwatched")),
+        }
+        rest.items.pop();
+    }
+    let words = Rest { items: std::mem::take(&mut rest.items) };
+    let target = match (id, words.title(path)?) {
+        (Some(_), Some(_)) => return Err(err(path, "give a title or --id, not both")),
+        (Some(id), None) => Target::Id(id),
+        (None, Some(title)) => Target::Query(title),
+        (None, None) => return Err(err(path, "a title or --id is needed")),
+    };
+    Ok((target, episodes, watched))
+}
+
+/// `downloads`, `downloads retry <n>`, `downloads cancel <n>`.
+fn downloads_command(rest: Rest) -> Result<Watch, UsageError> {
+    const PATH: &str = "downloads";
+    let words = rest.at_most(PATH, 2)?;
+    let number = |word: &String| -> Result<usize, UsageError> {
+        word.parse::<usize>().ok().filter(|n| *n >= 1).ok_or_else(|| err(PATH, format!("'{}' is not a download number", word)))
+    };
+    match words.as_slice() {
+        [] => Ok(Watch::Downloads(DownloadsCmd::List)),
+        [action, n] if action == "retry" => Ok(Watch::Downloads(DownloadsCmd::Retry(number(n)?))),
+        [action, n] if action == "cancel" => Ok(Watch::Downloads(DownloadsCmd::Cancel(number(n)?))),
+        _ => Err(err(PATH, "use retry <n> or cancel <n>")),
     }
 }
 

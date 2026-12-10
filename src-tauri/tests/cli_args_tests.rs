@@ -1,7 +1,7 @@
 //! `anix --cli`: every command form parses to the right command, and bad input is a usage error
 //! (exit code 2) that carries a usage line.
 
-use anix_lib::cli::args::{parse, Command, Db, Dev, Mark, Parsed, PlayerChoice, Target, Watch, WatchOpts};
+use anix_lib::cli::args::{parse, Command, Db, Dev, DownloadsCmd, Mark, Parsed, PlayerChoice, Target, Watch, WatchOpts};
 use anix_lib::cli::episodes::{self, Episodes};
 use anix_lib::cli::out::{EXIT_FAILED, EXIT_NEEDS_VERIFY, EXIT_NOT_FOUND, EXIT_NO_EXTENSION, EXIT_NO_PLAYER, EXIT_OK, EXIT_USAGE};
 use std::path::PathBuf;
@@ -301,6 +301,128 @@ fn the_binary_exits_2_on_a_bad_episode_list_without_touching_the_network() {
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("runs backwards") && stderr.contains("usage:"), "{}", stderr);
+}
+
+// ---------------------------------------------------------------------------------------
+// ne, d, downloads, mark
+// ---------------------------------------------------------------------------------------
+
+fn watch_of(args: &[&str]) -> Watch {
+    match ok(args).command {
+        Command::Watch(w) => w,
+        other => panic!("{:?} is not a watch command: {:?}", args, other),
+    }
+}
+
+#[test]
+fn ne_and_its_alias_new_take_the_watch_options_and_no_words() {
+    for word in ["ne", "new"] {
+        match watch_of(&[word, "--dub", "--player", "print", "--ext", "alpha"]) {
+            Watch::New { opts } => assert!(opts.dub && opts.player == Some(PlayerChoice::Print) && opts.ext.as_deref() == Some("alpha")),
+            other => panic!("{:?}", other),
+        }
+    }
+    assert!(ok(&["ne", "--json"]).json);
+    assert!(bad(&["ne", "extra"]).message.contains("expected 0"));
+    assert!(bad(&["ne", "--bogus"]).message.contains("unknown option"));
+}
+
+#[test]
+fn d_and_download_parse_title_or_id_with_an_episode_list() {
+    for word in ["d", "download"] {
+        match watch_of(&[word, "frieren", "-e", "1-3,7", "--dub", "--ext", "alpha", "--first"]) {
+            Watch::Download { target, episodes, opts } => {
+                assert_eq!(target, Target::Query("frieren".into()));
+                assert_eq!(episodes, Episodes::List(vec![1, 2, 3, 7]));
+                assert!(opts.dub && opts.first && opts.ext.as_deref() == Some("alpha"));
+            }
+            other => panic!("{:?}", other),
+        }
+    }
+    match watch_of(&["d", "--id", "154587", "-e", "all"]) {
+        Watch::Download { target, episodes, .. } => assert_eq!((target, episodes), (Target::Id(154587), Episodes::All)),
+        other => panic!("{:?}", other),
+    }
+    match watch_of(&["d", "-e", "2", "Sousou", "no", "Frieren"]) {
+        Watch::Download { target, .. } => assert_eq!(target, Target::Query("Sousou no Frieren".into())),
+        other => panic!("{:?}", other),
+    }
+}
+
+#[test]
+fn d_refuses_a_missing_list_a_bad_list_and_a_missing_or_doubled_title() {
+    assert!(bad(&["d", "frieren"]).message.contains("episode list"));
+    assert!(bad(&["d", "frieren", "-e", "5-1"]).message.contains("backwards"));
+    assert!(bad(&["d", "frieren", "-e", "0"]).message.contains("not an episode number"));
+    assert!(bad(&["d", "-e", "1"]).message.contains("title or --id"));
+    assert!(bad(&["d", "x", "--id", "5", "-e", "1"]).message.contains("not both"));
+    assert!(bad(&["d", "--id", "abc", "-e", "1"]).message.contains("whole number"));
+    assert!(bad(&["d", "x", "-e", "1", "--bogus"]).message.contains("unknown option"));
+    assert!(bad(&["d", "x", "-e"]).message.contains("needs a value"));
+}
+
+#[test]
+fn downloads_lists_retries_and_cancels_by_number() {
+    assert_eq!(watch_of(&["downloads"]), Watch::Downloads(DownloadsCmd::List));
+    assert_eq!(watch_of(&["downloads", "retry", "3"]), Watch::Downloads(DownloadsCmd::Retry(3)));
+    assert_eq!(watch_of(&["downloads", "cancel", "12"]), Watch::Downloads(DownloadsCmd::Cancel(12)));
+    assert!(ok(&["downloads", "--json"]).json);
+    assert!(bad(&["downloads", "retry"]).message.contains("retry <n>"));
+    assert!(bad(&["downloads", "retry", "0"]).message.contains("not a download number"));
+    assert!(bad(&["downloads", "cancel", "x"]).message.contains("not a download number"));
+    assert!(bad(&["downloads", "wipe", "1"]).message.contains("retry <n>"));
+    assert!(bad(&["downloads", "retry", "1", "2"]).message.contains("at most 2"));
+}
+
+#[test]
+fn mark_takes_a_title_or_id_a_list_and_a_state_word() {
+    match watch_of(&["mark", "frieren", "-e", "1-4", "watched"]) {
+        Watch::MarkEpisodes { target, episodes, watched, .. } => {
+            assert_eq!((target, episodes, watched), (Target::Query("frieren".into()), Episodes::List(vec![1, 2, 3, 4]), true));
+        }
+        other => panic!("{:?}", other),
+    }
+    match watch_of(&["mark", "--id", "7", "unwatched", "-e", "3"]) {
+        Watch::MarkEpisodes { target, episodes, watched, .. } => {
+            assert_eq!((target, episodes, watched), (Target::Id(7), Episodes::List(vec![3]), false));
+        }
+        other => panic!("{:?}", other),
+    }
+    assert!(bad(&["mark", "frieren", "-e", "1"]).message.contains("watched or unwatched"));
+    assert!(bad(&["mark", "frieren", "watched"]).message.contains("episode list"));
+    assert!(bad(&["mark", "-e", "1", "watched"]).message.contains("title or --id"));
+    assert!(bad(&["mark", "frieren", "-e", "9-2", "watched"]).message.contains("backwards"));
+}
+
+#[test]
+fn the_new_commands_have_help_and_are_in_the_overview() {
+    for args in [["ne", "--help"], ["new", "--help"], ["d", "--help"], ["download", "--help"], ["downloads", "--help"], ["mark", "--help"]] {
+        match ok(&args).command {
+            Command::Help(text) => assert!(text.starts_with("usage: anix --cli"), "{}", text),
+            other => panic!("{:?}", other),
+        }
+    }
+    match ok(&["--help"]).command {
+        Command::Help(text) => {
+            for word in ["ne ", "d <title>", "downloads", "mark <title>"] {
+                assert!(text.contains(word), "{} missing from the overview", word);
+            }
+        }
+        other => panic!("{:?}", other),
+    }
+}
+
+#[test]
+fn the_binary_exits_2_on_bad_lists_for_the_new_commands() {
+    for args in [
+        vec!["--cli", "d", "frieren", "-e", "5-1"],
+        vec!["--cli", "mark", "frieren", "-e", "x", "watched"],
+        vec!["--cli", "downloads", "retry", "0"],
+    ] {
+        let out = anix(&args);
+        assert_eq!(out.status.code(), Some(2), "{:?}", args);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"));
+    }
 }
 
 // ---- ext, schedule, bell, completions -------------------------------------------------------------

@@ -16,7 +16,6 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, ClientBuilder};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use url::Url;
@@ -195,30 +194,54 @@ pub async fn check_target_resolved_with(
 /// answers must not hold it for long; the hop is refused instead.
 const HOP_LOOKUP_BUDGET: Duration = Duration::from_secs(2);
 const MAX_HOP_LOOKUPS: usize = 8;
-static HOP_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+/// Lookups running now, and the signal a finished one gives to a caller waiting for a slot.
+static HOP_LOOKUPS: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
 
-/// Runs `lookup` on a thread of its own and waits at most `budget` for it. A lookup that fails
-/// gives no addresses (the connection that follows reports it); one that does not answer in time,
-/// or that finds `MAX_HOP_LOOKUPS` others still waiting, is an error.
+/// Takes one of the `MAX_HOP_LOOKUPS` slots, waiting until `deadline` for one to free up.
+fn take_lookup_slot(deadline: Instant) -> bool {
+    let (count, freed) = &HOP_LOOKUPS;
+    let mut running = count.lock().unwrap_or_else(|e| e.into_inner());
+    while *running >= MAX_HOP_LOOKUPS {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        running = freed.wait_timeout(running, left).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    *running += 1;
+    true
+}
+
+fn give_back_lookup_slot() {
+    let (count, freed) = &HOP_LOOKUPS;
+    let mut running = count.lock().unwrap_or_else(|e| e.into_inner());
+    *running = running.saturating_sub(1);
+    freed.notify_one();
+}
+
+/// Runs `lookup` on a thread of its own and waits at most `budget` for it, including the wait for
+/// one of the `MAX_HOP_LOOKUPS` slots (a burst of ordinary lookups queues; only hung ones fill the
+/// slots for long). A lookup that fails gives no addresses (the connection that follows reports
+/// it); one that does not answer in time, or gets no slot in time, is an error.
 pub fn addresses_within(
     budget: Duration,
     lookup: impl FnOnce() -> std::io::Result<Vec<SocketAddr>> + Send + 'static,
 ) -> Result<Vec<SocketAddr>, String> {
-    if HOP_LOOKUPS.fetch_add(1, Ordering::SeqCst) >= MAX_HOP_LOOKUPS {
-        HOP_LOOKUPS.fetch_sub(1, Ordering::SeqCst);
+    let deadline = Instant::now() + budget;
+    if !take_lookup_slot(deadline) {
         return Err("too many name lookups are waiting, the system is busy".to_string());
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     let started = std::thread::Builder::new().spawn(move || {
         let answer = lookup();
-        HOP_LOOKUPS.fetch_sub(1, Ordering::SeqCst);
+        give_back_lookup_slot();
         let _ = sender.send(answer);
     });
     if started.is_err() {
-        HOP_LOOKUPS.fetch_sub(1, Ordering::SeqCst);
+        give_back_lookup_slot();
         return Err("the name lookup could not be started".to_string());
     }
-    match receiver.recv_timeout(budget) {
+    match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(answer) => Ok(answer.unwrap_or_default()),
         Err(_) => Err("the name lookup did not answer in time".to_string()),
     }

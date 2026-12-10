@@ -1256,3 +1256,40 @@ async fn a_cached_schedule_is_served_only_under_the_hide_adult_setting_it_was_ma
     assert!(db::get_cached_schedule(&pool, 10, 20, true).await.unwrap().is_some());
     assert!(db::get_cached_schedule(&pool, 10, 20, false).await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn the_download_owner_column_is_added_to_an_older_downloads_table_and_keeps_its_rows() {
+    let tmp = TempDir::new("download_owner");
+    let path = tmp.db_path();
+
+    // A downloads table from before the language and owner columns, with a running row.
+    let old = raw_pool(&path).await;
+    sqlx::query(
+        "CREATE TABLE downloads (id TEXT PRIMARY KEY, anilist_id INTEGER NOT NULL, episode_num REAL NOT NULL, episode_title TEXT, \
+         series_title TEXT NOT NULL, series_cover TEXT, provider TEXT NOT NULL, category TEXT NOT NULL, quality TEXT NOT NULL, \
+         status TEXT NOT NULL DEFAULT 'QUEUED', progress REAL DEFAULT 0.0, file_path TEXT, file_size INTEGER, duration_s REAL, \
+         error_msg TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+    )
+    .execute(&old)
+    .await
+    .expect("old downloads");
+    sqlx::query("INSERT INTO downloads (id, anilist_id, episode_num, series_title, provider, category, quality, status, created_at, updated_at) VALUES ('old', 5, 2.0, 'Show', 'auto', 'sub', 'best', 'DOWNLOADING', 1788549737000, 1788549737000)")
+        .execute(&old)
+        .await
+        .expect("old row");
+    old.close().await;
+
+    let pool = db::init_db_at(&path).await.expect("migrate");
+    assert!(db::list_download_owners(&pool).await.unwrap().is_empty(), "an old row has no owner");
+    assert_eq!(db::get_download_by_id(&pool, "old").await.unwrap().unwrap().status, "DOWNLOADING");
+    assert_eq!(db::reconcile_stale_downloads(&pool).await.unwrap(), 1, "the app's own cleanup still takes an unowned row");
+    db::create_download_owned(&pool, &download("cli", 3.0), Some("1:2")).await.unwrap();
+    assert_eq!(db::list_download_owners(&pool).await.unwrap(), vec![("cli".to_string(), "1:2".to_string())]);
+    pool.close().await;
+
+    // Opening again adds nothing twice and loses nothing.
+    let pool = db::init_db_at(&path).await.expect("reopen");
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM downloads").await, 2);
+    assert_eq!(db::list_download_owners(&pool).await.unwrap().len(), 1);
+    pool.close().await;
+}

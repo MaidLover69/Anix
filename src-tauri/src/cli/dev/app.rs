@@ -306,7 +306,7 @@ fn is_parse_error(message: &str) -> bool {
 /// as a function body. Promises are awaited; a thrown error comes back as the message.
 async fn run_script(record: &Record, source: &str, args: &[Value]) -> Result<Value, String> {
     const WRAP: &str = "var a = Array.prototype.slice.call(arguments); var done = a.pop(); \
-        Promise.resolve().then(function () { return (function () { BODY }).apply(null, a); }) \
+        Promise.resolve().then(function () { return (async function () { BODY }).apply(null, a); }) \
         .then(function (v) { done({ ok: v === undefined ? null : v }); }, function (e) { done({ err: String(e) }); });";
     let attempt = |body: String| async move {
         let script = WRAP.replace("BODY", &body);

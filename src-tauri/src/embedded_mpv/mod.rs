@@ -1358,12 +1358,12 @@ pub async fn embedded_mpv_take_route() -> Option<String> {
     route.filter(|_| !crate::system::safe_mode::active())
 }
 
-/// Empties the on-disk video cache folder; returns the bytes freed.
+/// Empties the on-disk video cache folder and the seek-bar thumbnails; returns the bytes freed.
 #[tauri::command]
 pub async fn embedded_mpv_clear_cache() -> Result<u64, String> {
-    let Some(dir) = cache_dir() else { return Ok(0) };
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(0) };
-    let mut freed = 0;
+    let mut freed = crate::thumbnails::clear_cache();
+    let Some(dir) = cache_dir() else { return Ok(freed) };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(freed) };
     for entry in entries.flatten() {
         let path = entry.path();
         let meta = match std::fs::symlink_metadata(&path) {

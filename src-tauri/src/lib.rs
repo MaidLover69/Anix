@@ -34,6 +34,7 @@ pub mod reminders;
 pub mod screenshots;
 pub mod state;
 pub mod stream_proxy;
+pub mod thumbnails;
 pub mod system;
 pub mod web_session;
 
@@ -343,6 +344,7 @@ pub fn run() {
             commands::remove_local_file,
             commands::unlink_local_media,
             commands::get_local_episode_source,
+            thumbnails::seek_thumbnails,
             // Library › Local files (series matched to AniList)
             commands::scan_local_library,
             commands::match_local_series,

@@ -44,6 +44,7 @@ pub async fn fetch_bytes(client: &reqwest::Client, url: &str, max: usize) -> Res
 pub async fn fetch_public(url: &str, max: usize) -> Result<Option<Vec<u8>>, String> {
     let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
     crate::clients::net_guard::check_public_url(&parsed)?;
+    crate::clients::net_guard::check_proxied_target(&parsed).await?;
     let client = crate::clients::net_guard::public_http_client().map_err(|e| e.to_string())?;
     fetch_bytes(&client, url, max).await
 }

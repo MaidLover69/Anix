@@ -129,6 +129,15 @@ fn test_stream_proxy_subtitle_conversion() {
     assert!(subtitle_to_vtt(srt).contains("00:00:01.000 --> 00:00:02.500"));
 }
 
+#[test]
+fn ass_events_whose_format_lists_text_before_the_times_do_not_panic() {
+    // The Format line names Text first, so a short Dialogue line has a text field but no end time.
+    let ass = "[Events]\nFormat: Text, Start, End\nDialogue: only text\nDialogue: Hello,0:00:01.00,0:00:02.00\n";
+    assert_eq!(ass_to_vtt(ass), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n\n");
+    let reversed = "[Events]\nFormat: End, Start, Text\nDialogue: 0:00:02.00,0:00:01.00\nDialogue: 0:00:02.00,0:00:01.00,Hi\n";
+    assert_eq!(ass_to_vtt(reversed), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n\n");
+}
+
 fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).unwrap()
 }

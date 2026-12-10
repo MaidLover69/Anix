@@ -7,6 +7,7 @@
 //! `plugins/payloads/`), so installed plugins work offline and across restarts.
 
 use crate::clients::http::http_client;
+use crate::clients::net_guard::{check_proxied_target, check_public_url, public_http_client};
 use crate::plugins::engine::{EngineLimits, EngineSpec, PluginRuntime};
 use crate::plugins::provider::{read_settings, PluginProvider, ProviderSettings};
 use crate::plugins::userconfig::{self, ConfigOption, SavedConfig, UserConfig};
@@ -834,7 +835,16 @@ impl PluginRegistry {
     async fn download_from(&self, url: &Url, limit: usize, what: &str) -> Result<(Url, Vec<u8>), String> {
         self.check_link(url)?;
         let host = url.host_str().unwrap_or("the server").to_string();
-        let client = http_client().map_err(|e| e.reason())?;
+        // Links come from the user and from other repositories: public hosts only, on every
+        // redirect hop too. Tests with loopback servers use `allow_insecure`.
+        let client = if self.inner.options.allow_insecure {
+            http_client()
+        } else {
+            check_public_url(url)?;
+            check_proxied_target(url).await?;
+            public_http_client()
+        }
+        .map_err(|e| e.reason())?;
         let mut response = client
             .get(url.clone())
             .timeout(DOWNLOAD_TIMEOUT)

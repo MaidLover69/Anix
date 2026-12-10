@@ -40,29 +40,35 @@ pub async fn fetch_airing_schedule(
         Err(e) => return Err(e.to_string()),
     };
     offline::mark_served(&app, served.notice());
-    let entries = served.value;
+    keep_schedule(&state.pool, from_ts, to_ts, &served).await;
+    Ok(served.value)
+}
+
+/// Caches and saves a schedule answer for offline use. A week cut short is neither, and an
+/// estimate never replaces AniList's.
+pub async fn keep_schedule(pool: &sqlx::SqlitePool, from_ts: i64, to_ts: i64, served: &crate::catalogue::Served<Vec<AiringEntry>>) {
+    let entries = &served.value;
     // A week cut short by the time budget is shown, but neither cached nor saved as complete.
     if served.partial {
-        return Ok(entries);
+        return;
     }
 
     // An estimated schedule is not kept as the window's answer, so AniList's replaces it
     // as soon as AniList is back.
     if served.source == crate::catalogue::Source::AniList {
-        if let Err(e) = db::cache_schedule(&state.pool, from_ts, to_ts, &entries).await {
+        if let Err(e) = db::cache_schedule(pool, from_ts, to_ts, entries).await {
             tracing::warn!("Could not cache the airing schedule: {}", e);
         }
     }
     // An estimate is saved only where nothing is, so it never replaces AniList's.
     let key = format!("{}-{}", from_ts, to_ts);
     let keep = served.source == crate::catalogue::Source::AniList
-        || matches!(offline::load(&state.pool, offline::Kind::Schedule, &key).await, Ok(None));
+        || matches!(offline::load(pool, offline::Kind::Schedule, &key).await, Ok(None));
     if keep {
-        if let Err(e) = offline::store(&state.pool, offline::Kind::Schedule, &key, &serde_json::json!(entries)).await {
+        if let Err(e) = offline::store(pool, offline::Kind::Schedule, &key, &serde_json::json!(entries)).await {
             tracing::warn!("Could not save the airing schedule for offline use: {}", e);
         }
     }
-    Ok(entries)
 }
 
 /// Switches the bell for one anime on or off and has the notifier plan again right away.

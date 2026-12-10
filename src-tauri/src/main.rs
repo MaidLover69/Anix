@@ -43,12 +43,18 @@ fn main() {
         // either (see system/safe_mode.rs).
         anix_lib::system::safe_mode::apply(anix_lib::db::app_dir_path().as_deref());
 
-        // WebKit's DMA-BUF renderer blanks the window with some NVIDIA drivers; everywhere else it
-        // stays on (off, scrolling drops to about 1 frame a second). Embedded mpv always needs it,
-        // and on NVIDIA the user can turn it on for the web player too (Settings › System).
-        let wants_mpv = anix_lib::embedded_mpv::wants_embedded_player();
-        let fast_drawing = anix_lib::system::fast_drawing::decide_at_start(wants_mpv);
-        anix_lib::system::hwaccel::apply_dmabuf_workaround(wants_mpv, fast_drawing);
+        // A second launch only hands its arguments to the running window (see lib.rs): the choices
+        // below change files the first instance's open question depends on, so it leaves them be.
+        let second_launch = anix_lib::profile::single_instance(anix_lib::profile::active().as_deref())
+            && anix_lib::db::app_dir_path().is_some_and(|dir| anix_lib::system::session_marker::another_running(&dir));
+        if !second_launch {
+            // WebKit's DMA-BUF renderer blanks the window with some NVIDIA drivers; everywhere else it
+            // stays on (off, scrolling drops to about 1 frame a second). Embedded mpv always needs it,
+            // and on NVIDIA the user can turn it on for the web player too (Settings › System).
+            let wants_mpv = anix_lib::embedded_mpv::wants_embedded_player();
+            let fast_drawing = anix_lib::system::fast_drawing::decide_at_start(wants_mpv);
+            anix_lib::system::hwaccel::apply_dmabuf_workaround(wants_mpv, fast_drawing);
+        }
     }
 
     anix_lib::run();

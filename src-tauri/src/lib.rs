@@ -230,6 +230,7 @@ pub fn run() {
             commands::get_episode_sources,
             commands::get_site_verification_status,
             commands::open_site_verification,
+            commands::open_extension_verification,
             commands::get_skip_times,
             commands::get_filler_episodes,
             commands::fetch_mal_anime_synopsis,

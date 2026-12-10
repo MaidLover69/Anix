@@ -17,10 +17,10 @@ const ASK_TRIES: usize = 3;
 /// Longest episode list the numbered menu prints in full.
 const LIST_FULL_UP_TO: u32 = 40;
 
-struct Ui {
+pub(crate) struct Ui {
     /// Both ends are terminals, so questions can be asked.
-    tty: bool,
-    fzf: bool,
+    pub(crate) tty: bool,
+    pub(crate) fzf: bool,
 }
 
 fn ask_line(prompt: &str) -> Option<String> {
@@ -233,7 +233,7 @@ fn require_extension(deps: &Deps) -> Option<i32> {
     Some(out::EXIT_NO_EXTENSION)
 }
 
-async fn resolve_title(deps: &Deps, ui: &Ui, opts: &WatchOpts, target: &Target) -> Result<Title, Failure> {
+pub(crate) async fn resolve_title(deps: &Deps, ui: &Ui, opts: &WatchOpts, target: &Target) -> Result<Title, Failure> {
     let lang = i18n::current();
     match target {
         Target::Id(id) => deps.lookup.title(*id).await.map_err(|e| {

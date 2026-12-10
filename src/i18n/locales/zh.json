@@ -2243,7 +2243,7 @@
   "playerTracks.noLines": "没有可跳转的字幕行",
   "playerTracks.turnOnFirst": "请先打开字幕",
   "playerTracks.forget": "清除我对这部作品的选择",
-  "playerTracks.forgetHint": "Anix 会记住你为每部作品选择的音轨、字幕轨和字幕延迟，下一集有对应项时自动使用。",
+  "playerTracks.forgetHint": "Anix 会记住你为每部作品选择的音轨、字幕轨、字幕延迟和播放速度，下一集有对应项时自动使用。",
   "playerTracks.forgot": "已清除对这部作品的选择",
   "playerTracks.rewind": "回退时显示字幕",
   "playerTracks.rewindHint": "字幕关闭时，回退会让字幕显示 10 秒。",
@@ -2259,5 +2259,8 @@
   "playerTracks.menuBookmark": "添加书签",
   "playerTracks.keyBookmark": "在当前时间添加书签",
   "playerTracks.keySubLine": "上一行 / 下一行字幕",
-  "playerTracks.keySubSync": "字幕：这一行 / 下一行从现在开始"
+  "playerTracks.keySubSync": "字幕：这一行 / 下一行从现在开始",
+  "undo.undo": "撤销",
+  "undo.removedFromList": "已从列表中移除 {title}",
+  "undo.removedDownload": "已移除下载：{name}"
 }

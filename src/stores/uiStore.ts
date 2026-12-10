@@ -12,6 +12,10 @@ export interface ToastMessage {
   art?: 'levelUp';
   /** Meme mode › High: the spot whose image replaces the icon and whose meme dresses the title. */
   meme?: MemeSpot;
+  /** A button on the toast (Undo); picking it closes the toast. */
+  action?: { label: string; onSelect: () => void };
+  /** Runs when the toast goes away, by timeout, dismissal or its action. */
+  onClose?: () => void;
 }
 
 const DEFAULT_TOAST_MS = 3000;
@@ -51,7 +55,9 @@ interface UIState {
 export const useUIStore = create<UIState>((set) => {
   const expire = (id: string) => {
     toastTimers.delete(id);
+    const closing = useUIStore.getState().toasts.find((t) => t.id === id);
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));
+    closing?.onClose?.();
   };
 
   return {

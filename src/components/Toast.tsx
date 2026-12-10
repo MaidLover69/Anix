@@ -84,6 +84,19 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ placement = 'bot
                 </p>
               )}
             </div>
+            {toast.action && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="flex-shrink-0 self-center"
+                onClick={() => {
+                  toast.action?.onSelect();
+                  removeToast(toast.id);
+                }}
+              >
+                {toast.action.label}
+              </Button>
+            )}
             {toast.art === 'levelUp' && !image && <Sfx text={t('fun.sfxSparkle')} className="fun-sfx-toast" />}
             <Button
               icon

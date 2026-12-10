@@ -2331,7 +2331,7 @@
   "playerTracks.noLines": "No subtitle line to jump to",
   "playerTracks.turnOnFirst": "Turn subtitles on first",
   "playerTracks.forget": "Forget my choices for this show",
-  "playerTracks.forgetHint": "Anix remembers the audio track, subtitle track and subtitle delay you pick for each show, and uses them for its next episodes when they are there.",
+  "playerTracks.forgetHint": "Anix remembers the audio track, subtitle track, subtitle delay and speed you pick for each show, and uses them for its next episodes when they are there.",
   "playerTracks.forgot": "Choices for this show forgotten",
   "playerTracks.rewind": "Rewind shows subtitles",
   "playerTracks.rewindHint": "When subtitles are off, jumping back turns them on for 10 seconds.",
@@ -2347,5 +2347,8 @@
   "playerTracks.menuBookmark": "Add bookmark",
   "playerTracks.keyBookmark": "Add a bookmark at this time",
   "playerTracks.keySubLine": "Previous / next subtitle line",
-  "playerTracks.keySubSync": "Subtitles: this line / next line starts now"
+  "playerTracks.keySubSync": "Subtitles: this line / next line starts now",
+  "undo.undo": "Undo",
+  "undo.removedFromList": "Removed {title} from your list",
+  "undo.removedDownload": "Removed download: {name}"
 }

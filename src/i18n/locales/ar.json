@@ -2683,7 +2683,7 @@
   "playerTracks.noLines": "لا يوجد سطر ترجمة للانتقال إليه",
   "playerTracks.turnOnFirst": "شغّل الترجمة أولًا",
   "playerTracks.forget": "نسيان اختياراتي لهذا العمل",
-  "playerTracks.forgetHint": "يتذكّر Anix المسار الصوتي ومسار الترجمة وتأخير الترجمة الذي تختاره لكل عمل، ويستخدمها في الحلقات التالية إن وُجدت.",
+  "playerTracks.forgetHint": "يتذكّر Anix المسار الصوتي ومسار الترجمة وتأخير الترجمة والسرعة التي تختارها لكل عمل، ويستخدمها في الحلقات التالية إن وُجدت.",
   "playerTracks.forgot": "تم نسيان اختيارات هذا العمل",
   "playerTracks.rewind": "الرجوع للخلف يُظهر الترجمة",
   "playerTracks.rewindHint": "عندما تكون الترجمة متوقفة، يُظهرها الرجوع للخلف لمدة 10 ثوانٍ.",
@@ -2699,5 +2699,8 @@
   "playerTracks.menuBookmark": "إضافة علامة",
   "playerTracks.keyBookmark": "إضافة علامة عند هذه اللحظة",
   "playerTracks.keySubLine": "سطر الترجمة السابق / التالي",
-  "playerTracks.keySubSync": "الترجمة: هذا السطر / التالي يبدأ الآن"
+  "playerTracks.keySubSync": "الترجمة: هذا السطر / التالي يبدأ الآن",
+  "undo.undo": "تراجع",
+  "undo.removedFromList": "تمت إزالة {title} من قائمتك",
+  "undo.removedDownload": "تمت إزالة التنزيل: {name}"
 }

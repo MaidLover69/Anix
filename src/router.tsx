@@ -9,6 +9,7 @@ import {
   useParams,
 } from 'react-router-dom';
 import { onOpenUrl, getCurrent } from '@tauri-apps/plugin-deep-link';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { TitleBar } from './components/TitleBar';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -30,7 +31,8 @@ import { usePlayful } from './hooks/useSettings';
 import { useUIStore } from './stores/uiStore';
 import { t } from './i18n';
 import { Home } from './screens/Home';
-import { openAnimeId, parseAnimeId, parseDeepLink } from './lib/routes';
+import { openAnimeId, parseAnimeId, parseDeepLink, parseVerifyLink } from './lib/routes';
+import { errorMessage } from './components/ui/ErrorState';
 
 // Home is in the first file; the other screens (and the player's hls.js) load on their first visit,
 // which keeps the start-up file small. Once loaded, a screen renders at once on later visits.
@@ -80,7 +82,9 @@ const AppLayout: React.FC = () => {
   // The bulk download dialog loads on first open, which keeps it out of the start-up file.
   const bulkDownloadOpen = useUIStore((s) => s.bulkDownloadDialogOpen);
 
-  // Deep links: anix://anime/:id (and the older anilili://), at launch and while running (the single-instance
+  const showToast = useUIStore((s) => s.showToast);
+
+  // Deep links: anix://anime/:id and anix://verify/:extension (and the older anilili://), at launch and while running (the single-instance
   // plugin forwards a second launch to this listener).
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +95,14 @@ const AppLayout: React.FC = () => {
         const id = parseDeepLink(url);
         if (id !== null) {
           navigate(`/detail/${id}`);
+          return;
+        }
+        const extension = parseVerifyLink(url);
+        if (extension !== null) {
+          // The backend checks the id against the installed extensions and opens the site's check window.
+          invoke('open_extension_verification', { id: extension }).catch((err) =>
+            showToast({ type: 'error', title: t('useSiteVerification.openFailed'), message: errorMessage(err) }),
+          );
           return;
         }
         console.warn('[DeepLink] ignored unsupported URL:', url);
@@ -122,7 +134,7 @@ const AppLayout: React.FC = () => {
       cancelled = true;
       unlisten?.();
     };
-  }, [navigate]);
+  }, [navigate, showToast]);
 
   // A clicked release alert or tray item: the backend sends the id of the anime to open
   // (negative for a stand-in while AniList does not list it).

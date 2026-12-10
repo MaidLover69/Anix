@@ -80,7 +80,7 @@ fn dev_commands_parse() {
     assert_eq!(ok(&["dev", "doctor", "--net"]).command, Command::Dev(Dev::Doctor { net: true }));
     assert_eq!(ok(&["dev", "paths"]).command, Command::Dev(Dev::Paths));
     assert_eq!(ok(&["dev", "settings"]).command, Command::Dev(Dev::Settings));
-    assert_eq!(ok(&["dev", "selftest"]).command, Command::Dev(Dev::Selftest));
+    assert_eq!(ok(&["dev", "selftest"]).command, Command::Dev(Dev::Selftest { net: false }));
     assert_eq!(ok(&["dev", "db", "info"]).command, Command::Dev(Dev::Db(Db::Info)));
     assert_eq!(ok(&["dev", "db", "check"]).command, Command::Dev(Dev::Db(Db::Check)));
     assert_eq!(

@@ -5,6 +5,9 @@ pub mod db;
 mod doctor;
 mod log;
 pub mod selftest;
+mod seed;
+mod app;
+mod bundle;
 
 use super::args::Dev;
 use super::out::{self, Out, EXIT_FAILED, EXIT_OK};
@@ -45,8 +48,11 @@ pub async fn run(dev: Dev, out: Out, scratch: Option<selftest::Scratch>) -> i32 
             Err(e) => fail(&e),
         },
         Dev::Db(command) => db::run(command, out).await,
-        Dev::Selftest => match scratch {
-            Some(scratch) => selftest::run(out, scratch).await,
+        Dev::Seed(kind) => seed::run(kind, out).await,
+        Dev::App(command) => app::run(command, out).await,
+        Dev::Bundle(file) => bundle::run(&file, out).await,
+        Dev::Selftest { net } => match scratch {
+            Some(scratch) => selftest::run(out, scratch, net).await,
             None => fail("selftest needs its own profile"),
         },
     }

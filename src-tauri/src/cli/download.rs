@@ -60,7 +60,14 @@ pub async fn queue_episodes(pool: &SqlitePool, title: &Title, numbers: &[u32], d
             status: db::STATUS_QUEUED.to_string(),
             ..Default::default()
         };
-        queued.ids.push(db::create_download_owned(pool, &record, Some(owner)).await.map_err(|e| e.to_string())?);
+        match db::create_download_owned(pool, &record, Some(owner)).await {
+            Ok(id) => queued.ids.push(id),
+            Err(e) => {
+                // The run reports an error, so the app must not pick up the rows it already added.
+                let _ = db::remove_queued_owned_downloads(pool, &queued.ids, owner).await;
+                return Err(e.to_string());
+            }
+        }
     }
     Ok(queued)
 }
@@ -122,7 +129,7 @@ async fn report(pool: &SqlitePool, ids: &[String], seen: &mut HashMap<String, (S
 
 /// The owner lock and the Ctrl+C handler of a run, both in place before any row is queued or
 /// claimed, so an interrupt can never leave rows owned by a process that is gone.
-fn start_run() -> Option<(downloads::OwnerLock, Signal)> {
+pub fn start_run() -> Option<(downloads::OwnerLock, Signal)> {
     let interrupt = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
         Ok(signal) => signal,
         Err(e) => {
@@ -347,8 +354,20 @@ async fn retry(deps: &Deps, out: Out, lang: &str, number: usize, record: &Downlo
     run_owned(deps, out, std::slice::from_ref(&record.id), &owner, &mut interrupt).await
 }
 
-async fn cancel(deps: &Deps, out: Out, lang: &str, number: usize, record: &DownloadRecord) -> i32 {
+async fn cancel(deps: &Deps, out: Out, lang: &str, number: usize, listed: &DownloadRecord) -> i32 {
     let n = number.to_string();
+    // The clean-up before this may have put a dead run's row back in the queue: judge the row as it is now.
+    let record = &match db::get_download_by_id(&deps.pool, &listed.id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            out::error(&i18n::fill(lang, "cli_dl_changed", &[("n", &n)]));
+            return EXIT_FAILED;
+        }
+        Err(e) => {
+            out::error(&e.to_string());
+            return EXIT_FAILED;
+        }
+    };
     if record.status != db::STATUS_QUEUED && record.status != db::STATUS_FAILED {
         out::error(&i18n::fill(lang, "cli_dl_not_open", &[("n", &n)]));
         return EXIT_FAILED;

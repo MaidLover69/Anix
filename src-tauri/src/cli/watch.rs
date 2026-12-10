@@ -52,10 +52,10 @@ impl Title {
 pub trait Lookup: Send + Sync {
     async fn search(&self, query: &str) -> Result<Vec<Title>, AppError>;
     async fn title(&self, id: i64) -> Result<Title, AppError>;
-    /// True only when the catalogue says the title has finished airing, so its episode total
-    /// counts as aired. Unknown means false.
-    async fn finished(&self, _id: i64) -> bool {
-        false
+    /// The title and whether the catalogue says it has finished airing (so its episode total
+    /// counts as aired), from one lookup. Unknown means not finished.
+    async fn title_and_finished(&self, id: i64) -> Result<(Title, bool), AppError> {
+        Ok((self.title(id).await?, false))
     }
 }
 
@@ -93,6 +93,10 @@ impl Lookup for LiveLookup {
     }
 
     async fn title(&self, id: i64) -> Result<Title, AppError> {
+        Ok(self.title_and_finished(id).await?.0)
+    }
+
+    async fn title_and_finished(&self, id: i64) -> Result<(Title, bool), AppError> {
         let details = self.0.details(id).await?.value;
         let hint = crate::clients::anilist::parse_media_hint(&details);
         let title = details["title"]["english"]
@@ -102,7 +106,8 @@ impl Lookup for LiveLookup {
             .or_else(|| hint.titles.first().cloned())
             .ok_or_else(|| AppError::Parse("the catalogue gave no title".to_string()))?;
         let next = details["nextAiringEpisode"]["episode"].as_i64().map(|n| n as i32);
-        Ok(Title {
+        let finished = details["status"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("FINISHED"));
+        let title = Title {
             id,
             title,
             year: hint.year,
@@ -110,14 +115,8 @@ impl Lookup for LiveLookup {
             episodes: hint.episodes,
             mal_id: hint.id_mal,
             released: crate::commands::providers::released_episode_cap(details["status"].as_str(), next).map(|n| n as i32),
-        })
-    }
-
-    async fn finished(&self, id: i64) -> bool {
-        match self.0.details(id).await {
-            Ok(details) => details.value["status"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("FINISHED")),
-            Err(_) => false,
-        }
+        };
+        Ok((title, finished))
     }
 }
 

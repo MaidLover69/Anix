@@ -26,18 +26,33 @@ pub fn report(preview: &Preview, enabled: bool) -> Value {
 }
 
 pub async fn run(out: Out) -> i32 {
-    let state = match crate::headless::state().await {
-        Ok(state) => state,
+    // Read-only: no database is created or migrated, and the catalogue has no pool to cache ids in.
+    let settings = notifier::settings_value();
+    let enabled = notifier::release_notifications_enabled(&settings);
+    let limit_s = crate::release_check::CheckSettings::from_settings(&settings).limit_s;
+    let Some(path) = super::data_dir().map(|dir| crate::db::database_path(&dir)).filter(|p| p.is_file()) else {
+        out.emit(&report(&Preview::default(), enabled));
+        return EXIT_OK;
+    };
+    let pool = match super::db::open_read_only(&path).await {
+        Ok(pool) => pool,
+        Err(e) => {
+            out::error(&e);
+            return EXIT_FAILED;
+        }
+    };
+    let client = match crate::clients::http::http_client() {
+        Ok(client) => client,
         Err(e) => {
             out::error(&e.to_string());
             return EXIT_FAILED;
         }
     };
-    let settings = notifier::settings_value();
-    let enabled = notifier::release_notifications_enabled(&settings);
-    let limit_s = crate::release_check::CheckSettings::from_settings(&settings).limit_s;
+    let catalogue = crate::catalogue::Catalogue::new(client, None);
     let now = crate::db::current_unix_timestamp();
-    match notifier::preview(&state.pool, &*state.catalogue, enabled, limit_s, now).await {
+    let result = notifier::preview(&pool, &catalogue, enabled, limit_s, now).await;
+    pool.close().await;
+    match result {
         Ok(preview) => {
             out.emit(&report(&preview, enabled));
             if preview.schedule_error.is_some() { EXIT_FAILED } else { EXIT_OK }

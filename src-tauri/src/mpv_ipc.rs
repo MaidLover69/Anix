@@ -223,23 +223,23 @@ async fn connect(path: &Path, child: &mut tokio::process::Child) -> Option<UnixS
     }
 }
 
-struct Sync {
-    app: AppHandle,
-    target: EpisodeTarget,
-    last_saved: Option<i64>,
+/// Where `follow` sends what mpv reports. The app saves through the same code as the player
+/// and tells the open Watch screen; the CLI only saves.
+pub trait ProgressSink: Send + Sync + 'static {
+    fn save(&self, target: &EpisodeTarget, position_ms: i64, duration_ms: i64) -> impl std::future::Future<Output = ()> + Send;
+    fn emit(&self, event: ProgressEvent);
 }
 
-impl Sync {
-    async fn save(&mut self, state: &MpvState) {
-        let Some((position_ms, duration_ms)) = state.saveable() else { return };
-        if self.last_saved.is_some_and(|last| (last - position_ms).abs() < 1000) {
-            return;
-        }
-        self.last_saved = Some(position_ms);
-        let t = self.target.clone();
+/// The app's sink: saves, queues the tracker update and pushes it in the background, and emits
+/// `EXTERNAL_PLAYER_EVENT`.
+pub struct AppSink(pub AppHandle);
+
+impl ProgressSink for AppSink {
+    async fn save(&self, target: &EpisodeTarget, position_ms: i64, duration_ms: i64) {
+        let t = target.clone();
         let result = crate::commands::library::update_watch_progress(
-            self.app.clone(),
-            self.app.state(),
+            self.0.clone(),
+            self.0.state(),
             t.anilist_id,
             t.title,
             t.cover,
@@ -256,8 +256,48 @@ impl Sync {
         }
     }
 
+    fn emit(&self, event: ProgressEvent) {
+        let _ = self.0.emit(EXTERNAL_PLAYER_EVENT, event);
+    }
+}
+
+/// The CLI's sink: saves to the database (tracker updates are only queued) and emits nothing.
+pub struct HeadlessSink(std::sync::Arc<crate::state::AppState>);
+
+impl HeadlessSink {
+    pub fn new(state: std::sync::Arc<crate::state::AppState>) -> Self {
+        Self(state)
+    }
+}
+
+impl ProgressSink for HeadlessSink {
+    async fn save(&self, target: &EpisodeTarget, position_ms: i64, duration_ms: i64) {
+        if let Err(e) = crate::commands::library::save_progress(&self.0, target, position_ms, duration_ms).await {
+            tracing::warn!("Could not save the mpv position: {}", e);
+        }
+    }
+
+    fn emit(&self, _event: ProgressEvent) {}
+}
+
+struct SyncState<S: ProgressSink> {
+    sink: S,
+    target: EpisodeTarget,
+    last_saved: Option<i64>,
+}
+
+impl<S: ProgressSink> SyncState<S> {
+    async fn save(&mut self, state: &MpvState) {
+        let Some((position_ms, duration_ms)) = state.saveable() else { return };
+        if self.last_saved.is_some_and(|last| (last - position_ms).abs() < 1000) {
+            return;
+        }
+        self.last_saved = Some(position_ms);
+        self.sink.save(&self.target, position_ms, duration_ms).await;
+    }
+
     fn emit(&self, state: &MpvState, running: bool) {
-        let event = ProgressEvent {
+        self.sink.emit(ProgressEvent {
             anilist_id: self.target.anilist_id,
             episode_number: self.target.episode_number,
             position_ms: (state.position * 1000.0).round() as i64,
@@ -265,14 +305,13 @@ impl Sync {
             paused: state.paused,
             ended: state.ended,
             running,
-        };
-        let _ = self.app.emit(EXTERNAL_PLAYER_EVENT, event);
+        });
     }
 }
 
 /// Follows mpv until it exits, saving its position, then removes the socket.
-pub async fn follow(app: AppHandle, mut child: tokio::process::Child, socket: PathBuf, target: EpisodeTarget) {
-    let mut sync = Sync { app, target, last_saved: None };
+pub async fn follow<S: ProgressSink>(sink: S, mut child: tokio::process::Child, socket: PathBuf, target: EpisodeTarget) {
+    let mut sync = SyncState { sink, target, last_saved: None };
     let mut state = MpvState::default();
 
     if let Some(stream) = connect(&socket, &mut child).await {

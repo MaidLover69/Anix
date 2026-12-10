@@ -384,7 +384,7 @@ pub async fn launch_stream_player(
         .stdin(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Failed to spawn {}: {}", player_bin, e))?;
-    tauri::async_runtime::spawn(crate::mpv_ipc::follow(app, child, socket, episode));
+    tauri::async_runtime::spawn(crate::mpv_ipc::follow(crate::mpv_ipc::AppSink(app), child, socket, episode));
     Ok(true)
 }
 

@@ -16,7 +16,6 @@ mod bundle;
 
 use super::args::Dev;
 use super::out::{self, Out, EXIT_FAILED, EXIT_OK};
-use crate::plugins::registry::PluginRegistry;
 use crate::profile;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -54,11 +53,11 @@ pub async fn run(dev: Dev, out: Out, scratch: Option<selftest::Scratch>) -> i32 
             Err(e) => fail(&e),
         },
         Dev::Db(command) => db::run(command, out).await,
-        Dev::ExtList => ext::list(&PluginRegistry::open_default(), out),
+        Dev::ExtList => ext::list(&ext::read_only_registry(), out),
         Dev::ExtTest { target, title, episode, dub, allow_local } => {
-            ext::test(&PluginRegistry::open_default(), &target, &title, episode, dub, allow_local).await
+            ext::test(&target, &title, episode, dub, allow_local).await
         }
-        Dev::ExtHealth { jobs } => ext::health(&PluginRegistry::open_default(), jobs, out).await,
+        Dev::ExtHealth { jobs } => ext::health(jobs, out).await,
         Dev::ExtRepo(link) => ext::repo(&link).await,
         Dev::CatalogueSearch { query, source, down } => catalogue::run(&query, source, &down, out).await,
         // Always read-only, so `--dry-run` only states that.

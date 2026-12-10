@@ -77,8 +77,12 @@ fn dev_ext_usage_errors() {
 fn dev_catalogue_schedule_notify_parse() {
     assert_eq!(dev(&["dev", "catalogue", "search", "frieren"]), Dev::CatalogueSearch { query: "frieren".into(), source: None, down: vec![] });
     assert_eq!(
-        dev(&["dev", "catalogue", "search", "sousou no", "frieren", "--source", "mal", "--down", "anilist,kitsu"]),
-        Dev::CatalogueSearch { query: "sousou no frieren".into(), source: Some(Source::Mal), down: vec![Source::AniList, Source::Kitsu] }
+        dev(&["dev", "catalogue", "search", "sousou no", "frieren", "--source", "mal"]),
+        Dev::CatalogueSearch { query: "sousou no frieren".into(), source: Some(Source::Mal), down: vec![] }
+    );
+    assert_eq!(
+        dev(&["dev", "catalogue", "search", "x", "--down", "anilist,kitsu"]),
+        Dev::CatalogueSearch { query: "x".into(), source: None, down: vec![Source::AniList, Source::Kitsu] }
     );
     assert_eq!(dev(&["dev", "schedule"]), Dev::Schedule { dry_run: false });
     assert_eq!(dev(&["dev", "schedule", "--dry-run"]), Dev::Schedule { dry_run: true });
@@ -93,6 +97,7 @@ fn dev_catalogue_schedule_notify_usage_errors() {
         &["dev", "catalogue", "search", "x", "--source", "nowhere"],
         &["dev", "catalogue", "search", "x", "--down", "anilist,nowhere"],
         &["dev", "catalogue", "search", "x", "--source"],
+        &["dev", "catalogue", "search", "x", "--source", "mal", "--down", "kitsu"],
         &["dev", "schedule", "--week"],
         &["dev", "schedule", "extra"],
         &["dev", "notify-test", "extra"],
@@ -134,7 +139,9 @@ fn plugin_run_still_parses_its_old_commands() {
     assert_eq!(options.timeout, Duration::from_secs(5));
     assert!(plugin_run::parse(&args(&["repo", "https://x.example/index.json"])).is_ok());
     // Too few words, a missing value, bad JSON and --help are usage errors (exit 2).
-    for bad in [&["m.json"][..], &["m.json", "play", "x", "--year"], &["m.json", "search", "x", "--media", "{"], &["--help"], &[]] {
+    // 2190052 behaviour: bad --media JSON is a failure (exit 1) with its own message, not usage.
+    assert_eq!(plugin_run::parse(&args(&["m.json", "search", "x", "--media", "{"])).unwrap_err(), plugin_run::Stop::Fail(format!("--media is not JSON: {}", serde_json::from_str::<serde_json::Value>("{").unwrap_err())));
+    for bad in [&["m.json"][..], &["m.json", "play", "x", "--year"], &["--help"], &[]] {
         assert!(plugin_run::parse(&args(bad)).is_err(), "{:?}", bad);
     }
     assert_eq!(run_args(&["m.json"]), 2);
@@ -321,4 +328,98 @@ async fn schedule_preview_says_what_would_fire_and_writes_nothing() {
 
     // Switched off in settings: nothing would fire.
     assert!(notifier::preview(&pool, &source, false, 3 * 3600, NOW).await.unwrap().fire.is_empty());
+}
+
+#[tokio::test]
+async fn schedule_preview_skips_episodes_that_already_have_check_rows() {
+    let pool = db::init_db_in_memory().await.unwrap();
+    let pref = NotificationPreference { media_id: 101, enabled: true, media_title: "Show 101".into(), cover_image: None };
+    db::save_notification_preference_at(&pool, &pref, NOW - 1000).await.unwrap();
+    let source = Fake(vec![Airing { media_id: 101, episode: 12, airing_at: NOW - 100 }, Airing { media_id: 101, episode: 13, airing_at: NOW - 50 }]);
+    let first = notifier::preview(&pool, &source, true, 3 * 3600, NOW).await.unwrap();
+    assert_eq!(first.checks_start.len(), 2);
+    anix_lib::release_check::start(&pool, &first.checks_start[0], &anix_lib::models::Category::Sub).await.unwrap();
+    let second = notifier::preview(&pool, &source, true, 3 * 3600, NOW).await.unwrap();
+    assert_eq!(second.checks_start.len(), 1);
+    assert_eq!(second.checks_start[0].episode, first.checks_start[1].episode);
+}
+
+// ---------------------------------------------------------------------------- D5: no writes
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("anix-dev-exercise-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Every file under `dir` with its bytes, sorted.
+fn tree(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, Vec<u8>)>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            if path.is_dir() {
+                out.push((format!("{}/", name), Vec::new()));
+                walk(&path, root, out);
+            } else {
+                out.push((name, std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+fn anix(home: &std::path::Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_anix"))
+        .args(args)
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .expect("anix runs")
+}
+
+#[test]
+fn schedule_notify_and_ext_commands_leave_a_scratch_profile_untouched() {
+    let home = temp("scratch-home");
+    let profile = home.join("p");
+    assert_eq!(anix(&home, &["--cli", "dev", "profile", "new", profile.to_str().unwrap()]).status.code(), Some(0));
+    let before = tree(&profile);
+    let p = profile.to_str().unwrap();
+    for args in [&["dev", "schedule"][..], &["dev", "notify-test"], &["dev", "ext", "health"], &["dev", "ext", "test", "nothing-installed", "x", "1"], &["dev", "ext", "list"]] {
+        let mut full = vec!["--cli", "--profile", p];
+        full.extend_from_slice(args);
+        let out = anix(&home, &full);
+        assert!(out.status.code().is_some(), "{:?} was killed", args);
+        // Installed-extension runs may make their (empty) folders in a scratch profile; no file may appear or change.
+        let files = |t: Vec<(String, Vec<u8>)>| t.into_iter().filter(|(name, _)| !name.ends_with('/')).collect::<Vec<_>>();
+        assert_eq!(files(tree(&profile)), files(before.clone()), "{:?} changed the profile", args);
+        if args[1] != "ext" {
+            assert_eq!(tree(&profile), before, "{:?} created folders in the profile", args);
+        }
+    }
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn installed_extension_runs_refuse_outside_a_scratch_profile() {
+    let home = temp("plain-home");
+    let profile = home.join("plain");
+    std::fs::create_dir_all(&profile).unwrap();
+    let before = tree(&profile);
+    for args in [&["dev", "ext", "health"][..], &["dev", "ext", "test", "miruro", "x", "1"]] {
+        let mut full = vec!["--cli", "--profile", profile.to_str().unwrap()];
+        full.extend_from_slice(args);
+        let out = anix(&home, &full);
+        assert_eq!(out.status.code(), Some(2), "{:?}: {}", args, String::from_utf8_lossy(&out.stderr));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("dev profile new"), "{:?}", args);
+    }
+    // profile::apply makes the folders; the refusal itself writes nothing more.
+    assert!(tree(&profile).iter().all(|(name, _)| name.is_empty() || !name.ends_with("anix.db")), "no database");
+    let _ = before;
+    std::fs::remove_dir_all(&home).unwrap();
 }

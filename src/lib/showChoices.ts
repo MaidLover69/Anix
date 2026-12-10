@@ -1,7 +1,7 @@
 /**
  * What the viewer chose for one show: the audio track, the subtitle track and the subtitle
- * delay. Tracks are kept by name (a track's number changes between episodes and servers), and
- * apply only when the next episode has a track of that name. Speed is not kept.
+ * delay, and the speed. Tracks are kept by name (a track's number changes between episodes and servers), and
+ * apply only when the next episode has a track of that name.
  * `normalize` is `normalizeLanguage`, passed in to keep this file free of the translation tables.
  */
 import { isSignsAndSongs } from './signsSongs.ts';
@@ -12,6 +12,8 @@ export interface ShowChoices {
   /** The subtitle track's label, or `Off` (see `SUBTITLES_OFF_CHOICE`). */
   subtitle?: string;
   delayMs?: number;
+  /** Playback speed (the player's own range, 0.25x to 4x). */
+  speed?: number;
 }
 
 export type ShowChoiceMap = Record<string, ShowChoices>;
@@ -21,6 +23,8 @@ export const MAX_SHOW_CHOICES = 200;
 export const MAX_CHOICE_LABEL = 80;
 /** The subtitle delay's range, milliseconds (the panel's slider). */
 const DELAY_LIMIT_MS = 5000;
+const MIN_SPEED = 0.25;
+const MAX_SPEED = 4;
 /** Stored for "subtitles were turned off" (labels are never this short). */
 export const SUBTITLES_OFF_CHOICE = '\u0000off';
 
@@ -58,6 +62,9 @@ export function choicesFor(map: ShowChoiceMap | undefined, anilistId: number, ca
 /** The subtitle delay a new episode starts with: the show's saved one, else none. */
 export const startDelayMs = (saved: ShowChoices) => saved.delayMs ?? 0;
 
+/** The speed a new episode starts at: the show's saved one, else null (the default speed setting stays). */
+export const startSpeed = (saved: ShowChoices) => saved.speed ?? null;
+
 /**
  * The map with `patch` merged into this show's choices (the show moves to the newest place).
  * A dub keeps no subtitle choice: it always starts with subtitles off.
@@ -77,6 +84,9 @@ export function withChoice(
   if (merged.subtitle && category === 'sub') clean.subtitle = merged.subtitle.slice(0, MAX_CHOICE_LABEL);
   if (merged.delayMs !== undefined && Number.isFinite(merged.delayMs) && merged.delayMs !== 0) {
     clean.delayMs = Math.max(-DELAY_LIMIT_MS, Math.min(DELAY_LIMIT_MS, Math.round(merged.delayMs)));
+  }
+  if (merged.speed !== undefined && Number.isFinite(merged.speed)) {
+    clean.speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, merged.speed));
   }
   if (Object.keys(clean).length === 0) return rest;
   const entries = Object.entries({ ...rest, [key]: clean });

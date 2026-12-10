@@ -1,14 +1,35 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import type { HistoryEntry, ListStatus, ListStatusValue, WatchedEpisodeRow, WatchlistEntry } from '../types';
 import { t } from '../i18n';
+import { cancelRemoval, removeWithUndo, usePendingRemovals } from './useRemovalUndo';
+
+export const watchlistRemovalKey = (anilistId: number) => `watchlist:${anilistId}`;
+
+/** Takes an anime off the watchlist after the Undo toast closes; it is hidden at once. */
+function removeFromWatchlistWithUndo(queryClient: QueryClient, anilistId: number, title: string) {
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['watchlist'] });
+    queryClient.invalidateQueries({ queryKey: ['listStatus', anilistId] });
+  };
+  removeWithUndo({
+    key: watchlistRemovalKey(anilistId),
+    title: t('undo.removedFromList', { title }),
+    errorTitle: t('posterContextMenu.couldNotUpdate'),
+    commit: () => invoke('remove_from_watchlist', { anilistId }),
+    onCommitted: refresh,
+  });
+}
 
 export function useWatchlist() {
+  const pending = usePendingRemovals();
   return useQuery<WatchlistEntry[]>({
     queryKey: ['watchlist'],
     queryFn: async () => {
       return await invoke<WatchlistEntry[]>('get_watchlist');
     },
+    // An anime removed with an Undo toast still waiting is already gone from the lists.
+    select: (rows) => (pending.length === 0 ? rows : rows.filter((row) => !pending.includes(watchlistRemovalKey(row.anilist_id)))),
   });
 }
 
@@ -102,8 +123,9 @@ export function useToggleWatchlist() {
       inWatchlist: boolean;
     }) => {
       if (inWatchlist) {
-        await invoke('remove_from_watchlist', { anilistId });
+        removeFromWatchlistWithUndo(queryClient, anilistId, title);
       } else {
+        cancelRemoval(watchlistRemovalKey(anilistId));
         await invoke('add_to_watchlist', {
           anilistId,
           title,
@@ -243,6 +265,7 @@ export function listStatusLabel(status: string | null | undefined): string {
  */
 export function useListStatus(anilistId: number | null) {
   const queryClient = useQueryClient();
+  const removing = usePendingRemovals().includes(watchlistRemovalKey(anilistId ?? 0));
   return useQuery<ListStatus>({
     queryKey: ['listStatus', anilistId],
     queryFn: async () => {
@@ -253,6 +276,7 @@ export function useListStatus(anilistId: number | null) {
     },
     enabled: anilistId !== null && anilistId !== 0,
     networkMode: 'always',
+    select: (found) => (removing && found.source === 'local' ? { ...found, status: null } : found),
   });
 }
 
@@ -276,9 +300,10 @@ export function useSetListStatus() {
       status: ListStatusValue | null;
     }) => {
       if (status === null) {
-        await invoke('remove_from_watchlist', { anilistId });
+        removeFromWatchlistWithUndo(queryClient, anilistId, title);
         return;
       }
+      cancelRemoval(watchlistRemovalKey(anilistId));
       await invoke('set_list_status', {
         anilistId,
         title,

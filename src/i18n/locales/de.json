@@ -2331,7 +2331,7 @@
   "playerTracks.noLines": "Keine Untertitelzeile zum Springen",
   "playerTracks.turnOnFirst": "Schalte zuerst die Untertitel ein",
   "playerTracks.forget": "Meine Auswahl für diese Serie vergessen",
-  "playerTracks.forgetHint": "Anix merkt sich Tonspur, Untertitelspur und Untertitelverzögerung, die du für jede Serie wählst, und nutzt sie für die nächsten Folgen, wenn es sie dort gibt.",
+  "playerTracks.forgetHint": "Anix merkt sich Tonspur, Untertitelspur, Untertitelverzögerung und Geschwindigkeit, die du für jede Serie wählst, und nutzt sie für die nächsten Folgen, wenn es sie dort gibt.",
   "playerTracks.forgot": "Auswahl für diese Serie vergessen",
   "playerTracks.rewind": "Zurückspulen zeigt Untertitel",
   "playerTracks.rewindHint": "Sind die Untertitel aus, schaltet ein Zurückspringen sie für 10 Sekunden ein.",
@@ -2347,5 +2347,8 @@
   "playerTracks.menuBookmark": "Lesezeichen setzen",
   "playerTracks.keyBookmark": "Lesezeichen an dieser Stelle setzen",
   "playerTracks.keySubLine": "Vorherige / nächste Untertitelzeile",
-  "playerTracks.keySubSync": "Untertitel: diese / nächste Zeile beginnt jetzt"
+  "playerTracks.keySubSync": "Untertitel: diese / nächste Zeile beginnt jetzt",
+  "undo.undo": "Rückgängig",
+  "undo.removedFromList": "{title} aus deiner Liste entfernt",
+  "undo.removedDownload": "Download entfernt: {name}"
 }

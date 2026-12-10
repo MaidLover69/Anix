@@ -424,6 +424,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // Per-show choices, and "rewind shows subtitles" (a short jump back shows them for 10 s).
   const episodeLoad = `${anilistId}:${episodeNumber}:${loadKey}`;
+  const setRateRef = useRef<(rate: number) => void>(() => {});
   const showChoices = useShowChoices({
     anilistId,
     category,
@@ -437,6 +438,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     selectAudioTrack: engine.selectAudioTrack,
     delayMs: subtitleDelayMs,
     setDelayMs: (delayMs) => usePlayerStore.getState().setSubtitleDelayMs(delayMs),
+    // A guest's speed is the host's.
+    setSpeed: (rate) => !guest && setRateRef.current(rate),
   });
   const wantedSubtitle = defaultSubtitleIndex(allSubtitles, languagePrefs.sub);
   const rewindOn = usePlayerStore((s) => s.rewindSubtitles);
@@ -659,14 +662,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     video.defaultPlaybackRate = rate;
     video.playbackRate = rate;
   }, []);
+  setRateRef.current = setRate;
+  // What the viewer picks is also kept for the show; the other callers (a party host, the saved speed) only set it.
+  const chooseRate = useCallback((rate: number) => {
+    setRate(rate);
+    showChoices.rememberSpeed(rate);
+  }, [setRate, showChoices.rememberSpeed]);
 
   const speedBy = useCallback(
     (direction: 1 | -1) => {
       const next = stepSpeed(videoRef.current?.playbackRate ?? 1, direction);
-      setRate(next);
+      chooseRate(next);
       notify({ text: t('videoPlayer.speed', { rate: Number(next.toFixed(2)) }) });
     },
-    [setRate, notify]
+    [chooseRate, notify]
   );
 
   // Holding Space plays at 2x and lets go back to the speed from before.
@@ -902,7 +911,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     notify({ text: t('playerInput.jumpedTo', { percent: Math.round(fraction * 100) }) });
   };
   const resetSpeed = () => {
-    setRate(1);
+    chooseRate(1);
     notify({ text: t('videoPlayer.speed', { rate: 1 }) });
   };
   const subtitleDelayBy = (direction: 1 | -1) => {
@@ -1790,7 +1799,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         anilistId={anilistId}
         sleepLocked={guest}
         rate={media.rate}
-        onRateChange={hostOnly(setRate)}
+        onRateChange={hostOnly(chooseRate)}
         qualityOptions={qualityOptions}
         quality={String(engine.selectedLevel)}
         onQualityChange={(value) => engine.selectLevel(Number(value))}

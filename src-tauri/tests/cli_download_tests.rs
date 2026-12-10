@@ -5,7 +5,7 @@
 mod english_ui;
 
 use anix_lib::cli::args::DownloadsCmd;
-use anix_lib::cli::download::{manage, numbered, queue_episodes, row_line, standing, Standing};
+use anix_lib::cli::download::{manage, start_run, numbered, queue_episodes, row_line, standing, Standing};
 use anix_lib::cli::out::{Out, EXIT_FAILED, EXIT_NOT_FOUND, EXIT_OK};
 use anix_lib::cli::watch::{Deps, Title};
 use anix_lib::db;
@@ -20,7 +20,7 @@ use sqlx::SqlitePool;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -504,4 +504,185 @@ async fn a_stopped_queue_returns_at_once_and_runs_nothing() {
     downloads::run_owned_queue(pool.clone(), downloads::lookup_with(Arc::new(manager)), None, owner, 2, stop_rx).await;
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(status(&pool, &queued.ids[0]).await, "QUEUED");
+    downloads::reset_keep_on_cancel_for_tests();
+}
+
+// ---------------------------------------------------------------------------------------
+// Ctrl+C, clean-up and failures at the edges
+// ---------------------------------------------------------------------------------------
+
+/// Sends the headers of a `total`-byte file and `sent` bytes of it, then stalls.
+async fn serve_stalling(total: usize, sent: usize) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    downloads::allow_private_origin_for_tests(&base);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { return };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                let _ = socket.read(&mut buf).await;
+                let header = format!("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", total);
+                let _ = socket.write_all(header.as_bytes()).await;
+                let _ = socket.write_all(&vec![7u8; sent]).await;
+                tokio::time::sleep(Duration::from_secs(120)).await;
+            });
+        }
+    });
+    format!("{}/video.mp4", base)
+}
+
+fn find_part_file(dir: &std::path::Path) -> Option<PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_part_file(&path) {
+                return Some(found);
+            }
+        } else if path.to_string_lossy().ends_with("anix-part") && entry.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+#[tokio::test]
+async fn a_stopped_run_keeps_the_work_file_of_the_download_it_cut_short() {
+    let pool = pool().await;
+    let root = TempDir::new();
+    let manager = ProviderManager::with_providers(vec![Arc::new(Fake { url: serve_stalling(1_000_000, 40_000).await }) as Arc<dyn AnimeProvider>]);
+    let queued = queue_episodes(&pool, &frieren(), &[1], false, None, "720p", MINE).await.unwrap();
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let run = tokio::spawn(downloads::run_owned_queue(pool.clone(), downloads::lookup_with(Arc::new(manager)), Some(root.0.clone()), MINE.to_string(), 1, stop_rx));
+    let started = Instant::now();
+    let part = loop {
+        if let Some(found) = find_part_file(&root.0) {
+            break found;
+        }
+        assert!(started.elapsed() < FINISH_WITHIN, "the download never wrote a work file");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+
+    stop_tx.send(true).unwrap();
+    tokio::time::timeout(FINISH_WITHIN, run).await.expect("the stopped queue returns").unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert!(part.exists(), "the work file is kept so Try again can continue");
+    assert_ne!(status(&pool, &queued.ids[0]).await, "COMPLETED");
+    downloads::reset_keep_on_cancel_for_tests();
+}
+
+#[tokio::test]
+async fn the_run_takes_the_interrupt_signal_so_ctrl_c_cannot_kill_it_mid_way() {
+    scratch_data();
+    let (lock, mut interrupt) = start_run().expect("the run starts");
+    unsafe { libc::raise(libc::SIGINT) };
+    let got = tokio::time::timeout(Duration::from_secs(5), interrupt.recv()).await.expect("the signal is delivered to the handler");
+    assert!(got.is_some());
+    drop(lock);
+}
+
+#[tokio::test]
+async fn ffmpeg_starts_in_its_own_process_group() {
+    let dir = TempDir::new();
+    let script = dir.0.join("ffmpeg");
+    std::fs::write(&script, "#!/bin/sh\ncut -d' ' -f5 /proc/self/stat > \"$1\"\n").unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let out_file = dir.0.join("pgid.txt");
+    let old_path = std::env::var("PATH").unwrap_or_default();
+    std::env::set_var("PATH", format!("{}:{}", dir.0.display(), old_path));
+    let mut child = downloads::ffmpeg_command_for_tests().arg(&out_file).spawn().expect("the fake ffmpeg starts");
+    let pid = child.id().expect("pid");
+    let status = child.wait().await.unwrap();
+    std::env::set_var("PATH", old_path);
+    assert!(status.success());
+    let group: i32 = std::fs::read_to_string(&out_file).unwrap().trim().parse().unwrap();
+    assert_eq!(group as u32, pid, "the child leads a group of its own");
+    assert_ne!(group, unsafe { libc::getpgrp() }, "a terminal Ctrl+C aimed at our group does not reach it");
+}
+
+#[tokio::test]
+async fn the_apps_start_up_clean_up_keeps_a_live_owners_work_file_and_removes_a_failed_rows() {
+    let pool = pool().await;
+    let rival = Rival::start();
+    let (live, failed) = (plain("live", 1.0), plain("failed", 1.0));
+    db::create_download_owned(&pool, &live, Some(&rival.owner())).await.unwrap();
+    db::create_download(&pool, &failed).await.unwrap();
+    sqlx::query("UPDATE downloads SET status = 'DOWNLOADING' WHERE id = 'live'").execute(&pool).await.unwrap();
+    sqlx::query("UPDATE downloads SET status = 'FAILED' WHERE id = 'failed'").execute(&pool).await.unwrap();
+    let dir = downloads::get_download_dir().unwrap();
+    let ep = downloads::output_dir(&dir, &live.series_title, live.episode_num);
+    std::fs::create_dir_all(&ep).unwrap();
+    let (kept, gone) = (downloads::work_file_path(&ep, &live, "download"), downloads::work_file_path(&ep, &failed, "download"));
+    std::fs::write(&kept, b"x").unwrap();
+    std::fs::write(&gone, b"x").unwrap();
+
+    downloads::reconcile_on_startup(&pool).await.unwrap();
+
+    assert!(kept.exists(), "the live owner's work file survives the app's start-up clean-up");
+    assert!(!gone.exists(), "a FAILED row's work file is removed as before");
+}
+
+#[tokio::test]
+async fn cancelling_a_dead_runs_downloading_row_works_after_it_is_queued_again() {
+    let deps = deps().await;
+    db::create_download_owned(&deps.pool, &plain("orphan", 1.0), Some(DEAD_OWNER)).await.unwrap();
+    sqlx::query("UPDATE downloads SET status = 'DOWNLOADING' WHERE id = 'orphan'").execute(&deps.pool).await.unwrap();
+
+    assert_eq!(manage(&deps, JSON, DownloadsCmd::Cancel(1)).await, EXIT_OK);
+    assert!(db::get_download_by_id(&deps.pool, "orphan").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_failed_queueing_takes_back_the_rows_it_already_added() {
+    let pool = pool().await;
+    sqlx::query("CREATE TRIGGER refuse_episode_three BEFORE INSERT ON downloads WHEN NEW.episode_num = 3 BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .execute(&pool)
+        .await
+        .unwrap();
+    db::create_download_owned(&pool, &plain("other", 9.0), Some(DEAD_OWNER)).await.unwrap();
+
+    let result = queue_episodes(&pool, &frieren(), &[1, 2, 3], false, None, "720p", MINE).await;
+
+    assert!(result.is_err());
+    let left: Vec<String> = db::get_all_downloads(&pool).await.unwrap().into_iter().map(|r| r.id).collect();
+    assert_eq!(left, vec!["other"], "episodes 1 and 2 are not left for the app to download");
+}
+
+#[tokio::test]
+async fn the_conditional_take_back_leaves_rows_that_started_or_belong_to_another_run() {
+    let pool = pool().await;
+    for id in ["a", "b", "c"] {
+        db::create_download_owned(&pool, &plain(id, 1.0), Some(if id == "c" { DEAD_OWNER } else { MINE })).await.unwrap();
+    }
+    sqlx::query("UPDATE downloads SET status = 'DOWNLOADING' WHERE id = 'b'").execute(&pool).await.unwrap();
+    let ids: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(db::remove_queued_owned_downloads(&pool, &ids, MINE).await.unwrap(), 1);
+    assert!(db::get_download_by_id(&pool, "a").await.unwrap().is_none());
+    assert!(db::get_download_by_id(&pool, "b").await.unwrap().is_some());
+    assert!(db::get_download_by_id(&pool, "c").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn start_up_removes_lock_files_that_no_row_names_and_nobody_holds() {
+    let pool = pool().await;
+    let rival = Rival::start();
+    let owners = lock_file(&rival.owner()).parent().unwrap().to_path_buf();
+    let make = |token: &str, age_s: u64| {
+        let path = owners.join(format!("{}.lock", token));
+        std::fs::write(&path, "1").unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(age_s)).unwrap();
+        path
+    };
+    let (orphan, fresh) = (make("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 3600), make("cccccccccccccccccccccccccccccccc", 1));
+    let held = lock_file(&rival.owner());
+    std::fs::File::options().write(true).open(&held).unwrap().set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
+
+    downloads::release_dead_owners(&pool).await.unwrap();
+
+    assert!(!orphan.exists(), "an old lock file no row names and nobody holds is removed");
+    assert!(fresh.exists(), "a file that may belong to a run just starting stays");
+    assert!(held.exists(), "a held lock stays");
+    let _ = std::fs::remove_file(fresh);
 }

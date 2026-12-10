@@ -17,7 +17,7 @@ fn title(id: i64, name: &str, released: Option<i32>) -> Title {
     Title { id, title: name.into(), year: None, format: None, episodes: None, mal_id: None, released }
 }
 
-struct Fake(Vec<Title>, Vec<i64>);
+struct Fake(Vec<Title>, Vec<i64>, std::sync::atomic::AtomicUsize);
 
 #[async_trait]
 impl Lookup for Fake {
@@ -25,10 +25,11 @@ impl Lookup for Fake {
         Ok(self.0.clone())
     }
     async fn title(&self, id: i64) -> Result<Title, AppError> {
+        self.2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.0.iter().find(|t| t.id == id).cloned().ok_or_else(|| AppError::Other("all down".into()))
     }
-    async fn finished(&self, id: i64) -> bool {
-        self.1.contains(&id)
+    async fn title_and_finished(&self, id: i64) -> Result<(Title, bool), AppError> {
+        Ok((self.title(id).await?, self.1.contains(&id)))
     }
 }
 
@@ -39,7 +40,7 @@ async fn deps(titles: Vec<Title>) -> Deps {
 async fn deps_with_finished(titles: Vec<Title>, finished: Vec<i64>) -> Deps {
     english_ui();
     let pool = db::init_db_in_memory().await.unwrap();
-    Deps { state: Arc::new(anix_lib::state::AppState::new(pool.clone())), pool, lookup: Arc::new(Fake(titles, finished)), providers: None }
+    Deps { state: Arc::new(anix_lib::state::AppState::new(pool.clone())), pool, lookup: Arc::new(Fake(titles, finished, Default::default())), providers: None }
 }
 
 async fn bell(pool: &sqlx::SqlitePool, id: i64, name: &str) {
@@ -186,4 +187,20 @@ async fn a_finished_show_counts_its_total_as_aired() {
     watched(&deps.pool, 10, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]).await;
     let list = collect(&deps).await.unwrap();
     assert_eq!(pairs(&list), vec![(10, 11, false), (10, 12, false)]);
+}
+
+#[tokio::test]
+async fn a_finished_title_is_looked_up_once_not_twice() {
+    english_ui();
+    let pool = db::init_db_in_memory().await.unwrap();
+    let fake = Arc::new(Fake(vec![with_total(title(10, "Done", None), 12), with_total(title(11, "Airing", None), 24)], vec![10], Default::default()));
+    let deps = Deps { state: Arc::new(anix_lib::state::AppState::new(pool.clone())), pool, lookup: fake.clone(), providers: None };
+    bell(&deps.pool, 10, "Done").await;
+    bell(&deps.pool, 11, "Airing").await;
+    watched(&deps.pool, 10, &[11.0]).await;
+
+    let list = collect(&deps).await.unwrap();
+
+    assert_eq!(pairs(&list), vec![(10, 12, false)]);
+    assert_eq!(fake.2.load(std::sync::atomic::Ordering::SeqCst), 2, "one catalogue request per title");
 }

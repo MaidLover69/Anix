@@ -12,7 +12,7 @@ use crate::state::AppState;
 use once_cell::sync::{Lazy, OnceCell};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::future::Future;
 use std::pin::Pin;
@@ -2395,7 +2395,8 @@ where
         Some(Err(message)) if keeps_partial_files_after(message) => {
             work.remove_where(|path| !is_resume_file(path)).await
         }
-        // A command-line run that is stopped leaves what it fetched, as a quit of the app does.
+        // A command-line run that is stopped keeps what it fetched, so `downloads retry` or Try again
+        // can continue it. The app's next start-up clean-up deletes the files of FAILED rows.
         None if KEEP_ON_CANCEL.load(Ordering::SeqCst) => work.remove_where(|path| !is_resume_file(path)).await,
         _ => work.remove_all().await,
     }
@@ -2524,8 +2525,21 @@ struct ActiveDownload {
 
 static ACTIVE: Lazy<Mutex<HashMap<String, ActiveDownload>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static QUEUE_WAKE: Lazy<Notify> = Lazy::new(Notify::new);
-/// Set by a command-line run that is stopping: cancelled jobs keep their resumable files.
+/// Set by a command-line run that is stopping: cancelled jobs keep their resumable files until
+/// the app next starts (its clean-up removes the files of FAILED rows).
 static KEEP_ON_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// Lets a test undo [`KEEP_ON_CANCEL`] so it cannot reach later tests of the same binary.
+#[doc(hidden)]
+pub fn reset_keep_on_cancel_for_tests() {
+    KEEP_ON_CANCEL.store(false, Ordering::SeqCst);
+}
+
+/// The ffmpeg command as downloads start it, for a test of its process group.
+#[doc(hidden)]
+pub fn ffmpeg_command_for_tests() -> tokio::process::Command {
+    ffmpeg_command()
+}
 static QUEUE_STARTED: AtomicBool = AtomicBool::new(false);
 static RECONCILED: AtomicBool = AtomicBool::new(false);
 
@@ -2854,7 +2868,35 @@ pub async fn release_dead_owners(pool: &SqlitePool) -> Result<usize, AppError> {
         info!("The command-line run {} is gone; {} of its downloads are queued again", owner, queued);
         gone += 1;
     }
+    remove_orphan_owner_locks(&owners_in_use(pool).await?);
     Ok(gone)
+}
+
+/// A lock file younger than this may belong to a run that is just starting.
+const ORPHAN_LOCK_MIN_AGE_S: u64 = 60;
+
+async fn owners_in_use(pool: &SqlitePool) -> Result<HashSet<String>, AppError> {
+    Ok(db::list_download_owners(pool).await?.into_iter().map(|(_, owner)| owner).collect())
+}
+
+/// Removes `owners/*.lock` files that no row names and nobody holds (a run killed before it
+/// queued anything leaves one).
+fn remove_orphan_owner_locks(in_use: &HashSet<String>) {
+    let Some(dir) = owners_dir() else { return };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let token = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+        let old_enough = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= Duration::from_secs(ORPHAN_LOCK_MIN_AGE_S));
+        if path.extension().is_some_and(|e| e == "lock") && is_owner_token(&token) && !in_use.contains(&token) && old_enough && !crate::system::background::is_held(&path) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// Finds streams for the rows the app would: the app's extensions, searched by the catalogue's
@@ -2872,8 +2914,8 @@ pub fn lookup_from_state(state: Arc<AppState>) -> LookupFn {
 
 /// Runs the rows `owner` owns, `parallel` at a time (at most the app's own limit), with the same
 /// queue code as the app: sources, tries, naming and files. Returns when none is queued or
-/// running, or when `stop` turns true; then the running ones are cancelled (ffmpeg gone, working
-/// files removed) and the rows are left for the caller to release. `root` replaces the
+/// running, or when `stop` turns true; then the running ones are cancelled (ffmpeg gone, resumable
+/// working files kept) and the rows are left for the caller to release. `root` replaces the
 /// configured download folder (tests).
 pub async fn run_owned_queue(
     pool: SqlitePool,

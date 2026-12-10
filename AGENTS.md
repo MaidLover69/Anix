@@ -63,6 +63,7 @@ React/TS UI (src/)  ──invoke()──▶  Tauri 2 commands (src-tauri/src/com
 | `src-tauri/src/providers/` | `AnimeProvider` trait, racing/budgets/stream checks, title matching, sub/dub languages |
 | `src-tauri/src/embedded_mpv/` | libmpv player (`ffi` dlopen, GTK GL layer, `policy`, `selftest`, `inspect`: the fixed stats and chapter list the page may read) |
 | `src-tauri/src/stream_proxy.rs` | Loopback media proxy |
+| `src-tauri/src/thumbnails.rs` | Seek-bar sprite sheets for local files (ffmpeg, cache `thumbs/` 300 MB); `seek_thumbnails` returns them as data URLs because the CSP `img-src` allows no loopback |
 | `src-tauri/src/party/` | LAN watch party: `lan.rs` (LAN interfaces only, mDNS `_anix-party._tcp`, port 47830), `secure.rs` (SPAKE2 join code, ChaCha20-Poly1305 frames), `protocol.rs` (strict messages, no URLs or paths), `session.rs` (host/guest, join lock, rate limits), `sync.rs` (clock offset). UI: `src/hooks/useWatchParty.ts`, `src/lib/watchParty.ts`, `src/components/party/` |
 | `src-tauri/src/web_session.rs` | In-app webview sessions for the user's site verification |
 | `src-tauri/src/screenshots.rs` | Player screenshots into Pictures/Anix: the backend picks the folder and a sanitised name, never overwrites |
@@ -149,6 +150,7 @@ Read [CONSTRAINTS.md](CONSTRAINTS.md) before you write code. It holds the qualit
 - Binds `127.0.0.1` on a random port. Every path starts with a 128-bit random token, and a wrong token gets 403. It is never an open proxy.
 - Only `GET`/`HEAD`/`OPTIONS`. Remote targets must be absolute `http(s)` URLs with a host, on a public address (`clients/net_guard.rs`, see Extensions › Network). Tests with loopback upstreams use `start_allowing_private_upstream()`.
 - Local files are served **only** by a registered 32-hex key (`local_media::playable_path`), never by path.
+- Seek-bar thumbnails are not served by the proxy: they reach the page as `data:` URLs from `seek_thumbnails`, which accepts only this proxy's own `local/<key>` URLs with a registered key.
 - The embedded player loads only stream-proxy URLs. Keep these limits when you add endpoints, and add a test in `stream_proxy_tests.rs`.
 
 ### Embedded mpv and licensing

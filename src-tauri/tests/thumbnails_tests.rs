@@ -1,7 +1,7 @@
 use anix_lib::local_media::{register_playable, PlayableKind};
 use anix_lib::thumbnails::{
     cache_key, evict, ffmpeg_args, find_in_path, frame_count, frame_position, generate, interval_for, lookup,
-    parse_probe, ready_set, sheet_count, sheet_file, tile_height, ThumbIndex,
+    parse_probe, ready_set, sheet_count, tile_height, ThumbIndex,
 };
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -62,7 +62,7 @@ fn a_frame_is_found_by_sheet_column_and_row() {
 fn the_tile_height_follows_the_aspect_and_is_even() {
     assert_eq!(tile_height(1920, 1080), 90);
     assert_eq!(tile_height(1280, 720), 90);
-    assert_eq!(tile_height(720, 480), 108);
+    assert_eq!(tile_height(720, 480), 106);
     assert_eq!(tile_height(1000, 1000), 160);
     assert_eq!(tile_height(0, 0), 90);
     assert_eq!(tile_height(3840, 2160) % 2, 0);
@@ -78,7 +78,7 @@ fn ffmpeg_arguments_name_the_input_after_i_and_never_use_a_shell() {
     assert_eq!(args[i + 1], "/media/-weird; rm -rf x.mkv");
     assert!(args.contains(&"-nostdin".to_string()));
     let filter = &args[args.iter().position(|a| a == "-vf").unwrap() + 1];
-    assert_eq!(filter, "fps=1000/7200,scale=160:90,tile=10x10");
+    assert_eq!(filter, "fps=1000/7200:round=up,scale=160:90,format=yuvj420p,tile=10x10");
     assert!(args.last().unwrap().ends_with("/cache/.tmp-k/%d.jpg"), "{:?}", args);
     assert!(args.iter().any(|a| a == "-start_number"));
     assert!(!args.iter().any(|a| a == "sh" || a == "-c"));
@@ -137,35 +137,20 @@ fn a_half_made_set_is_never_served() {
     let root = scratch("half");
     let video = root.join("clip.mkv");
     std::fs::write(&video, b"x").unwrap();
-    let key = anix_lib::thumbnails::key_for(&video).unwrap();
-    // Sheets without an index, and a temp folder: neither counts as ready.
-    let dir = root.join("cache").join(&key);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("0.jpg"), b"jpg").unwrap();
-    std::fs::create_dir_all(root.join("cache").join(format!(".tmp-{}", key))).unwrap();
-    assert!(ready_set(&root.join("cache"), &video).is_none());
-    assert!(sheet_file(&root.join("cache"), &video, "0.jpg").is_none());
-    // An index that promises a sheet that is missing is not ready either.
-    std::fs::write(dir.join("index.json"), serde_json::to_vec(&index(150)).unwrap()).unwrap();
-    assert!(ready_set(&root.join("cache"), &video).is_none());
-    std::fs::write(dir.join("1.jpg"), b"jpg").unwrap();
-    assert!(ready_set(&root.join("cache"), &video).is_some());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn only_a_plain_sheet_number_inside_the_set_names_a_file() {
-    let root = scratch("sheets");
-    let video = root.join("clip.mkv");
-    std::fs::write(&video, b"x").unwrap();
-    let key = anix_lib::thumbnails::key_for(&video).unwrap();
-    fake_set(&root.join("cache"), &key, 2, 10);
+    let key = register_playable(PlayableKind::Video, &video).unwrap();
+    let base = "http://127.0.0.1:4000/tok";
+    let url = format!("{}/local/{}", base, key);
     let cache = root.join("cache");
-    assert!(sheet_file(&cache, &video, "0.jpg").is_some());
-    assert!(sheet_file(&cache, &video, "1.jpg").is_some());
-    for bad in ["2.jpg", "99.jpg", "-1.jpg", "+1.jpg", "01.jpg", "0", "0.png", ".jpg", "../index.json", "0/../1.jpg", "%2e%2e.jpg", "0.jpg/", "1.jpg\0", "99999999999.jpg"] {
-        assert!(sheet_file(&cache, &video, bad).is_none(), "{}", bad);
-    }
+    let set = cache.join(anix_lib::thumbnails::key_for(&video).unwrap());
+    std::fs::create_dir_all(&set).unwrap();
+    std::fs::write(set.join("0.jpg"), b"jpg").unwrap();
+    std::fs::create_dir_all(cache.join(format!(".tmp-{}", anix_lib::thumbnails::key_for(&video).unwrap()))).unwrap();
+    assert!(ready_set(&cache, &video).is_none());
+    assert!(lookup(&url, base, &cache, None).is_none());
+    std::fs::write(set.join("index.json"), serde_json::to_vec(&index(150)).unwrap()).unwrap();
+    assert!(lookup(&url, base, &cache, None).is_none());
+    std::fs::write(set.join("1.jpg"), b"jpg").unwrap();
+    assert_eq!(lookup(&url, base, &cache, None).expect("complete").sheets.len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -217,7 +202,8 @@ fn the_command_accepts_only_a_registered_local_url_of_this_proxy() {
     let found = lookup(&format!("{}/local/{}", base, key), base, &cache, None).expect("ready");
     assert_eq!(found.count, 200);
     assert_eq!((found.columns, found.rows, found.tile_width, found.tile_height), (10, 10, 160, 90));
-    assert_eq!(found.sheets, vec![format!("{}/thumbs/{}/0.jpg", base, key), format!("{}/thumbs/{}/1.jpg", base, key)]);
+    assert_eq!(found.sheets.len(), 2);
+    assert!(found.sheets.iter().all(|s| s.starts_with("data:image/jpeg;base64,")));
     assert!(lookup(&format!("{}/local/{}?x=1", base, key), base, &cache, None).is_some());
     // Everything else is refused.
     let foreign = [
@@ -253,8 +239,9 @@ fn a_real_clip_gets_sprite_sheets_and_an_index() {
     let set = ready_set(&cache, &clip).expect("ready");
     assert_eq!((set.columns, set.rows, set.tile_width), (10, 10, 160));
     assert!(set.count >= 1 && set.sheet_count == 1);
-    let bytes = std::fs::read(sheet_file(&cache, &clip, "0.jpg").unwrap()).unwrap();
+    let bytes = std::fs::read(cache.join(anix_lib::thumbnails::key_for(&clip).unwrap()).join("0.jpg")).unwrap();
     assert_eq!(&bytes[..2], &[0xff, 0xd8], "a JPEG");
+    assert!(bytes.len() < 400_000, "a sheet stays small: {}", bytes.len());
     assert!(std::fs::read_dir(&cache).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".tmp-")));
     let _ = std::fs::remove_dir_all(&root);
 }

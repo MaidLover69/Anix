@@ -4,7 +4,10 @@
 
 pub mod args;
 pub mod dev;
+pub mod episodes;
 pub mod out;
+pub mod pick;
+pub mod watch;
 
 use args::Command;
 use out::{Out, EXIT_FAILED, EXIT_OK, EXIT_USAGE};

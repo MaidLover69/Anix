@@ -52,3 +52,4 @@ compare medians of three runs.
 | Id | Date | Rule | Reason | Owner |
 |---|---|---|---|---|
 | E1 | 2026-11-01 | assertion-removed | Dead code removed in 1.4 took one assert each with it: `clear_match` (no caller) in local_library_tests, the `SourcesUnavailable` error (now the plain APP-ERR case, still asserted in the table) in unit_tests, and the test-only `decode_text` wrapper in web_session_tests (charset lookup still asserted; decoding checked end to end in plugin_verification_tests `/guarded/latin`). | maintainer |
+| E2 | 2026-12-11 | test-made-easier | One `#[ignore = "needs a display"]` test in cli_dev_app_tests drives the real app window through WebKitWebDriver (`dev app start/go/eval/invoke/shot/stop`); CI has no display. Run by hand before a release; checked on a real screen on 2026-12-11. | maintainer |

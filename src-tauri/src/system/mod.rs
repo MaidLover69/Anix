@@ -10,6 +10,7 @@ pub mod hwaccel;
 pub mod page_crash;
 pub mod random;
 pub mod safe_mode;
+pub mod second_launch;
 pub mod session_marker;
 pub mod tray;
 pub mod url_handler;

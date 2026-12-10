@@ -30,6 +30,7 @@ pub async fn fetch_airing_schedule(
         Ok(served) => served,
         Err(e) if offline::is_offline_error(&e) => {
             let saved = offline::load_all(&state.pool, offline::Kind::Schedule).await.unwrap_or_default();
+            let saved = saved_for_setting(saved, hide_adult);
             let (entries, saved_at) = offline::saved_schedule(saved, from_ts, to_ts);
             super::anilist::mark_offline_if_all_down(&app, &e, saved_at);
             if saved_at.is_none() {
@@ -40,13 +41,32 @@ pub async fn fetch_airing_schedule(
         Err(e) => return Err(e.to_string()),
     };
     offline::mark_served(&app, served.notice());
-    keep_schedule(&state.pool, from_ts, to_ts, &served).await;
+    keep_schedule(&state.pool, from_ts, to_ts, &served, hide_adult).await;
     Ok(served.value)
+}
+
+const HIDE_ADULT_SUFFIX: &str = "-safe";
+
+/// The key of a saved schedule: one per window and hide-adult setting, since the entries carry
+/// no adult flag to filter on later.
+pub fn offline_key(from_ts: i64, to_ts: i64, hide_adult: bool) -> String {
+    format!("{}-{}{}", from_ts, to_ts, if hide_adult { HIDE_ADULT_SUFFIX } else { "" })
+}
+
+/// The saved schedules made under the given hide-adult setting.
+pub fn saved_for_setting(saved: Vec<(String, serde_json::Value, i64)>, hide_adult: bool) -> Vec<(String, serde_json::Value, i64)> {
+    saved.into_iter().filter(|(key, ..)| key.ends_with(HIDE_ADULT_SUFFIX) == hide_adult).collect()
 }
 
 /// Caches and saves a schedule answer for offline use. A week cut short is neither, and an
 /// estimate never replaces AniList's.
-pub async fn keep_schedule(pool: &sqlx::SqlitePool, from_ts: i64, to_ts: i64, served: &crate::catalogue::Served<Vec<AiringEntry>>) {
+pub async fn keep_schedule(
+    pool: &sqlx::SqlitePool,
+    from_ts: i64,
+    to_ts: i64,
+    served: &crate::catalogue::Served<Vec<AiringEntry>>,
+    hide_adult: bool,
+) {
     let entries = &served.value;
     // A week cut short by the time budget is shown, but neither cached nor saved as complete.
     if served.partial {
@@ -56,12 +76,12 @@ pub async fn keep_schedule(pool: &sqlx::SqlitePool, from_ts: i64, to_ts: i64, se
     // An estimated schedule is not kept as the window's answer, so AniList's replaces it
     // as soon as AniList is back.
     if served.source == crate::catalogue::Source::AniList {
-        if let Err(e) = db::cache_schedule(pool, from_ts, to_ts, entries, crate::clients::app_settings::current().hide_adult_content).await {
+        if let Err(e) = db::cache_schedule(pool, from_ts, to_ts, entries, hide_adult).await {
             tracing::warn!("Could not cache the airing schedule: {}", e);
         }
     }
     // An estimate is saved only where nothing is, so it never replaces AniList's.
-    let key = format!("{}-{}", from_ts, to_ts);
+    let key = offline_key(from_ts, to_ts, hide_adult);
     let keep = served.source == crate::catalogue::Source::AniList
         || matches!(offline::load(pool, offline::Kind::Schedule, &key).await, Ok(None));
     if keep {

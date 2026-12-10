@@ -12,10 +12,13 @@ commands:
   ne                       new episodes of the titles you have the bell on (alias: new)
   d <title> -e <list>      download episodes (alias: download; anix --cli d --help)
   downloads [retry|cancel <n>]  the download queue
-  mark <title> -e <list> watched|unwatched
-                           change progress without playing
+  mark <title> -e <list> <watched|unwatched>  change progress without playing
   history [--limit N]      what you watched lately
   watching                 your Watching list
+  ext <subcommand>         list, switch, add, test and verify extensions (anix --cli ext --help)
+  schedule [--today|--week]  what airs for your bells and Watching list
+  bell <title> on|off      switch the bell of one title
+  completions <shell>      print a completion script for fish, bash or zsh
   <title>                  search for <title> and pick from the results
   dev <tool>               testing and debugging tools (anix --cli dev --help)
 options:
@@ -62,6 +65,27 @@ next start; no other episode's progress is lowered.
   --first           take the first search result without asking"),
     ("history", "usage: anix --cli history [--limit N] [--json]", "Lists what you watched lately, newest first (default 20)."),
     ("watching", "usage: anix --cli watching [--json]", "Lists the titles on your Watching list."),
+    ("ext", "usage: anix --cli ext <list|on|off|refresh|add|remove|test|verify> [args] [--json]", "\
+  list                     installed extensions and whether each is on
+  on <id> | off <id>       switch one extension on or off
+  refresh                  fetch every extension list again and install new versions
+  add <link>               add an extension list by link (file:// only with ANIX_DEV_PLUGIN_REPOS=1)
+  remove <link|id>         remove an extension list (an id removes the list that extension came from)
+  test [<id>]              search through every enabled extension (or one): working, found nothing,
+                           not responding, needs Verify or error; two at a time
+  verify <id>              open Anix's \"Verify to continue\" window for that extension's site
+The same checks and limits as Settings > Plugins. A running Anix reads the changes at its next start."),
+    ("ext list", "usage: anix --cli ext list [--json]", "Lists installed extensions with their version, language and on/off state."),
+    ("ext on", "usage: anix --cli ext on <id>", "Switches one extension on."),
+    ("ext off", "usage: anix --cli ext off <id>", "Switches one extension off."),
+    ("ext refresh", "usage: anix --cli ext refresh [--json]", "Fetches every extension list again and installs new versions."),
+    ("ext add", "usage: anix --cli ext add <link> [--json]", "Adds an extension list by link, with the same checks as Settings > Plugins.\nA file:// link is accepted only with ANIX_DEV_PLUGIN_REPOS=1."),
+    ("ext remove", "usage: anix --cli ext remove <link|id> [--json]", "Removes an extension list by its link, or the list an installed extension came from by its id."),
+    ("ext test", "usage: anix --cli ext test [<id>] [--json]", "Runs the Settings > Plugins test search through every enabled extension, or one, two at a time.\nExit 0 when at least one works, 1 when none does, 2 for an unknown id, 5 when none is enabled."),
+    ("ext verify", "usage: anix --cli ext verify <id>", "Asks Anix (started when it is not running) to open the \"Verify to continue\" window of the extension's site,\nthrough the link anix://verify/<id>. The check always happens in that window.\nThe command line cannot fetch from a verified site: play those titles in Anix."),
+    ("schedule", "usage: anix --cli schedule [--today|--week] [--json]", "What airs for the titles you have the bell on for and your Watching list (default: the next 7 days).\nTimes marked \"estimated\" come from a catalogue that has no exact time."),
+    ("bell", "usage: anix --cli bell <title> on|off [--first] [--json]\n       anix --cli bell --id <anilist id> on|off", "Switches the \"notify me\" bell of one title.\n  --id <n>   the AniList id instead of a title\n  --first    take the first search result without asking"),
+    ("completions", "usage: anix --cli completions <fish|bash|zsh>", "Prints a completion script: commands, options, extension ids and the titles in your history.\n  fish:  anix --cli completions fish > ~/.config/fish/completions/anix.fish\n  bash:  source <(anix --cli completions bash)\n  zsh:   anix --cli completions zsh > ~/.zfunc/_anix   (with ~/.zfunc in fpath)"),
     ("dev", "usage: anix --cli dev <profile|doctor|paths|log|settings|db|selftest> [args]", "\
   profile new|rm <dir>   make or delete a scratch profile
   doctor [--net]         versions, build kind, paths, tools, extensions, other anix processes
@@ -170,6 +194,41 @@ pub enum Watch {
     Watching,
 }
 
+/// `ext <subcommand>`: manage the installed extensions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ext {
+    List,
+    On(String),
+    Off(String),
+    Refresh,
+    Add(String),
+    Remove(String),
+    Test(Option<String>),
+    Verify(String),
+}
+
+/// How far ahead `schedule` looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Range {
+    Today,
+    Week,
+}
+
+/// `bell <title> on|off`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bell {
+    pub target: Target,
+    pub on: bool,
+    pub first: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shell {
+    Fish,
+    Bash,
+    Zsh,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Help text to print (exit 0).
@@ -177,6 +236,10 @@ pub enum Command {
     Version,
     Dev(Dev),
     Watch(Watch),
+    Ext(Ext),
+    Schedule(Range),
+    Bell(Bell),
+    Completions(Shell),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -252,13 +315,13 @@ impl Rest {
         Ok(Some(title.trim().to_string()).filter(|t| !t.is_empty()))
     }
 
-    /// Up to `most` positional words and no option.
-    fn positionals_up_to(self, path: &str, most: usize) -> Result<Vec<String>, UsageError> {
+    /// Everything left must be at most `max` positional words.
+    fn at_most(self, path: &str, max: usize) -> Result<Vec<String>, UsageError> {
         if let Some(opt) = self.items.iter().find(|a| a.starts_with('-') && a.len() > 1) {
             return Err(err(path, format!("unknown option {}", opt)));
         }
-        if self.items.len() > most {
-            return Err(err(path, format!("expected at most {} argument(s), got {}", most, self.items.len())));
+        if self.items.len() > max {
+            return Err(err(path, format!("expected at most {} argument(s), got {}", max, self.items.len())));
         }
         Ok(self.items)
     }
@@ -311,6 +374,9 @@ fn command(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
     };
     if first == "dev" {
         return dev(rest[1..].to_vec(), help);
+    }
+    if let Some(parsed) = extras(&first, rest[1..].to_vec(), help) {
+        return parsed;
     }
     if WATCH_WORDS.contains(&first.as_str()) {
         if help {
@@ -445,7 +511,7 @@ fn title_and_episodes(rest: &mut Rest, path: &str, state: bool) -> Result<(Targe
 /// `downloads`, `downloads retry <n>`, `downloads cancel <n>`.
 fn downloads_command(rest: Rest) -> Result<Watch, UsageError> {
     const PATH: &str = "downloads";
-    let words = rest.positionals_up_to(PATH, 2)?;
+    let words = rest.at_most(PATH, 2)?;
     let number = |word: &String| -> Result<usize, UsageError> {
         word.parse::<usize>().ok().filter(|n| *n >= 1).ok_or_else(|| err(PATH, format!("'{}' is not a download number", word)))
     };
@@ -534,4 +600,105 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
         }
     };
     Ok(Command::Dev(dev))
+}
+
+const EXT_WORDS: &[&str] = &["list", "on", "off", "refresh", "add", "remove", "test", "verify"];
+
+/// `ext`, `schedule`, `bell` and `completions`; `None` for any other first word.
+fn extras(first: &str, rest: Vec<String>, help: bool) -> Option<Result<Command, UsageError>> {
+    let parsed = match first {
+        "ext" => ext(rest, help),
+        "schedule" | "bell" | "completions" if help => Ok(Command::Help(help_text(first))),
+        "schedule" => schedule(rest),
+        "bell" => bell(rest),
+        "completions" => completions(rest),
+        _ => return None,
+    };
+    Some(parsed)
+}
+
+fn ext(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
+    let Some(sub) = rest.first().map(String::as_str).filter(|w| !w.starts_with('-')) else {
+        return if help { Ok(Command::Help(help_text("ext"))) } else { Err(err("ext", "an ext command is needed")) };
+    };
+    if !EXT_WORDS.contains(&sub) {
+        return if help { Ok(Command::Help(help_text("ext"))) } else { Err(err("ext", format!("unknown ext command '{}'", sub))) };
+    }
+    let path = format!("ext {}", sub);
+    if help {
+        return Ok(Command::Help(help_text(&path)));
+    }
+    let rest = Rest { items: rest[1..].to_vec() };
+    let one = |rest: Rest| rest.positionals(&path, 1).map(|mut words| words.remove(0));
+    let ext = match sub {
+        "list" => {
+            rest.positionals(&path, 0)?;
+            Ext::List
+        }
+        "refresh" => {
+            rest.positionals(&path, 0)?;
+            Ext::Refresh
+        }
+        "on" => Ext::On(one(rest)?),
+        "off" => Ext::Off(one(rest)?),
+        "add" => Ext::Add(one(rest)?),
+        "remove" => Ext::Remove(one(rest)?),
+        "verify" => Ext::Verify(one(rest)?),
+        _ => Ext::Test(rest.at_most(&path, 1)?.pop()),
+    };
+    Ok(Command::Ext(ext))
+}
+
+fn schedule(items: Vec<String>) -> Result<Command, UsageError> {
+    let mut rest = Rest { items };
+    let (today, week) = (rest.flag(&["--today"]), rest.flag(&["--week"]));
+    if today && week {
+        return Err(err("schedule", "--today and --week cannot be used together"));
+    }
+    rest.positionals("schedule", 0)?;
+    Ok(Command::Schedule(if today { Range::Today } else { Range::Week }))
+}
+
+fn bell(items: Vec<String>) -> Result<Command, UsageError> {
+    let mut rest = Rest { items };
+    let first = rest.flag(&["--first"]);
+    let id = match rest.value("bell", "--id")? {
+        None => None,
+        Some(v) => Some(v.parse::<i64>().map_err(|_| err("bell", format!("--id needs a whole number, not '{}'", v)))?),
+    };
+    let on = match rest.items.pop().as_deref() {
+        Some("on") => true,
+        Some("off") => false,
+        _ => return Err(err("bell", "the last word must be on or off")),
+    };
+    let target = match (id, rest.title("bell")?) {
+        (Some(_), Some(_)) => return Err(err("bell", "give a title or --id, not both")),
+        (Some(id), None) => Target::Id(id),
+        (None, Some(title)) => Target::Query(title),
+        (None, None) => return Err(err("bell", "a title or --id is needed")),
+    };
+    Ok(Command::Bell(Bell { target, on, first }))
+}
+
+fn completions(items: Vec<String>) -> Result<Command, UsageError> {
+    let word = Rest { items }.positionals("completions", 1)?.remove(0);
+    let shell = match word.as_str() {
+        "fish" => Shell::Fish,
+        "bash" => Shell::Bash,
+        "zsh" => Shell::Zsh,
+        other => return Err(err("completions", format!("the shell is fish, bash or zsh, not '{}'", other))),
+    };
+    Ok(Command::Completions(shell))
+}
+
+/// The top-level command words listed in `TOP` (what `completions` must all know).
+pub fn top_commands() -> Vec<String> {
+    TOP.lines()
+        .skip_while(|l| *l != "commands:")
+        .take_while(|l| *l == "commands:" || l.starts_with("  "))
+        .filter(|l| *l != "commands:")
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|w| !w.starts_with('<'))
+        .map(String::from)
+        .collect()
 }

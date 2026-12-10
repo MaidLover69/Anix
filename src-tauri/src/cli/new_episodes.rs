@@ -112,10 +112,15 @@ pub async fn collect(deps: &Deps) -> Result<Vec<NewEpisode>, crate::error::AppEr
     let (mut titles, mut aired, mut watched) = (Vec::new(), HashMap::new(), HashMap::new());
     for bell in &bells {
         let looked = deps.lookup.title(bell.media_id).await.ok();
-        let count = match looked.as_ref().and_then(Title::last_episode) {
-            Some(n) => Some(n),
-            None => local_aired(&deps.pool, bell.media_id).await,
+        let confirmed = local_aired(&deps.pool, bell.media_id).await;
+        // The total is no proof of what has aired for a running (or unknown) title: only the
+        // aired count, the release checks, or a finished status count.
+        let known = match looked.as_ref() {
+            Some(t) if t.released.is_some() => t.released.filter(|n| *n > 0).map(|n| n as u32),
+            Some(t) if deps.lookup.finished(bell.media_id).await => t.last_episode(),
+            _ => None,
         };
+        let count = known.max(confirmed);
         let title = looked.unwrap_or(Title { id: bell.media_id, title: bell.media_title.clone(), year: None, format: None, episodes: None, mal_id: None, released: None });
         if let Some(count) = count {
             aired.insert(bell.media_id, count);

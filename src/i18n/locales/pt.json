@@ -2419,7 +2419,7 @@
   "playerTracks.noLines": "Nenhuma linha de legenda para ir",
   "playerTracks.turnOnFirst": "Ative as legendas primeiro",
   "playerTracks.forget": "Esquecer minhas escolhas deste anime",
-  "playerTracks.forgetHint": "O Anix lembra a faixa de áudio, a faixa de legenda e o atraso das legendas que você escolhe para cada anime e os usa nos próximos episódios quando existirem.",
+  "playerTracks.forgetHint": "O Anix lembra a faixa de áudio, a faixa de legenda, o atraso das legendas e a velocidade que você escolhe para cada anime e os usa nos próximos episódios quando existirem.",
   "playerTracks.forgot": "Escolhas deste anime esquecidas",
   "playerTracks.rewind": "Voltar mostra as legendas",
   "playerTracks.rewindHint": "Com as legendas desativadas, voltar mostra-as por 10 segundos.",
@@ -2435,5 +2435,8 @@
   "playerTracks.menuBookmark": "Adicionar marcador",
   "playerTracks.keyBookmark": "Adicionar um marcador neste momento",
   "playerTracks.keySubLine": "Linha de legenda anterior / seguinte",
-  "playerTracks.keySubSync": "Legendas: esta linha / a próxima começa agora"
+  "playerTracks.keySubSync": "Legendas: esta linha / a próxima começa agora",
+  "undo.undo": "Desfazer",
+  "undo.removedFromList": "{title} removido da sua lista",
+  "undo.removedDownload": "Download removido: {name}"
 }

@@ -2331,7 +2331,7 @@
   "playerTracks.noLines": "कूदने के लिए कोई उपशीर्षक पंक्ति नहीं",
   "playerTracks.turnOnFirst": "पहले उपशीर्षक चालू करें",
   "playerTracks.forget": "इस शो के लिए मेरी पसंद भूल जाएँ",
-  "playerTracks.forgetHint": "Anix हर शो के लिए आपकी चुनी ऑडियो ट्रैक, उपशीर्षक ट्रैक और उपशीर्षक विलंब याद रखता है और अगले एपिसोड में वे मिलने पर उन्हें लगाता है।",
+  "playerTracks.forgetHint": "Anix हर शो के लिए आपकी चुनी ऑडियो ट्रैक, उपशीर्षक ट्रैक, उपशीर्षक विलंब और गति याद रखता है और अगले एपिसोड में वे मिलने पर उन्हें लगाता है।",
   "playerTracks.forgot": "इस शो की पसंद भूल गए",
   "playerTracks.rewind": "पीछे जाने पर उपशीर्षक दिखाएँ",
   "playerTracks.rewindHint": "उपशीर्षक बंद होने पर पीछे जाने से वे 10 सेकंड के लिए चालू हो जाते हैं।",
@@ -2347,5 +2347,8 @@
   "playerTracks.menuBookmark": "बुकमार्क जोड़ें",
   "playerTracks.keyBookmark": "इस समय पर बुकमार्क जोड़ें",
   "playerTracks.keySubLine": "पिछली / अगली उपशीर्षक पंक्ति",
-  "playerTracks.keySubSync": "उपशीर्षक: यह / अगली पंक्ति अभी शुरू हो"
+  "playerTracks.keySubSync": "उपशीर्षक: यह / अगली पंक्ति अभी शुरू हो",
+  "undo.undo": "पूर्ववत करें",
+  "undo.removedFromList": "{title} आपकी सूची से हटाया गया",
+  "undo.removedDownload": "डाउनलोड हटाया गया: {name}"
 }

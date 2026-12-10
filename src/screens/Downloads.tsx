@@ -21,6 +21,7 @@ import type { DownloadRecord, DownloadSpeed } from '../types';
 import { CoverThumb } from '../components/library/CoverThumb';
 import { episodeLabel, externalPlayerFor, formatBytes, playerLabel } from '../components/library/format';
 import { t, tn } from '../i18n';
+import { removeWithUndo, usePendingRemovals } from '../hooks/useRemovalUndo';
 
 const fractionOf = (record: DownloadRecord) =>
   Number.isFinite(record.progress) ? Math.min(1, Math.max(0, record.progress)) : 0;
@@ -300,7 +301,8 @@ export const Downloads: React.FC = () => {
   // The Flatpak cannot start mpv or VLC on the host.
   const flatpak = useDesktopStatus().data?.flatpak === true;
 
-  const downloads = query.data ?? [];
+  const removing = usePendingRemovals();
+  const downloads = (query.data ?? []).filter((d) => !removing.includes(`download:${d.id}`));
   const byStatus = (status: string) => downloads.filter((d) => d.status.toUpperCase() === status);
   const running = byStatus('DOWNLOADING');
   const queued = byStatus('QUEUED').sort((a, b) => a.created_at - b.created_at);
@@ -326,10 +328,15 @@ export const Downloads: React.FC = () => {
       onError: (err) => showToast({ type: 'error', title: t('downloads.couldNotTryAgain'), message: errorMessage(err) }),
     });
 
-  const forget = (record: DownloadRecord) =>
-    deleteDownload.mutate({ id: record.id }, {
-      onError: (err) => showToast({ type: 'error', title: t('downloads.couldNotRemove'), message: errorMessage(err) }),
+  // A finished or failed download goes away from the list at once; the real removal (and the file) waits for the Undo toast.
+  const removeWithUndoToast = (record: DownloadRecord, deleteFile: boolean) =>
+    removeWithUndo({
+      key: `download:${record.id}`,
+      title: t('undo.removedDownload', { name: rowName(record) }),
+      errorTitle: t('downloads.couldNotRemove'),
+      commit: () => deleteDownload.mutateAsync({ id: record.id, deleteFile }),
     });
+  const forget = (record: DownloadRecord) => removeWithUndoToast(record, false);
 
   const closeDeleteDialog = () => {
     if (deleteDownload.isPending) return;
@@ -340,6 +347,12 @@ export const Downloads: React.FC = () => {
   const confirmDelete = () => {
     if (!pendingDelete || deleteDownload.isPending) return;
     setDeleteError(null);
+    // Only a finished download can wait for Undo; cancelling a running one stops it for good.
+    if (pendingDelete.status.toUpperCase() === 'COMPLETED') {
+      removeWithUndoToast(pendingDelete, canDeleteFile && deleteFile);
+      setPendingDelete(null);
+      return;
+    }
     deleteDownload.mutate({ id: pendingDelete.id, deleteFile: canDeleteFile && deleteFile }, {
       onSuccess: () => setPendingDelete(null),
       onError: (err) => setDeleteError(errorMessage(err)),

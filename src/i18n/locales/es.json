@@ -2419,7 +2419,7 @@
   "playerTracks.noLines": "No hay ninguna línea de subtítulos a la que ir",
   "playerTracks.turnOnFirst": "Activa primero los subtítulos",
   "playerTracks.forget": "Olvidar mis elecciones de esta serie",
-  "playerTracks.forgetHint": "Anix recuerda la pista de audio, la pista de subtítulos y el retraso de subtítulos que eliges para cada serie y los usa en los siguientes episodios cuando existen.",
+  "playerTracks.forgetHint": "Anix recuerda la pista de audio, la pista de subtítulos, el retraso de subtítulos y la velocidad que eliges para cada serie y los usa en los siguientes episodios cuando existen.",
   "playerTracks.forgot": "Elecciones de esta serie olvidadas",
   "playerTracks.rewind": "Retroceder muestra los subtítulos",
   "playerTracks.rewindHint": "Con los subtítulos desactivados, retroceder los muestra durante 10 segundos.",
@@ -2435,5 +2435,8 @@
   "playerTracks.menuBookmark": "Añadir marcador",
   "playerTracks.keyBookmark": "Añadir un marcador en este momento",
   "playerTracks.keySubLine": "Línea de subtítulos anterior / siguiente",
-  "playerTracks.keySubSync": "Subtítulos: esta línea / la siguiente empieza ahora"
+  "playerTracks.keySubSync": "Subtítulos: esta línea / la siguiente empieza ahora",
+  "undo.undo": "Deshacer",
+  "undo.removedFromList": "{title} quitado de tu lista",
+  "undo.removedDownload": "Descarga quitada: {name}"
 }

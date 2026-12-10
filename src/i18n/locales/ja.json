@@ -2243,7 +2243,7 @@
   "playerTracks.noLines": "移動できる字幕の行がありません",
   "playerTracks.turnOnFirst": "先に字幕をオンにしてください",
   "playerTracks.forget": "この作品の選択を忘れる",
-  "playerTracks.forgetHint": "Anix は作品ごとに選んだ音声トラック、字幕トラック、字幕の遅延を覚えていて、次の話に同じものがあれば使います。",
+  "playerTracks.forgetHint": "Anix は作品ごとに選んだ音声トラック、字幕トラック、字幕の遅延、再生速度を覚えていて、次の話に同じものがあれば使います。",
   "playerTracks.forgot": "この作品の選択を忘れました",
   "playerTracks.rewind": "巻き戻すと字幕を表示",
   "playerTracks.rewindHint": "字幕がオフのとき、巻き戻すと 10 秒間だけ字幕を表示します。",
@@ -2259,5 +2259,8 @@
   "playerTracks.menuBookmark": "ブックマークを追加",
   "playerTracks.keyBookmark": "この時点にブックマークを追加",
   "playerTracks.keySubLine": "前 / 次の字幕の行",
-  "playerTracks.keySubSync": "字幕: この行 / 次の行を今に合わせる"
+  "playerTracks.keySubSync": "字幕: この行 / 次の行を今に合わせる",
+  "undo.undo": "元に戻す",
+  "undo.removedFromList": "{title} をリストから外しました",
+  "undo.removedDownload": "ダウンロードを削除しました: {name}"
 }

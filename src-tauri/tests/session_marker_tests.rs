@@ -224,3 +224,30 @@ fn a_non_utf8_user_value_is_read_as_the_users_and_left_alone() {
     assert_eq!(dmabuf_env(text.as_deref(), None, false), DmabufEnv::User);
     assert_eq!(env_text(None), None);
 }
+
+#[test]
+fn another_running_is_false_without_a_living_owner() {
+    use anix_lib::system::session_marker::another_running;
+    let dir = scratch("owner-none");
+    assert!(!another_running(&dir), "no marker, no owner");
+    std::fs::write(dir.join(FILE_NAME), format!("{} 0 -", std::process::id())).unwrap();
+    assert!(!another_running(&dir), "this process's own marker is not another Anix");
+    std::fs::write(dir.join(FILE_NAME), "4194300 0 -").unwrap();
+    assert!(!another_running(&dir), "a pid that is gone or not Anix");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn another_running_is_true_while_a_process_named_anix_owns_the_marker() {
+    use anix_lib::system::session_marker::another_running;
+    let dir = scratch("owner-live");
+    let fake = dir.join("anix");
+    std::fs::copy("/bin/sleep", &fake).unwrap();
+    let mut child = std::process::Command::new(&fake).arg("30").spawn().unwrap();
+    std::fs::write(dir.join(FILE_NAME), format!("{} 0 -", child.id())).unwrap();
+    let running = another_running(&dir);
+    let _ = child.kill();
+    let _ = child.wait();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(running, "a second launch must see the first instance");
+}

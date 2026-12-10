@@ -378,6 +378,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), AppError> {
     crate::bookmarks::create_tables(&mut tx).await?;
     migrate_watchlist_status(&mut tx).await?;
     migrate_watchlist_episodes(&mut tx).await?;
+    migrate_schedule_cache_hide_adult(&mut tx).await?;
     migrate_download_languages(&mut tx).await?;
     migrate_playlist_rule(&mut tx).await?;
 
@@ -1098,6 +1099,21 @@ async fn migrate_watchlist_status(conn: &mut SqliteConnection) -> Result<(), App
     Ok(())
 }
 
+/// A cached schedule is only right for the hide-adult setting it was fetched under.
+async fn migrate_schedule_cache_hide_adult(conn: &mut SqliteConnection) -> Result<(), AppError> {
+    let has = sqlx::query("PRAGMA table_info(schedule_cache)")
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .any(|r| r.get::<String, _>("name") == "hide_adult");
+    if !has {
+        sqlx::query("ALTER TABLE schedule_cache ADD COLUMN hide_adult INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
 /// 1.4.2: the episode count of a library entry, kept past the details cache's row limit.
 async fn migrate_watchlist_episodes(conn: &mut SqliteConnection) -> Result<(), AppError> {
     let has = sqlx::query("PRAGMA table_info(watchlist)")
@@ -1676,13 +1692,15 @@ pub async fn get_cached_schedule(
     pool: &SqlitePool,
     from_ts: i64,
     to_ts: i64,
+    hide_adult: bool,
 ) -> Result<Option<Vec<AiringEntry>>, AppError> {
     let now = current_unix_timestamp();
     let row = sqlx::query(
-        "SELECT data, cached_at FROM schedule_cache WHERE from_ts = ?1 AND to_ts = ?2",
+        "SELECT data, cached_at FROM schedule_cache WHERE from_ts = ?1 AND to_ts = ?2 AND hide_adult = ?3",
     )
     .bind(from_ts)
     .bind(to_ts)
+    .bind(hide_adult)
     .fetch_optional(pool)
     .await?;
 
@@ -1706,6 +1724,7 @@ pub async fn cache_schedule(
     from_ts: i64,
     to_ts: i64,
     entries: &[AiringEntry],
+    hide_adult: bool,
 ) -> Result<(), AppError> {
     let now = current_unix_timestamp();
     let json_data = serde_json::to_string(entries)
@@ -1720,17 +1739,19 @@ pub async fn cache_schedule(
 
     sqlx::query(
         r#"
-        INSERT INTO schedule_cache (from_ts, to_ts, data, cached_at)
-        VALUES (?1, ?2, ?3, ?4)
+        INSERT INTO schedule_cache (from_ts, to_ts, data, cached_at, hide_adult)
+        VALUES (?1, ?2, ?3, ?4, ?5)
         ON CONFLICT(from_ts, to_ts) DO UPDATE SET
             data = excluded.data,
-            cached_at = excluded.cached_at
+            cached_at = excluded.cached_at,
+            hide_adult = excluded.hide_adult
         "#,
     )
     .bind(from_ts)
     .bind(to_ts)
     .bind(json_data)
     .bind(now)
+    .bind(hide_adult)
     .execute(&mut *tx)
     .await?;
 

@@ -110,8 +110,8 @@ async fn only_a_whole_week_is_cached_and_saved_for_offline_use() {
     keep_schedule(&pool, 0, 100_000, &partial).await;
     keep_schedule(&pool, 0, 200_000, &complete).await;
     // Assert
-    assert!(db::get_cached_schedule(&pool, 0, 100_000).await.unwrap().is_none());
+    assert!(db::get_cached_schedule(&pool, 0, 100_000, false).await.unwrap().is_none());
     assert!(offline::load(&pool, offline::Kind::Schedule, "0-100000").await.unwrap().is_none());
-    assert!(db::get_cached_schedule(&pool, 0, 200_000).await.unwrap().is_some());
+    assert!(db::get_cached_schedule(&pool, 0, 200_000, false).await.unwrap().is_some());
     assert!(offline::load(&pool, offline::Kind::Schedule, "0-200000").await.unwrap().is_some());
 }

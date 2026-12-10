@@ -726,9 +726,9 @@ async fn schedule_cache_serves_fresh_rows_and_deletes_expired_ones_on_write() {
     let entries: Vec<AiringEntry> = Vec::new();
     let now = db::current_unix_timestamp();
 
-    db::cache_schedule(&pool, 100, 200, &entries).await.unwrap();
-    assert!(db::get_cached_schedule(&pool, 100, 200).await.unwrap().is_some());
-    assert!(db::get_cached_schedule(&pool, 100, 201).await.unwrap().is_none());
+    db::cache_schedule(&pool, 100, 200, &entries, false).await.unwrap();
+    assert!(db::get_cached_schedule(&pool, 100, 200, false).await.unwrap().is_some());
+    assert!(db::get_cached_schedule(&pool, 100, 201, false).await.unwrap().is_none());
 
     // Three windows from earlier days: two expired, one still inside the TTL.
     for (from_ts, age) in [(1, db::SCHEDULE_CACHE_TTL_S + 10), (2, 5 * 86_400), (3, db::SCHEDULE_CACHE_TTL_S - 60)] {
@@ -743,10 +743,10 @@ async fn schedule_cache_serves_fresh_rows_and_deletes_expired_ones_on_write() {
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM schedule_cache").await, 4);
 
     // An expired row is not served even before it is deleted.
-    assert!(db::get_cached_schedule(&pool, 1, 2).await.unwrap().is_none());
-    assert!(db::get_cached_schedule(&pool, 3, 4).await.unwrap().is_some());
+    assert!(db::get_cached_schedule(&pool, 1, 2, false).await.unwrap().is_none());
+    assert!(db::get_cached_schedule(&pool, 3, 4, false).await.unwrap().is_some());
 
-    db::cache_schedule(&pool, 300, 400, &entries).await.unwrap();
+    db::cache_schedule(&pool, 300, 400, &entries, false).await.unwrap();
 
     let left: Vec<i64> = sqlx::query("SELECT from_ts FROM schedule_cache ORDER BY from_ts")
         .fetch_all(&pool)
@@ -1242,4 +1242,17 @@ async fn bookmarks_table_is_added_to_an_older_database_without_losing_rows() {
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM episode_bookmarks").await, 1);
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM watch_history").await, 1);
     pool.close().await;
+}
+
+#[tokio::test]
+async fn a_cached_schedule_is_served_only_under_the_hide_adult_setting_it_was_made_with() {
+    // Arrange: a window cached while adult titles were shown
+    let pool = memory_db().await;
+    db::cache_schedule(&pool, 10, 20, &[], false).await.unwrap();
+    // Act / Assert
+    assert!(db::get_cached_schedule(&pool, 10, 20, false).await.unwrap().is_some());
+    assert!(db::get_cached_schedule(&pool, 10, 20, true).await.unwrap().is_none());
+    db::cache_schedule(&pool, 10, 20, &[], true).await.unwrap();
+    assert!(db::get_cached_schedule(&pool, 10, 20, true).await.unwrap().is_some());
+    assert!(db::get_cached_schedule(&pool, 10, 20, false).await.unwrap().is_none());
 }

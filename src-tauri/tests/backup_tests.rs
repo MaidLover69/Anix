@@ -343,3 +343,16 @@ async fn restoring_bookmarks_adds_the_missing_ones_and_keeps_the_profiles_own() 
     backup::restore(&target.pool, &target.settings_path(), &made, None).await.unwrap();
     assert_eq!(count(&target.pool, "episode_bookmarks").await, 3);
 }
+
+#[test]
+fn writing_a_backup_file_leaves_no_temporary_file_and_replaces_the_old_one() {
+    let dir = std::env::temp_dir().join(format!("anix-backup-write-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("anix-backup.json.gz");
+    std::fs::write(&target, b"old").unwrap();
+    anix_lib::commands::playlists::write_atomic(&target, b"new").unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"new");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

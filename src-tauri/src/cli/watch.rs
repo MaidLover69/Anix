@@ -52,6 +52,11 @@ impl Title {
 pub trait Lookup: Send + Sync {
     async fn search(&self, query: &str) -> Result<Vec<Title>, AppError>;
     async fn title(&self, id: i64) -> Result<Title, AppError>;
+    /// True only when the catalogue says the title has finished airing, so its episode total
+    /// counts as aired. Unknown means false.
+    async fn finished(&self, _id: i64) -> bool {
+        false
+    }
 }
 
 /// The app's catalogue with its fallbacks.
@@ -106,6 +111,13 @@ impl Lookup for LiveLookup {
             mal_id: hint.id_mal,
             released: crate::commands::providers::released_episode_cap(details["status"].as_str(), next).map(|n| n as i32),
         })
+    }
+
+    async fn finished(&self, id: i64) -> bool {
+        match self.0.details(id).await {
+            Ok(details) => details.value["status"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("FINISHED")),
+            Err(_) => false,
+        }
     }
 }
 

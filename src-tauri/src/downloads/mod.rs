@@ -467,14 +467,25 @@ pub fn work_file_path(dir: &Path, record: &DownloadRecord, role: &str) -> PathBu
 /// downloads tagged `keep` (see [`work_tag`]). The HLS segment folder is the only directory
 /// removed. Returns how many entries were removed. Only call it while no download is running.
 pub fn remove_stale_part_files(dir: &Path, keep: &[String]) -> usize {
-    stale_part_files(dir, keep, 0, None)
+    stale_part_files(dir, keep, &[], 0, None)
+}
+
+/// [`remove_stale_part_files`] that also keeps the files of the rows in `owned` (`(work tag,
+/// owner token)`), asking at the moment each file would go whether its owner still lives.
+pub fn remove_stale_part_files_owned(dir: &Path, keep: &[String], owned: &[(String, String)]) -> usize {
+    stale_part_files(dir, keep, owned, 0, None)
+}
+
+/// `(work tag, owner token)` of every download a command-line run owns.
+pub async fn owned_work_tags(pool: &SqlitePool) -> Result<Vec<(String, String)>, AppError> {
+    Ok(db::list_download_owners(pool).await?.into_iter().map(|(id, owner)| (work_tag(&id), owner)).collect())
 }
 
 /// How many folders below the download folder hold working files: `<title>/Episode NN`.
 const WORK_DEPTH: u32 = 2;
 
 /// `skip` is a folder left alone with everything in it (the current download folder).
-fn stale_part_files(dir: &Path, keep: &[String], depth: u32, skip: Option<&Path>) -> usize {
+fn stale_part_files(dir: &Path, keep: &[String], owned: &[(String, String)], depth: u32, skip: Option<&Path>) -> usize {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return 0,
@@ -483,7 +494,8 @@ fn stale_part_files(dir: &Path, keep: &[String], depth: u32, skip: Option<&Path>
     // A big direct file also keeps its part files (`….download.p<N>.anix-part`, see
     // `engine::part_path`), which hold its bytes until they are joined at the end.
     let kept = |name: &str| {
-        keep.iter().any(|tag| {
+        let live = owned.iter().filter(|(_, owner)| owner_is_alive(owner)).map(|(tag, _)| tag);
+        keep.iter().chain(live).any(|tag| {
             RESUME_ROLES.iter().any(|role| {
                 let file = format!(".{}.{}", tag, role);
                 name.ends_with(&format!("{}{}", file, PART_SUFFIX))
@@ -504,7 +516,7 @@ fn stale_part_files(dir: &Path, keep: &[String], depth: u32, skip: Option<&Path>
             continue;
         }
         if !is_part && is_dir && depth < WORK_DEPTH {
-            let inner = stale_part_files(&entry.path(), keep, depth + 1, skip);
+            let inner = stale_part_files(&entry.path(), keep, owned, depth + 1, skip);
             if inner > 0 {
                 // A folder the clean-up emptied (a cancelled new download) goes too.
                 let _ = std::fs::remove_dir(entry.path());
@@ -563,7 +575,7 @@ pub fn remove_part_files_in_old_dirs(list: &Path, current: &Path) -> usize {
             continue;
         }
         if dir.is_dir() {
-            removed += stale_part_files(dir, &[], 0, Some(current));
+            removed += stale_part_files(dir, &[], &[], 0, Some(current));
         } else {
             still.push(line);
         }
@@ -977,7 +989,9 @@ impl std::fmt::Display for FfmpegError {
 
 fn ffmpeg_command() -> tokio::process::Command {
     let mut cmd = tokio::process::Command::from(sanitized_command("ffmpeg"));
-    cmd.stdin(Stdio::null()).kill_on_drop(true);
+    // Its own process group, so a Ctrl+C in the terminal reaches only the process that started it,
+    // which then stops ffmpeg itself.
+    cmd.stdin(Stdio::null()).kill_on_drop(true).process_group(0);
     // kill_on_drop does not run when the app exits; the kernel then ends ffmpeg instead
     // of leaving it writing a download nobody will finish.
     #[cfg(target_os = "linux")]
@@ -2381,6 +2395,8 @@ where
         Some(Err(message)) if keeps_partial_files_after(message) => {
             work.remove_where(|path| !is_resume_file(path)).await
         }
+        // A command-line run that is stopped leaves what it fetched, as a quit of the app does.
+        None if KEEP_ON_CANCEL.load(Ordering::SeqCst) => work.remove_where(|path| !is_resume_file(path)).await,
         _ => work.remove_all().await,
     }
     work.prune_folders();
@@ -2508,6 +2524,8 @@ struct ActiveDownload {
 
 static ACTIVE: Lazy<Mutex<HashMap<String, ActiveDownload>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static QUEUE_WAKE: Lazy<Notify> = Lazy::new(Notify::new);
+/// Set by a command-line run that is stopping: cancelled jobs keep their resumable files.
+static KEEP_ON_CANCEL: AtomicBool = AtomicBool::new(false);
 static QUEUE_STARTED: AtomicBool = AtomicBool::new(false);
 static RECONCILED: AtomicBool = AtomicBool::new(false);
 
@@ -2656,18 +2674,18 @@ pub async fn reconcile_on_startup(pool: &SqlitePool) -> Result<(), AppError> {
 
     // Queued rows keep what they had fetched, so they resume instead of starting over; so do the
     // rows a live command-line run is working on.
-    let owned: Vec<String> = db::list_download_owners(pool).await?.into_iter().map(|(id, _)| id).collect();
+    let owned = owned_work_tags(pool).await?;
     let keep: Vec<String> = db::get_all_downloads(pool)
         .await?
         .iter()
-        .filter(|r| r.status == db::STATUS_QUEUED || owned.contains(&r.id))
+        .filter(|r| r.status == db::STATUS_QUEUED)
         .map(|r| work_tag(&r.id))
         .collect();
     let removed = tokio::task::spawn_blocking(move || {
         let dir = get_download_dir()?;
         // Folders the user has moved downloads away from keep no partials either.
         let old = db::get_app_dir().map(|app| remove_part_files_in_old_dirs(&app.join(WORK_DIRS_FILE), &dir));
-        Ok::<_, AppError>(remove_stale_part_files(&dir, &keep) + old.unwrap_or(0))
+        Ok::<_, AppError>(remove_stale_part_files_owned(&dir, &keep, &owned) + old.unwrap_or(0))
     })
     .await
         .map_err(|e| AppError::Other(e.to_string()))??;
@@ -2756,34 +2774,72 @@ pub fn spawn_queue_under(pool: SqlitePool, lookup: LookupFn, root: PathBuf) {
 // Rows run by `anix --cli`
 // ---------------------------------------------------------------------------------------
 
-/// The start time of process `pid` in clock ticks since boot (`/proc/<pid>/stat`, field 22).
-fn process_start(pid: u32) -> Option<u64> {
-    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?;
-    // The name (field 2) is in brackets and may hold spaces; the fields after it do not.
-    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+/// Where the owner lock files live: in the data folder, which every Anix process of the user
+/// shares (a Flatpak run has its own process ids, so `/proc` cannot tell who is alive).
+fn owners_dir() -> Option<PathBuf> {
+    db::get_app_dir().ok().map(|dir| dir.join("downloads").join("owners"))
 }
 
-/// Names a process in a download row: its pid and start time, so a pid reused by another
-/// process later does not look like the owner.
-pub fn process_owner(pid: u32) -> Option<String> {
-    process_start(pid).map(|start| format!("{}:{}", pid, start))
+/// An owner token is 32 lowercase hex digits; anything else (an older `pid:start` value) names
+/// no lock file and counts as a dead owner.
+fn is_owner_token(owner: &str) -> bool {
+    owner.len() == 32 && owner.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The owner mark of this process.
-pub fn this_process_owner() -> String {
-    process_owner(std::process::id()).unwrap_or_else(|| format!("{}:0", std::process::id()))
+fn owner_lock_path(token: &str) -> Option<PathBuf> {
+    is_owner_token(token).then(|| owners_dir().map(|dir| dir.join(format!("{}.lock", token)))).flatten()
 }
 
-/// Whether the process an owner mark names still runs.
+/// What a command-line run holds for as long as it owns download rows: an exclusive `flock` on
+/// `<data>/downloads/owners/<token>.lock`. The token is the rows' owner value. The lock goes
+/// with the process, however it ends, and the file is removed when this is dropped.
+#[derive(Debug)]
+pub struct OwnerLock {
+    token: String,
+    path: PathBuf,
+    _lock: crate::system::background::Lock,
+}
+
+impl OwnerLock {
+    pub fn acquire() -> std::io::Result<Self> {
+        let dir = owners_dir().ok_or_else(|| std::io::Error::other("no data folder"))?;
+        std::fs::create_dir_all(&dir)?;
+        let token = crate::system::random::hex(16)?;
+        let path = dir.join(format!("{}.lock", token));
+        let lock = crate::system::background::try_lock(&path)?.ok_or_else(|| std::io::Error::other("a new owner lock was already held"))?;
+        // For display only (the pid may belong to another namespace).
+        let _ = std::fs::write(&path, std::process::id().to_string());
+        Ok(Self { token, path, _lock: lock })
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+}
+
+impl Drop for OwnerLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Whether the run an owner token names still lives: its lock file exists and cannot be taken.
+/// A missing file, or one nobody holds, means it is gone; a leftover file is removed.
 pub fn owner_is_alive(owner: &str) -> bool {
-    let Some((pid, start)) = owner.split_once(':') else { return false };
-    let (Ok(pid), Ok(start)) = (pid.parse::<u32>(), start.parse::<u64>()) else { return false };
-    process_start(pid) == Some(start)
+    let Some(path) = owner_lock_path(owner) else { return false };
+    if !path.exists() {
+        return false;
+    }
+    if crate::system::background::is_held(&path) {
+        return true;
+    }
+    let _ = std::fs::remove_file(&path);
+    false
 }
 
-/// The pid inside an owner mark.
+/// The pid a live owner wrote into its lock file, for messages.
 pub fn owner_pid(owner: &str) -> Option<u32> {
-    owner.split_once(':')?.0.parse().ok()
+    std::fs::read_to_string(owner_lock_path(owner)?).ok()?.trim().parse().ok()
 }
 
 /// Gives the rows of owners that no longer run back to the app's queue. Returns how many owners
@@ -2857,6 +2913,7 @@ pub async fn run_owned_queue(
             }
         }
     }
+    KEEP_ON_CANCEL.store(true, Ordering::SeqCst);
     let ids: Vec<String> = db::list_download_owners(&pool)
         .await
         .unwrap_or_default()

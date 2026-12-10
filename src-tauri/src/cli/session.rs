@@ -23,7 +23,7 @@ pub(crate) struct Ui {
     pub(crate) fzf: bool,
 }
 
-fn ask_line(prompt: &str) -> Option<String> {
+pub(super) fn ask_line(prompt: &str) -> Option<String> {
     print!("{}", prompt);
     let _ = std::io::stdout().flush();
     let mut line = String::new();
@@ -99,7 +99,7 @@ fn pick_audio(ui: &Ui, lang: &str, dub_default: bool) -> Option<bool> {
     choose(ui, lang, "cli_audio_word", "cli_prompt_audio", &[], &[sub, dub], Some(usize::from(dub_default))).map(|i| i == 1)
 }
 
-fn failure_exit(failure: &Failure) -> i32 {
+pub(super) fn failure_exit(failure: &Failure) -> i32 {
     out::error(&failure.message);
     failure.code
 }
@@ -130,20 +130,32 @@ fn wants_mark(lang: &str, mark: Mark, tty: bool, episode: f64) -> bool {
     }
 }
 
-struct Session<'a> {
-    deps: &'a Deps,
-    ui: &'a Ui,
-    out: Out,
-    opts: &'a WatchOpts,
-    title: Title,
-    dub: bool,
+pub(super) struct Session<'a> {
+    pub(super) deps: &'a Deps,
+    pub(super) ui: &'a Ui,
+    pub(super) out: Out,
+    pub(super) opts: &'a WatchOpts,
+    pub(super) title: Title,
+    pub(super) dub: bool,
     /// Episodes still to play; empty in the menu flow, where `next` is the following episode.
-    queue: Vec<u32>,
+    pub(super) queue: Vec<u32>,
     /// The queue was given on the command line (the menu's "next" stops when it runs out).
-    explicit: bool,
+    pub(super) explicit: bool,
+    /// Titles (with their episodes) that follow once `queue` is used up; `[n]ext` continues into them.
+    pub(super) then: Vec<(Title, Vec<u32>)>,
 }
 
 impl Session<'_> {
+    /// The next episode of the queue, moving on to the next title when this one's is used up.
+    fn advance(&mut self) -> Option<u32> {
+        if self.queue.is_empty() && !self.then.is_empty() {
+            let (title, episodes) = self.then.remove(0);
+            self.title = title;
+            self.queue = episodes;
+        }
+        (!self.queue.is_empty()).then(|| self.queue.remove(0))
+    }
+
     async fn play_one(&self, episode: u32) -> Result<(), Failure> {
         let lang = i18n::current();
         let (player, program) = player_for(self.opts);
@@ -181,7 +193,7 @@ impl Session<'_> {
     }
 
     /// Plays `first`, then whatever the queue or the menu asks for.
-    async fn run(mut self, first: u32) -> i32 {
+    pub(super) async fn run(mut self, first: u32) -> i32 {
         let lang = i18n::current();
         let mut current = first;
         loop {
@@ -189,9 +201,8 @@ impl Session<'_> {
                 return failure_exit(&failure);
             }
             if !self.ui.tty || self.out.json {
-                match self.queue.first().copied() {
+                match self.advance() {
                     Some(next) => {
-                        self.queue.remove(0);
                         current = next;
                         continue;
                     }
@@ -201,11 +212,8 @@ impl Session<'_> {
             let last = self.title.last_episode().unwrap_or(u32::MAX);
             let Some(line) = ask_line(i18n::text(lang, "cli_after_menu")) else { return EXIT_OK };
             match pick::parse_after(&line) {
-                After::Next => match self.queue.first().copied() {
-                    Some(next) => {
-                        self.queue.remove(0);
-                        current = next;
-                    }
+                After::Next => match self.advance() {
+                    Some(next) => current = next,
                     None if self.explicit || current >= last => return EXIT_OK,
                     None => current += 1,
                 },
@@ -225,7 +233,7 @@ impl Session<'_> {
 
 /// Before any catalogue request: with no extension there is nothing to play, and no reason to ask
 /// the network. The exit code when there is none.
-fn require_extension(deps: &Deps) -> Option<i32> {
+pub(super) fn require_extension(deps: &Deps) -> Option<i32> {
     if !deps.manager().provider_names().is_empty() {
         return None;
     }
@@ -284,7 +292,7 @@ async fn play_command(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes: 
     let dub = if opts.dub || !ui.tty || episodes.is_some() { opts.dub } else { match pick_audio(ui, lang, false) { Some(d) => d, None => return EXIT_OK } };
     let mut queue = queue;
     let first = queue.remove(0);
-    Session { deps, ui, out, opts, title, dub, queue, explicit }.run(first).await
+    Session { deps, ui, out, opts, title, dub, queue, explicit, then: Vec::new() }.run(first).await
 }
 
 async fn interactive(deps: &Deps, ui: &Ui, out: Out, query: Option<String>, opts: &WatchOpts) -> i32 {
@@ -334,7 +342,7 @@ async fn continue_command(deps: &Deps, ui: &Ui, out: Out, opts: &WatchOpts) -> i
         return EXIT_NOT_FOUND;
     };
     let dub = opts.dub || entry.category == "dub";
-    Session { deps, ui, out, opts, title, dub, queue: Vec::new(), explicit: false }.run(episode).await
+    Session { deps, ui, out, opts, title, dub, queue: Vec::new(), explicit: false, then: Vec::new() }.run(episode).await
 }
 
 fn list_command(out: Out, lang: &str, rows: Result<Vec<Value>, crate::error::AppError>, empty_key: &str, line: impl Fn(&Value) -> String) -> i32 {
@@ -385,5 +393,9 @@ pub async fn run(command: Watch, out: Out) -> i32 {
         Watch::Continue { opts } => continue_command(&deps, &fzf_for(&opts), out, &opts).await,
         Watch::Play { target, episodes, opts } => play_command(&deps, &fzf_for(&opts), out, target, episodes, &opts).await,
         Watch::Interactive { query, opts } => interactive(&deps, &fzf_for(&opts), out, query, &opts).await,
+        Watch::New { opts } => super::new_episodes::run(&deps, &fzf_for(&opts), out, &opts).await,
+        Watch::Download { target, episodes, opts } => super::download::run(&deps, &fzf_for(&opts), out, target, episodes, &opts).await,
+        Watch::Downloads(command) => super::download::manage(&deps, out, command).await,
+        Watch::MarkEpisodes { target, episodes, watched, opts } => super::mark::run(&deps, &fzf_for(&opts), out, target, episodes, watched, &opts).await,
     }
 }

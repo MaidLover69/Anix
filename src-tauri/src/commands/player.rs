@@ -280,7 +280,9 @@ pub async fn fetch_subtitle_files(subtitles: &[ExternalSubtitle], referer: Optio
                 tokio::fs::read(local).await.ok()?
             } else {
                 let url = validate_media_url(&sub.url).ok()?;
-                crate::clients::net_guard::check_public_url(&url::Url::parse(&url).ok()?).ok()?;
+                let target = url::Url::parse(&url).ok()?;
+                crate::clients::net_guard::check_public_url(&target).ok()?;
+                crate::clients::net_guard::check_proxied_target(&target).await.ok()?;
                 let mut request = client.get(&url).timeout(std::time::Duration::from_secs(20));
                 if let Some(r) = referer {
                     request = request.header("Referer", r);

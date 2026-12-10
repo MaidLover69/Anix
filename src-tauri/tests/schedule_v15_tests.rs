@@ -95,3 +95,23 @@ async fn a_week_cut_off_at_the_page_limit_is_marked_partial() {
     assert!(served.partial);
     assert_eq!(served.value.len(), 20 * 50);
 }
+
+#[tokio::test]
+async fn only_a_whole_week_is_cached_and_saved_for_offline_use() {
+    use anix_lib::commands::schedule::keep_schedule;
+    use anix_lib::{db, offline};
+    // Arrange: one week cut off at the page limit, one read completely.
+    let cut = FakeServer::start(|request| (200, page_body(request).replace("\"hasNextPage\":false", "\"hasNextPage\":true")));
+    let whole = FakeServer::start(|request| (200, page_body(request)));
+    let partial = catalogue_on(&cut, Duration::from_secs(15)).schedule(0, 100_000, false).await.unwrap();
+    let complete = catalogue_on(&whole, Duration::from_secs(15)).schedule(0, 200_000, false).await.unwrap();
+    let pool = db::init_db_in_memory().await.unwrap();
+    // Act
+    keep_schedule(&pool, 0, 100_000, &partial).await;
+    keep_schedule(&pool, 0, 200_000, &complete).await;
+    // Assert
+    assert!(db::get_cached_schedule(&pool, 0, 100_000).await.unwrap().is_none());
+    assert!(offline::load(&pool, offline::Kind::Schedule, "0-100000").await.unwrap().is_none());
+    assert!(db::get_cached_schedule(&pool, 0, 200_000).await.unwrap().is_some());
+    assert!(offline::load(&pool, offline::Kind::Schedule, "0-200000").await.unwrap().is_some());
+}

@@ -107,11 +107,39 @@ async fn only_a_whole_week_is_cached_and_saved_for_offline_use() {
     let complete = catalogue_on(&whole, Duration::from_secs(15)).schedule(0, 200_000, false).await.unwrap();
     let pool = db::init_db_in_memory().await.unwrap();
     // Act
-    keep_schedule(&pool, 0, 100_000, &partial).await;
-    keep_schedule(&pool, 0, 200_000, &complete).await;
+    keep_schedule(&pool, 0, 100_000, &partial, false).await;
+    keep_schedule(&pool, 0, 200_000, &complete, false).await;
     // Assert
     assert!(db::get_cached_schedule(&pool, 0, 100_000, false).await.unwrap().is_none());
     assert!(offline::load(&pool, offline::Kind::Schedule, "0-100000").await.unwrap().is_none());
     assert!(db::get_cached_schedule(&pool, 0, 200_000, false).await.unwrap().is_some());
     assert!(offline::load(&pool, offline::Kind::Schedule, "0-200000").await.unwrap().is_some());
+}
+
+#[test]
+fn saved_schedules_are_served_only_under_the_hide_adult_setting_they_were_made_with() {
+    use anix_lib::commands::schedule::{offline_key, saved_for_setting};
+    let saved = vec![
+        (offline_key(0, 10, false), json!([]), 1),
+        (offline_key(0, 10, true), json!([]), 2),
+    ];
+    let shown = saved_for_setting(saved.clone(), false);
+    let hidden = saved_for_setting(saved, true);
+    assert_eq!(shown.iter().map(|s| s.2).collect::<Vec<_>>(), vec![1]);
+    assert_eq!(hidden.iter().map(|s| s.2).collect::<Vec<_>>(), vec![2]);
+    assert_eq!(offline_key(0, 10, false), "0-10");
+}
+
+#[tokio::test]
+async fn a_schedule_kept_under_hide_adult_is_cached_and_saved_under_that_setting() {
+    use anix_lib::commands::schedule::{keep_schedule, offline_key};
+    use anix_lib::{db, offline};
+    let whole = FakeServer::start(|request| (200, page_body(request)));
+    let served = catalogue_on(&whole, Duration::from_secs(15)).schedule(0, 100_000, true).await.unwrap();
+    let pool = db::init_db_in_memory().await.unwrap();
+    keep_schedule(&pool, 0, 100_000, &served, true).await;
+    assert!(db::get_cached_schedule(&pool, 0, 100_000, true).await.unwrap().is_some());
+    assert!(db::get_cached_schedule(&pool, 0, 100_000, false).await.unwrap().is_none());
+    assert!(offline::load(&pool, offline::Kind::Schedule, &offline_key(0, 100_000, true)).await.unwrap().is_some());
+    assert!(offline::load(&pool, offline::Kind::Schedule, &offline_key(0, 100_000, false)).await.unwrap().is_none());
 }

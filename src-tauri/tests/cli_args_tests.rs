@@ -196,7 +196,7 @@ fn episode_lists_parse() {
 
 #[test]
 fn bad_episode_lists_are_refused() {
-    for spec in ["", " ", "0", "a", "1-", "-3", "5-1", "1,,2", "1-2-3", "1.5", "10001", "1-99999999", "all,1"] {
+    for spec in ["", " ", "0", "a", "1-", "-3", "5-1", "1,,2", "1-2-3", "1.5", "10001", "1-99999999", "all,1", "+3", "1,+3", "+3-5"] {
         assert!(episodes::parse(spec).is_err(), "{:?} should be refused", spec);
     }
 }
@@ -239,18 +239,29 @@ fn bad_input_is_a_usage_error_with_a_usage_line() {
     }
 }
 
+/// A new empty folder under the temp dir, unique to this call (process id and a counter), so
+/// tests running side by side never share or delete each other's folder.
+fn unique_dir(what: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("anix-cli-args-{}-{}-{}", what, std::process::id(), n));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
 /// Runs the binary with a clean environment and a throwaway home, so it can never open the
 /// user's real data even if an argument form starts doing more than parsing.
 fn anix(args: &[&str]) -> std::process::Output {
-    let home = std::env::temp_dir().join(format!("anix-cli-args-{}", std::process::id()));
-    std::fs::create_dir_all(&home).expect("temp home");
-    Process::new(env!("CARGO_BIN_EXE_anix"))
+    let home = unique_dir("home");
+    let output = Process::new(env!("CARGO_BIN_EXE_anix"))
         .args(args)
         .env_clear()
         .env("HOME", &home)
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .output()
-        .expect("anix runs")
+        .expect("anix runs");
+    let _ = std::fs::remove_dir_all(&home);
+    output
 }
 
 #[test]
@@ -272,14 +283,13 @@ fn the_binary_answers_help_and_version_with_exit_0() {
 
 #[test]
 fn history_and_continue_on_an_empty_scratch_profile() {
-    let dir = std::env::temp_dir().join(format!("anix-cli-args-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = unique_dir("profile");
     let profile = dir.to_str().unwrap();
     let out = anix(&["--cli", "--profile", profile, "history", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
     let out = anix(&["--cli", "--profile", profile, "continue"]);
-    assert_eq!(out.status.code(), Some(3), "nothing to continue is exit 3");
+    assert_eq!(out.status.code(), Some(5), "continue checks for an extension before anything else");
     let out = anix(&["--cli", "--profile", profile, "play", "x", "-e", "1"]);
     assert_eq!(out.status.code(), Some(5), "no extension is enabled in a fresh profile");
     std::fs::remove_dir_all(&dir).unwrap();

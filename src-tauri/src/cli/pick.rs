@@ -54,6 +54,19 @@ pub fn parse_after(line: &str) -> After {
     }
 }
 
+/// How a line answers a yes/no question: empty is yes; `None` when it is neither word list's
+/// (each list is comma separated, compared in lower case).
+pub fn parse_yes_no(line: &str, yes_words: &str, no_words: &str) -> Option<bool> {
+    let answer = line.trim().to_lowercase();
+    let listed = |words: &str| words.split(',').any(|w| w == answer);
+    match answer.as_str() {
+        "" => Some(true),
+        _ if listed(no_words) => Some(false),
+        _ if listed(yes_words) => Some(true),
+        _ => None,
+    }
+}
+
 /// Whether to use fzf: installed, both ends terminals, and not switched off by `--no-fzf` or
 /// `ANIX_CLI_FZF=0`.
 pub fn use_fzf(no_fzf_flag: bool, env_value: Option<&str>, both_terminals: bool, installed: bool) -> bool {
@@ -79,6 +92,8 @@ pub fn fzf_args(prompt: &str, start: Option<usize>, multi: bool) -> Vec<String> 
         "--with-nth=2..".to_string(),
         "--height=40%".to_string(),
         "--reverse".to_string(),
+        // Without --sync the preselect below can fire before the list has loaded.
+        "--sync".to_string(),
     ];
     if multi {
         args.push("--multi".to_string());
@@ -131,7 +146,8 @@ pub fn pick_numbered(
 }
 
 /// Starts fzf through the app's sanitized command (an AppImage's own library paths must not
-/// reach it) and returns the chosen indexes. `Ok(None)` when fzf could not run or failed, so the
+/// reach it) and returns the chosen indexes. `Ok(None)` when fzf could not run or failed (exit 2 is an
+/// fzf too old for an option), so the
 /// caller falls back to the numbered prompt; `Ok(Some(empty))` when the user cancelled.
 pub fn run_fzf(prompt: &str, items: &[String], start: Option<usize>, multi: bool) -> Option<Vec<usize>> {
     use std::process::Stdio;

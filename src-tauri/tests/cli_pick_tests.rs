@@ -2,7 +2,7 @@
 //! how its answer is read, when it is used). Real fzf is a manual check.
 
 use anix_lib::cli::pick::{
-    fzf_args, fzf_input, fzf_parse, parse_after, parse_choice, pick_numbered, use_fzf, After, Choice,
+    fzf_args, fzf_input, fzf_parse, parse_after, parse_choice, parse_yes_no, pick_numbered, use_fzf, After, Choice,
 };
 use std::io::Cursor;
 
@@ -73,6 +73,7 @@ fn fzf_answers_become_zero_based_indexes() {
 fn fzf_options_hide_the_number_column_and_start_on_the_default() {
     let args = fzf_args("Episode", Some(4), false);
     assert!(args.contains(&"--bind=start:pos(5)".to_string()));
+    assert!(args.contains(&"--sync".to_string()), "the preselect needs --sync to be reliable");
     assert!(args.contains(&"--with-nth=2..".to_string()));
     assert!(args.iter().any(|a| a == "--prompt=Episode> "));
     assert!(!args.contains(&"--multi".to_string()));
@@ -90,4 +91,23 @@ fn fzf_is_used_only_when_installed_on_terminals_and_not_switched_off() {
     assert!(use_fzf(false, Some("1"), true, true));
     assert!(!use_fzf(false, None, false, true), "a pipe on either end");
     assert!(!use_fzf(false, None, true, false), "not installed");
+}
+
+#[test]
+fn a_yes_no_answer_reads_every_language_and_defaults_to_yes() {
+    let langs = anix_lib::i18n::LANGUAGES;
+    for lang in langs {
+        let yes = anix_lib::i18n::text(lang, "cli_answer_yes");
+        let no = anix_lib::i18n::text(lang, "cli_answer_no");
+        assert_eq!(parse_yes_no("", yes, no), Some(true), "{lang}: empty is yes");
+        assert_eq!(parse_yes_no(" N \n", yes, no), Some(false), "{lang}: n");
+        assert_eq!(parse_yes_no("yes", yes, no), Some(true), "{lang}: yes");
+        assert_eq!(parse_yes_no("maybe", yes, no), None, "{lang}: unreadable");
+    }
+    let no_word = |lang: &str, word: &str| {
+        parse_yes_no(word, anix_lib::i18n::text(lang, "cli_answer_yes"), anix_lib::i18n::text(lang, "cli_answer_no"))
+    };
+    for (lang, word) in [("fr", "non"), ("ja", "いいえ"), ("ko", "아니오"), ("zh", "否"), ("pt", "não"), ("ru", "нет"), ("hi", "नहीं"), ("es", "no"), ("de", "nein"), ("ar", "لا"), ("it", "no")] {
+        assert_eq!(no_word(lang, word), Some(false), "{lang}: {word}");
+    }
 }

@@ -4,7 +4,7 @@
 
 use ego_tree::{NodeId, NodeRef};
 use scraper::{ElementRef, Html, Node, Selector};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 struct Document {
     html: Html,
@@ -115,10 +115,11 @@ impl DomStore {
             return Ok(Vec::new());
         };
         let mut found: Vec<NodeId> = Vec::new();
+        let mut seen: HashSet<NodeId> = HashSet::new();
         {
             let document = &*document;
             let mut push = |id: NodeId| {
-                if !found.contains(&id) {
+                if seen.insert(id) {
                     found.push(id);
                 }
             };

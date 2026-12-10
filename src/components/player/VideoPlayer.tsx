@@ -555,8 +555,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onEndedRef.current();
       }
     };
+    // Playing again (a replay after the end, or autoplay turned on) lets the next end advance.
+    const handlePlay = () => {
+      advanced.current = false;
+    };
     video.addEventListener('ended', handleEnded);
-    return () => video.removeEventListener('ended', handleEnded);
+    video.addEventListener('play', handlePlay);
+    return () => {
+      video.removeEventListener('ended', handleEnded);
+      video.removeEventListener('play', handlePlay);
+    };
   }, []);
 
   // The end card: from the ending's start (or the last seconds) until the episode is over.

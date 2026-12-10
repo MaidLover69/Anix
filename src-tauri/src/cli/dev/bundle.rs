@@ -25,12 +25,21 @@ fn last_log_lines() -> Vec<String> {
     lines[lines.len().saturating_sub(LOG_LINES)..].iter().map(|l| l.to_string()).collect()
 }
 
+/// The settings as Settings › Save report shows them: no account names, ids or logins.
+fn settings() -> Value {
+    let raw = super::config_dir()
+        .and_then(|dir| std::fs::read_to_string(dir.join("settings.json")).ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or_else(|| json!({}));
+    crate::diagnostics::report_settings(&raw)
+}
+
 pub async fn build() -> Value {
     let mut bundle = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "doctor": doctor::report(false).await,
         "paths": paths(),
-        "settings": super::settings().unwrap_or(Value::Null),
+        "settings": settings(),
         "log": last_log_lines(),
     });
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());

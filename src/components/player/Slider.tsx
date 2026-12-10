@@ -1,4 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+
+/** How long the preview stays after a key press moves the bar. */
+const KEY_PREVIEW_MS = 1200;
 
 interface SliderProps {
   value: number;
@@ -58,6 +61,8 @@ export const Slider: React.FC<SliderProps> = ({
   const [dragging, setDragging] = useState(false);
   // Value under a mouse pointer that is not pressed; null when it is away.
   const [hover, setHover] = useState<number | null>(null);
+  const keyTimerRef = useRef<number>();
+  useEffect(() => () => window.clearTimeout(keyTimerRef.current), []);
 
   const span = max - min;
   const usable = !disabled && span > 0;
@@ -126,6 +131,12 @@ export const Slider: React.FC<SliderProps> = ({
     next = clamp(snap(next));
     onChange(next);
     onCommit?.(next);
+    if (hoverLabel) {
+      // The preview follows the key press for a moment, like a pointer would.
+      setHover(next);
+      window.clearTimeout(keyTimerRef.current);
+      keyTimerRef.current = window.setTimeout(() => setHover(null), KEY_PREVIEW_MS);
+    }
   };
 
   const filled = `${fraction(value) * 100}%`;
@@ -146,6 +157,7 @@ export const Slider: React.FC<SliderProps> = ({
       onPointerCancel={endDrag}
       onPointerLeave={() => setHover(null)}
       onKeyDown={handleKeyDown}
+      onBlur={() => setHover(null)}
       className={`group/slider relative flex h-4 items-center touch-none rounded-sm ${
         usable ? 'cursor-pointer' : 'opacity-50'
       } ${className}`}

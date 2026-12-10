@@ -32,6 +32,10 @@ npx --no-install tauri dev          # the app with hot reload
 The full guide, with the repository map, architecture and every rule, is [AGENTS.md](AGENTS.md).
 Read it before larger changes.
 
+To try things without touching your own data, use a scratch profile: `anix --cli dev profile new /tmp/anix-test`,
+then pass `--profile /tmp/anix-test` to the app or the CLI. `anix --cli dev selftest` runs a quick offline check.
+AGENTS.md, section "Testing and debugging with `anix --cli dev`", lists all the tools.
+
 ## Before you open a pull request
 
 Run the checks that cover what you changed:

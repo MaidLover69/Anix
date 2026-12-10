@@ -197,6 +197,38 @@ Read [CONSTRAINTS.md](CONSTRAINTS.md) before you write code. It holds the qualit
   ```
   Commands: `settings`, `search`, `episodes`, `server`, `list`, `play`, `repo <link>`. JSON goes to stdout and plugin logs to stderr. Exit code 1 means the call failed; 2 means a usage error.
 
+## Testing and debugging with `anix --cli dev`
+
+`anix --cli dev …` (`src-tauri/src/cli/dev/`) sets up, drives, inspects and cleans up the app from the command
+line, in release builds too. Every `dev` command only reads, or writes inside a scratch profile. Output is English
+only; add `--json` for machine-readable output. `anix --cli dev <command> --help` shows each command's options.
+
+- **Profiles first.** `--profile <dir>` (or `ANIX_PROFILE`) puts the data, config and cache folders inside `<dir>`
+  (`src-tauri/src/profile.rs`). With a profile the app skips the single-instance hand-off and refuses the
+  release-check timer, autostart and the URL handler, which would reach the real login session. Never run the app
+  binary in a test without one: opening the database runs migrations. `dev profile new <dir>` makes a folder with
+  the `.anix-scratch` marker; `dev profile rm <dir>` deletes only marked folders. Commands that write (`seed`,
+  `app`) refuse a profile without the marker.
+- **Check:** `dev selftest [--net]` runs offline checks in its own temporary profile (database and an old layout,
+  settings and redaction, stream proxy, extension runtime with a built-in fixture, saved catalogue answer, player
+  command, libmpv, leftovers) and removes it; exit 0 when all pass.
+- **Inspect:** `dev doctor [--net]`, `dev paths`, `dev log [-f]`, `dev settings` (logins removed),
+  `dev db info|check|dump` (read-only), `dev bundle <file>` (gzip JSON for a bug report, redacted; look inside before
+  sharing it).
+- **Exercise one area:** `dev ext list|test|health|repo` (the `plugin_run` example's code, which stays a thin
+  wrapper), `dev catalogue search "<q>" [--source s] [--down a,b]` (outage simulation for that command only),
+  `dev schedule` (what the release checker would announce; writes nothing), `dev notify-test`. The exact player
+  command line: `anix --cli play <title> -e 1 --player print`.
+- **Sample data:** `dev seed history|watchlist|notices|bookmarks|downloads|library|crash-1|crash-2|rollback|all`
+  writes through the app's own code; no network. `crash-1`/`crash-2` set up a safe-mode start.
+- **Drive the real app:** `dev app start [--web-player] [--build <binary>]` starts WebKitWebDriver and Anix in the
+  scratch profile (needs a display) and records the processes in `<profile>/dev-app.json`; then `dev app go <route>`,
+  `eval '<js>'`, `invoke <command> '<json>'`, `shot <file.png>` (the page only: the embedded mpv picture is not in
+  it), and `dev app stop`, which stops only the recorded processes. One app per profile.
+- Exit codes of `--cli`: 0 ok, 1 failed, 2 usage, 3 not found, 4 needs Verify, 5 no extension, 6 no player.
+- A `dev` command must never write outside a scratch profile, print a login, start network traffic in `selftest`
+  without `--net`, or stop a process it did not start.
+
 ## Coding conventions
 
 - **Comments:** Rust files open with a `//!` module doc in plain English saying what the module does and why. UI paths are written like "Settings › System". Public items get `///` docs, and TS files a `/** */` header. Comment the *why*. Put units in constant names (`_S`, `_BYTES`) or use `Duration`. Do not leave `TODO`/`FIXME` comments.

@@ -61,6 +61,11 @@ fn app_dir(dir: &Path) -> PathBuf {
     dir.join("data").join("anix")
 }
 
+fn start_of(pid: u32) -> String {
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid)).unwrap();
+    stat[stat.rfind(')').unwrap() + 1..].split_whitespace().nth(19).unwrap().to_string()
+}
+
 fn alive(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{}/stat", pid))
         .ok()
@@ -234,7 +239,7 @@ fn app_start_refuses_while_dev_app_json_names_a_live_process() {
     let home = temp("start-live");
     let dir = new_profile(&home, "p");
     let mut sleeper = Process::new("sleep").arg("60").spawn().unwrap();
-    let record = format!(r#"{{"driver_pid":{},"app_pid":null,"port":4455,"session":"x"}}"#, sleeper.id());
+    let record = format!(r#"{{"driver_pid":{},"driver_start":"{}","app_pid":null,"port":4455,"session":"x"}}"#, sleeper.id(), start_of(sleeper.id()));
     std::fs::write(dir.join("dev-app.json"), &record).unwrap();
     let out = in_profile(&home, &dir, &["dev", "app", "start", "--port", "4499"]);
     assert_eq!(out.status.code(), Some(1));
@@ -254,7 +259,7 @@ fn app_stop_signals_only_the_processes_in_dev_app_json() {
     let mut bystander = Process::new("sleep").arg("61").stdout(Stdio::null()).spawn().unwrap();
     std::fs::write(
         dir.join("dev-app.json"),
-        format!(r#"{{"driver_pid":{},"app_pid":null,"port":1,"session":"none"}}"#, recorded.id()),
+        format!(r#"{{"driver_pid":{},"driver_start":"{}","app_pid":null,"port":1,"session":"none"}}"#, recorded.id(), start_of(recorded.id())),
     )
     .unwrap();
     let out = in_profile(&home, &dir, &["dev", "app", "stop"]);
@@ -269,6 +274,63 @@ fn app_stop_signals_only_the_processes_in_dev_app_json() {
     // Stopping again with no record is not an error, and signals nothing.
     let out = in_profile(&home, &dir, &["dev", "app", "stop"]);
     assert_eq!(out.status.code(), Some(0));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn stop_never_signals_a_pid_without_a_matching_start_time() {
+    let home = temp("stop-guard");
+    let dir = new_profile(&home, "p");
+    let mut bystander = Process::new("sleep").arg("62").stdout(Stdio::null()).spawn().unwrap();
+    let pid = bystander.id() as u64;
+    for record in [
+        // No start time at all.
+        format!(r#"{{"driver_pid":{},"app_pid":null,"port":1,"session":"x"}}"#, pid),
+        // A pid that only fits in 32 bits after truncation.
+        format!(r#"{{"driver_pid":{},"app_pid":null,"port":1,"session":"x"}}"#, pid + 4_294_967_296),
+        // A start time that is not the process's.
+        format!(r#"{{"driver_pid":{},"driver_start":"1","app_pid":null,"port":1,"session":"x"}}"#, pid),
+    ] {
+        std::fs::write(dir.join("dev-app.json"), record).unwrap();
+        let out = in_profile(&home, &dir, &["dev", "app", "stop"]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(alive(bystander.id()), "an unmatched record must not stop the process");
+    }
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn stop_also_stops_a_restarted_instance_of_the_recorded_binary_on_this_profile() {
+    let home = temp("stop-restarted");
+    let dir = new_profile(&home, "p");
+    let other = new_profile(&home, "other");
+    // A copy of the shell stands in for the app; it keeps running `sleep` as a child.
+    let fake = home.join("fakeapp");
+    std::fs::copy("/bin/sh", &fake).unwrap();
+    let spawn = |profile: &Path| {
+        Process::new(&fake)
+            .args(["-c", "sleep 60; true", "x", "--profile"])
+            .arg(profile)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut mine = spawn(&dir);
+    let mut elsewhere = spawn(&other);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    std::fs::write(
+        dir.join("dev-app.json"),
+        format!(r#"{{"driver_pid":null,"app_pid":null,"binary":"{}","port":1,"session":"x"}}"#, fake.display()),
+    )
+    .unwrap();
+    let out = in_profile(&home, &dir, &["dev", "app", "stop"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!mine.wait().unwrap().success(), "the instance on this profile was stopped");
+    assert!(alive(elsewhere.id()), "an instance on another profile is left alone");
+    elsewhere.kill().unwrap();
+    elsewhere.wait().unwrap();
     std::fs::remove_dir_all(&home).unwrap();
 }
 
@@ -300,7 +362,7 @@ fn bundle_has_the_report_and_no_logins_and_never_overwrites() {
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
         config.join("settings.json"),
-        r#"{"app_language":"en","anilist_token":"FAKE-LOGIN-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mal_access_token":"FAKE-MAL-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#,
+        r#"{"app_language":"en","anilist_token":"FAKE-LOGIN-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mal_access_token":"FAKE-MAL-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","anilist_viewer_name":"FAKE-NAME-one","mal_user_name":"FAKE-NAME-two","comick_user_avatar":"FAKE-AVATAR"}"#,
     )
     .unwrap();
     let data = PathBuf::from(paths["data"].as_str().unwrap());
@@ -326,7 +388,7 @@ fn bundle_has_the_report_and_no_logins_and_never_overwrites() {
 
 /// Needs a display and WebKitWebDriver: run by hand with `--ignored`.
 #[test]
-#[ignore]
+#[ignore = "needs a display"]
 fn app_start_go_eval_shot_stop_against_the_real_window() {
     let home = temp("real");
     let dir = new_profile(&home, "p");

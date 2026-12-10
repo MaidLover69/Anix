@@ -124,8 +124,8 @@ These commands only read, or write inside a scratch profile. Output is English o
   invoke <command> ['<json>']   call a Tauri command with the given arguments
   shot <file.png>          screenshot of the page only; the embedded mpv plane is not in it (use grim)
   stop                     stop the processes recorded in <profile>/dev-app.json, and only those
-Needs --profile <scratch dir> and a display. One app per profile."),
-    ("dev app start", "usage: anix --cli dev app start [--port 4455] [--web-player] [--build <binary>]", "Starts /usr/bin/WebKitWebDriver (or the one on PATH) and Anix inside the scratch profile with\nTAURI_WEBVIEW_AUTOMATION=true and ANIX_DEV_PLUGIN_REPOS=1, and writes <profile>/dev-app.json.\nRefused while that file names a running process."),
+Needs --profile <scratch dir> and a display. One app per profile.\nIf calls fail with 'invalid session id' the app restarted itself (the player check went unanswered, or a\nsetting needs a restart): run `dev app stop`, then `dev app start`. --web-player avoids the player check."),
+    ("dev app start", "usage: anix --cli dev app start [--port 4455] [--web-player] [--build <binary>]", "Starts /usr/bin/WebKitWebDriver (or the one on PATH) and Anix inside the scratch profile with\nTAURI_WEBVIEW_AUTOMATION=true and ANIX_DEV_PLUGIN_REPOS=1, and writes <profile>/dev-app.json.\nRefused while that file names a running process.\nWithout --build, $APPIMAGE (if set) or this program is started. --web-player skips the player check, which\nrestarts the app by itself when left unanswered (the session is then gone: stop and start again)."),
     ("dev app go", "usage: anix --cli dev app go <route> [--wait S]", "Opens an in-app route such as /settings, then waits S seconds (default 2)."),
     ("dev app eval", "usage: anix --cli dev app eval '<js>'", "Runs the script in the page and prints its result. Use `return` to give a value."),
     ("dev app invoke", "usage: anix --cli dev app invoke <command> ['<json>']", "Calls a Tauri command through window.__TAURI_INTERNALS__.invoke and prints the answer (default arguments: {})."),

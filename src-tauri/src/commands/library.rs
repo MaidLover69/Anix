@@ -1,5 +1,6 @@
 use crate::accounts;
 use crate::db;
+use crate::mpv_ipc::EpisodeTarget;
 use crate::models::{HistoryEntry, WatchlistEntry};
 use crate::state::AppState;
 use tauri::{AppHandle, State};
@@ -70,7 +71,32 @@ pub async fn update_watch_progress(
     position_ms: i64,
     duration_ms: i64,
 ) -> Result<(), String> {
-    if !episode_number.is_finite() {
+    let target = EpisodeTarget {
+        anilist_id,
+        title,
+        cover,
+        episode_number,
+        episode_title,
+        provider,
+        category,
+    };
+    if save_progress(&state, &target, position_ms, duration_ms).await? {
+        accounts::spawn_sync(app);
+    }
+    Ok(())
+}
+
+/// Saves the position of one episode without a window. Returns whether the save took the
+/// episode past the watched threshold and queued a tracker update; the queue is only written
+/// to the database, so the caller decides whether to push it now (the app does, the CLI
+/// leaves it for the app's next start). Never lowers saved progress.
+pub async fn save_progress(
+    state: &AppState,
+    target: &EpisodeTarget,
+    position_ms: i64,
+    duration_ms: i64,
+) -> Result<bool, String> {
+    if !target.episode_number.is_finite() {
         return Err("Invalid episode number".to_string());
     }
 
@@ -79,13 +105,13 @@ pub async fn update_watch_progress(
     let duration_ms = if duration_ms > 1000 { duration_ms } else { 0 };
 
     let entry = HistoryEntry {
-        anilist_id,
-        title,
-        cover,
-        episode_number,
-        episode_title,
-        provider,
-        category,
+        anilist_id: target.anilist_id,
+        title: target.title.clone(),
+        cover: target.cover.clone(),
+        episode_number: target.episode_number,
+        episode_title: target.episode_title.clone(),
+        provider: target.provider.clone(),
+        category: target.category.clone(),
         position_ms,
         duration_ms,
         updated_at: db::current_unix_millis(),
@@ -95,10 +121,16 @@ pub async fn update_watch_progress(
     let just_watched = accounts::sync::save_watch_progress(&state.pool, &entry)
         .await
         .map_err(|e| e.to_string())?;
-    if just_watched {
-        accounts::episode_watched(&app, &state, anilist_id, episode_number).await;
+    if !just_watched {
+        return Ok(false);
     }
-    Ok(())
+    match accounts::sync::queue_watched_episode(&state.pool, target.anilist_id, target.episode_number).await {
+        Ok(queued) => Ok(queued),
+        Err(e) => {
+            tracing::warn!("could not queue list progress for anime {}: {}", target.anilist_id, e);
+            Ok(false)
+        }
+    }
 }
 
 /// Adds an anime to the in-app watchlist and, in the background, to the connected lists as

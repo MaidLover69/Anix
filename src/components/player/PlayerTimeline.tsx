@@ -5,6 +5,8 @@ import { formatTime } from './format';
 import { rangeAt } from '../../lib/timelineRanges';
 import { chapterAt, chapterTicks } from '../../lib/timelineRanges';
 import type { Chapter, TimelineRange } from '../../lib/timelineRanges';
+import { useSeekThumbs } from '../../hooks/useSeekThumbs';
+import { thumbTile, tileCss } from '../../lib/seekThumbs';
 import { usePlayerStore } from '../../stores/playerStore';
 import { t } from '../../i18n';
 
@@ -40,12 +42,16 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
   const [buffered, setBuffered] = useState(0);
   // Position under the pointer while dragging; the seek happens on release.
   const [scrub, setScrub] = useState<number | null>(null);
+  // The file the player has open (the stream address for the web player and for embedded mpv alike).
+  const [src, setSrc] = useState('');
+  const thumbs = useSeekThumbs(src);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
     const sync = () => {
+      setSrc(video.src ?? '');
       const current = video.currentTime;
       setTime(current);
       let end = 0;
@@ -89,8 +95,17 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
         ticks={ticks}
         hoverLabel={(value) => {
           const part = partName(rangeAt(ranges, value)) ?? chapterName(value);
+          const tile = thumbs ? thumbTile(thumbs, value) : null;
           return (
             <>
+              {thumbs && tile && (
+                // A decorative frame; the time below and the slider's value text are what is read out.
+                <span
+                  aria-hidden="true"
+                  className="mx-auto mb-1 block rounded-sm border border-border bg-no-repeat"
+                  style={{ width: thumbs.tile_width, height: thumbs.tile_height, ...tileCss(thumbs, tile) }}
+                />
+              )}
               {part && <span className="block text-[11px] font-medium text-white/80">{part}</span>}
               {formatTime(value)}
             </>

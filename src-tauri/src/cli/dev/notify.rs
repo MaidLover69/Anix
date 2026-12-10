@@ -5,17 +5,26 @@ use serde_json::json;
 use std::sync::Arc;
 
 pub async fn run(out: Out) -> i32 {
-    let state = match crate::headless::state().await {
-        Ok(state) => state,
-        Err(e) => {
-            out::error(&e.to_string());
-            return EXIT_FAILED;
-        }
+    // Read-only: the bell's title comes from a read-only connection (an empty in-memory one when
+    // there is no database), and with no cover folder nothing is downloaded or cached.
+    let pool = match super::data_dir().map(|dir| crate::db::database_path(&dir)).filter(|p| p.is_file()) {
+        Some(path) => super::db::open_read_only(&path).await.ok(),
+        None => None,
+    };
+    let pool = match pool {
+        Some(pool) => pool,
+        None => match sqlx::SqlitePool::connect("sqlite::memory:").await {
+            Ok(pool) => pool,
+            Err(e) => {
+                out::error(&e.to_string());
+                return EXIT_FAILED;
+            }
+        },
     };
     // A click has nothing to open here.
     let on_click: crate::notifier::OnClick = Arc::new(|_| {});
-    let sink = crate::notifier::DesktopSink::new("Anix".to_string(), state.client.clone(), crate::notifier::cover_dir(), on_click);
-    crate::notifier::show_sample(&state.pool, &sink).await;
+    let sink = crate::notifier::DesktopSink::new("Anix".to_string(), reqwest::Client::new(), None, on_click);
+    crate::notifier::show_sample(&pool, &sink).await;
     out.emit(&json!({ "shown": true }));
     EXIT_OK
 }

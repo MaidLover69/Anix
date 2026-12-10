@@ -9,8 +9,9 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == anix_lib::plugins::transpile::CHILD_ARG) {
         std::process::exit(anix_lib::plugins::transpile::run_child());
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let options = match plugin_run::parse(&args) {
+    let all: Vec<String> = std::env::args().collect();
+    let args = all.get(1..).unwrap_or_default();
+    let options = match plugin_run::parse(args) {
         Ok(options) => options,
         Err(Stop::Usage(reason)) => {
             if let Some(reason) = reason {

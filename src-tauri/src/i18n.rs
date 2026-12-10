@@ -265,7 +265,7 @@ pub fn system_languages(var: impl Fn(&str) -> Option<String>) -> Vec<Option<Stri
 }
 
 fn read_setting() -> Option<String> {
-    let dir = crate::db::get_config_dir().ok()?;
+    let dir = crate::db::config_dir_path()?;
     let text = std::fs::read_to_string(dir.join("settings.json")).ok()?;
     let json: Value = serde_json::from_str(&text).ok()?;
     json.get("app_language").and_then(Value::as_str).map(str::to_string)

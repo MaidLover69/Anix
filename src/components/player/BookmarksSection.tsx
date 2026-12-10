@@ -9,8 +9,8 @@ import { t } from '../../i18n';
 
 interface BookmarksSectionProps {
   bookmarks: Bookmark[];
-  /** Adds a bookmark at the current time with this label (may be empty). */
-  onAdd: (label: string) => void;
+  /** Adds a bookmark at the current time with this label (may be empty); `onAdded` runs once it is saved. */
+  onAdd: (label: string, onAdded?: () => void) => void;
   onJump: (seconds: number) => void;
   onDelete: (id: number) => void;
 }
@@ -19,8 +19,7 @@ interface BookmarksSectionProps {
 export const BookmarksSection: React.FC<BookmarksSectionProps> = ({ bookmarks, onAdd, onJump, onDelete }) => {
   const [label, setLabel] = useState('');
   const add = () => {
-    onAdd(label.trim());
-    setLabel('');
+    onAdd(label.trim(), () => setLabel(''));
   };
   return (
     <PanelSection title={t('playerTracks.bookmarks')}>

@@ -4,7 +4,7 @@
 
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{
-    check_resolved_public, env_proxy_configured, is_private_address, private_target, public_http_client, public_no_redirect_client,
+    check_proxied_target, check_resolved_public, env_proxy_configured, is_private_address, private_target, public_http_client, public_no_redirect_client,
 };
 use crate::error::AppError;
 use crate::providers::common::{
@@ -311,6 +311,10 @@ impl NetContext {
             (false, false) => public_no_redirect_client(),
         }
         .map_err(|e| e.reason())?;
+        // A proxy resolves the name itself, so the resolver filter never sees it.
+        if !self.allow_private {
+            check_proxied_target(url).await?;
+        }
 
         let mut builder = client
             .request(method.clone(), url.clone())

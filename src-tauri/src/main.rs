@@ -2,6 +2,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // The TypeScript converter runs in this program as a helper (see plugins/transpile.rs), before
+    // anything else starts.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == anix_lib::plugins::transpile::CHILD_ARG) {
+        std::process::exit(anix_lib::plugins::transpile::run_child());
+    }
+
     // A profile keeps every folder inside one directory; it must be set before anything reads them.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     match anix_lib::profile::from_args(&args) {

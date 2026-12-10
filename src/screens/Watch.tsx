@@ -18,6 +18,7 @@ import { errorMessage, localizeError, rawErrorMessage } from '../components/ui/E
 import { useAnimeDetails } from '../hooks/useAniList';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { playerContainerClass } from '../lib/playerContainer';
+import { isFinaleEpisode } from '../lib/finale';
 import { useMiniPlayerSession } from '../hooks/useMiniPlayer';
 import { useQueryClient } from '@tanstack/react-query';
 import { episodeSourcesQuery, useAnimeCatalogEpisodes, useEpisodes, useEpisodeSources } from '../hooks/useProviders';
@@ -691,7 +692,7 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
 
   // What the end card offers: the next episode, or at a finale (not an airing show) the sequel's first.
   const [sequel, setSequel] = useState<Sequel | null>(null);
-  const finale = !nextTarget && !!details && details.status !== 'RELEASING' && !details.nextAiringEpisode;
+  const finale = !nextTarget && !!details && details.status !== 'RELEASING' && !details.nextAiringEpisode && isFinaleEpisode(episodeNumber, details.episodes);
   const upNext = ((): UpNextInfo | null => {
     if (nextTarget) {
       const episode = nextTarget.anilistId === anilistId ? episodes.find((ep) => sameEpisode(ep.number, nextTarget.episode)) : null;

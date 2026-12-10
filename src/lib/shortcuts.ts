@@ -1,0 +1,91 @@
+import type { TKey } from '../i18n';
+
+/**
+ * One list of every keyboard action: the app's own (`global`) and the player's. The key handlers,
+ * Settings › Shortcuts and the `?` cheat sheet all read it, so they cannot drift apart. A combo is
+ * `Ctrl+Alt+Shift+Key`: letters lower case, a space is `Space`, other keys as `KeyboardEvent.key`.
+ */
+export type Scope = 'global' | 'player';
+
+export interface ShortcutAction {
+  id: string;
+  scope: Scope;
+  /** The default key. */
+  combo: string;
+  /** A second default key (Ctrl++ next to Ctrl+=); it goes when the action is rebound. */
+  extra?: string;
+  label: TKey;
+  /** One of two keys with the same label: `−` for the back / down / slower one, `+` for the other. */
+  sign?: '−' | '+';
+  /** Shown but not changeable. */
+  fixed?: boolean;
+}
+
+/** Overrides as saved: a combo, or null for "no key". Actions not listed keep their default. */
+export type Overrides = Record<string, string | null>;
+
+const g = (id: string, combo: string, label: TKey, more: Partial<ShortcutAction> = {}): ShortcutAction => ({ id, scope: 'global', combo, label, ...more });
+export const GLOBAL_ACTIONS: readonly ShortcutAction[] = [
+  g('app.palette', 'Ctrl+k', 'hotkeyCheatSheet.search'),
+  g('app.cheatSheet', '?', 'hotkeyCheatSheet.toggleList'),
+  g('nav.back', 'Alt+ArrowLeft', 'nav.back'),
+  g('nav.forward', 'Alt+ArrowRight', 'nav.forward'),
+  g('zoom.in', 'Ctrl+=', 'zoom.in', { extra: 'Ctrl++' }),
+  g('zoom.out', 'Ctrl+-', 'zoom.out'),
+  g('zoom.reset', 'Ctrl+0', 'zoom.reset'),
+  g('app.close', 'Escape', 'hotkeyCheatSheet.closeDialog', { fixed: true }),
+];
+
+export interface KeyLike {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+export const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Dead', 'Unidentified']);
+export const isLetter = (key: string) => key.length === 1 && key.toLowerCase() !== key.toUpperCase();
+
+/**
+ * The combo of a key press, or '' for a modifier alone. Shift counts for letters and named keys
+ * (Shift+F, Shift+ArrowLeft) but not for punctuation and digits: there the character already says
+ * it, and layouts differ in which ones need Shift (`;` on a German keyboard).
+ */
+export function comboOf(e: KeyLike): string {
+  if (MODIFIER_KEYS.has(e.key)) return '';
+  const named = e.key.length > 1 || e.key === ' ';
+  const key = e.key === ' ' ? 'Space' : isLetter(e.key) ? e.key.toLowerCase() : e.key;
+  const shift = e.shiftKey && (named || isLetter(e.key));
+  return `${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${key}`;
+}
+
+/** The keys an action answers to now: its override, or its defaults. */
+export function combosOf(action: ShortcutAction, overrides: Overrides): string[] {
+  if (!action.fixed && action.id in overrides) {
+    const own = overrides[action.id];
+    return own ? [own] : [];
+  }
+  return action.extra ? [action.combo, action.extra] : [action.combo];
+}
+
+/** The key shown for an action, or null when it has none. */
+export const effectiveCombo = (actions: readonly ShortcutAction[], id: string, overrides: Overrides): string | null => {
+  const action = actions.find((a) => a.id === id);
+  return (action && combosOf(action, overrides)[0]) ?? null;
+};
+
+/** The action of `actions` a key press runs, if any. */
+export function lookupAction(actions: readonly ShortcutAction[], e: KeyLike, overrides: Overrides): ShortcutAction | undefined {
+  const combo = comboOf(e);
+  if (!combo) return undefined;
+  return actions.find((a) => !a.fixed && combosOf(a, overrides).includes(combo));
+}
+
+// The overrides in force, for the key handlers (they run outside React); `useShortcuts` keeps them current.
+let active: Overrides = {};
+export const activeOverrides = (): Overrides => active;
+// Not cleaned here: a key press only matches a real combo, and an unknown id or a bad value never matches.
+export const setActiveOverrides = (raw: unknown): void => {
+  active = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Overrides) : {};
+};

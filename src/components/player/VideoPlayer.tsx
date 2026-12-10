@@ -131,6 +131,8 @@ export interface VideoPlayerProps {
   onLookAhead: () => void;
 
   onBack: () => void;
+  /** Esc with nothing left to close: go to the anime's page. */
+  onLeave: () => void;
   onOpenEpisodes: () => void;
   onOpenServers: () => void;
   /** Resolves the sources again (new stream URLs). */
@@ -250,6 +252,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   upNext,
   onLookAhead,
   onBack,
+  onLeave,
   onOpenEpisodes,
   onOpenServers,
   onReload,
@@ -1057,6 +1060,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (endCard.left !== null) endCard.cancel();
       else endCard.watchCredits();
       return true;
+    },
+    leave: () => {
+      if (!miniPlayer.mini) onLeave();
     },
     togglePlay: hostOnly(engine.togglePlay),
     seekBy: hostOnly(seekBy),

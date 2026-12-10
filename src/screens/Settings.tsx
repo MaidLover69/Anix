@@ -45,7 +45,7 @@ import {
   useSetPluginEnabled,
   useStreamingProviders,
 } from '../hooks/usePlugins';
-import { invalidateAdultFilteredQueries } from '../hooks/useAniList';
+import { invalidateAdultFilteredQueries, invalidateCatalogueQueries } from '../hooks/useAniList';
 import { ACCOUNT_LABELS, ACCOUNT_SERVICES, isAccountAvailable, useAccountStatus } from '../hooks/useAccounts';
 import { AccountAction, accountSummary } from '../components/AuthDialog';
 import { useUIStore } from '../stores/uiStore';
@@ -943,7 +943,8 @@ export const Settings: React.FC = () => {
                 className="w-52"
                 value={catalogueSource}
                 onChange={(value) => {
-                  if (isOneOf(value, catalogueOptions())) updateSetting('catalogue_source', value);
+                  if (isOneOf(value, catalogueOptions()))
+                    updateSetting('catalogue_source', value, () => invalidateCatalogueQueries(queryClient));
                 }}
                 options={catalogueOptions()}
               />

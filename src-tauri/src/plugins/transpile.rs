@@ -90,16 +90,17 @@ pub fn typescript_to_javascript(source: &str) -> Result<String, String> {
     }
 }
 
-/// This program; a test binary (cargo puts it a few folders below the target's `debug`) uses the
-/// built `anix` found above it.
+/// This program (`anix`, or the `plugin_run` tool, which also answers `CHILD_ARG`); a test binary
+/// (cargo puts it a few folders below the target's `debug`) uses the built `anix` found above it.
 fn helper_exe() -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("TypeScript conversion could not start: {}", e))?;
     let name = if cfg!(windows) { "anix.exe" } else { "anix" };
-    if exe.file_name().is_some_and(|file| file == name) {
+    if exe.file_name().is_some_and(|file| file == name || file == "plugin_run") {
         return Ok(exe);
     }
-    exe.ancestors()
-        .skip(1)
+    exe.parent()
+        .into_iter()
+        .flat_map(Path::ancestors)
         .take(5)
         .map(|dir| dir.join(name))
         .find(|path| path.is_file())

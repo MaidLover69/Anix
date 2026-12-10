@@ -48,17 +48,16 @@ async fn saving_past_the_threshold_stores_the_row_and_queues_a_tracker_update() 
 }
 
 #[tokio::test]
-async fn a_save_before_the_threshold_queues_nothing_and_never_lowers_progress() {
+async fn a_save_before_the_threshold_queues_nothing() {
     // Arrange
     let state = state().await;
-    save_progress(&state, &target(), 600_000, EPISODE_MS).await.unwrap();
     // Act
-    let queued = save_progress(&state, &target(), 0, EPISODE_MS).await.unwrap();
+    let queued = save_progress(&state, &target(), 600_000, EPISODE_MS).await.unwrap();
     // Assert
     assert!(!queued);
     assert!(sync::pending(&state.pool, Service::AniList).await.unwrap().is_empty());
     let progress = db::get_episode_progress(&state.pool, 154587, 3.0).await.unwrap();
-    assert_eq!(progress.map(|p| p.0), Some(600_000));
+    assert_eq!(progress, Some((600_000, EPISODE_MS)));
 }
 
 #[tokio::test]

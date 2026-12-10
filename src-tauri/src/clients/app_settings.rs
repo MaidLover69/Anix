@@ -129,7 +129,7 @@ impl NetworkSettings {
 static CACHED: Lazy<Mutex<Option<(Instant, NetworkSettings)>>> = Lazy::new(|| Mutex::new(None));
 
 fn read_from_disk() -> NetworkSettings {
-    let Ok(dir) = crate::db::get_config_dir() else {
+    let Some(dir) = crate::db::config_dir_path() else {
         return NetworkSettings::default();
     };
     match std::fs::read_to_string(dir.join("settings.json")) {

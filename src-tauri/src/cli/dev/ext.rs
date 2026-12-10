@@ -24,6 +24,24 @@ pub fn list(registry: &PluginRegistry, out: Out) -> i32 {
     EXIT_OK
 }
 
+/// Running an installed extension can write (its stored values, the registry's state file), so it
+/// is only allowed in a scratch profile.
+pub fn require_scratch(profile: Option<std::path::PathBuf>) -> Result<(), String> {
+    match profile {
+        Some(dir) if crate::profile::is_scratch(&dir) => Ok(()),
+        _ => Err("running installed extensions can write to the profile, so it needs a scratch profile: \
+                  make one with `anix --cli dev profile new <dir>`, add extensions with `--profile <dir> ext add <link>`, \
+                  then run this with `--profile <dir>` (a manifest path needs none)"
+            .to_string()),
+    }
+}
+
+/// The registry of the active profile without loading or creating anything.
+pub fn read_only_registry() -> PluginRegistry {
+    let dir = super::data_dir().map(|d| d.join("plugins")).unwrap_or_else(|| std::env::temp_dir().join("anix-plugins-none"));
+    PluginRegistry::open(dir, crate::plugins::registry::RegistryOptions::default())
+}
+
 /// A path names a manifest or payload file; anything else is an installed extension's id.
 fn is_file_target(target: &str) -> bool {
     target.contains('/') || std::path::Path::new(target).is_file()
@@ -31,7 +49,7 @@ fn is_file_target(target: &str) -> bool {
 
 /// `ext test`: a manifest or payload file runs through the shared runner; an installed id runs the
 /// same play path on the installed provider.
-pub async fn test(registry: &PluginRegistry, target: &str, title: &str, episode: f64, dub: bool, allow_local: bool) -> i32 {
+pub async fn test(target: &str, title: &str, episode: f64, dub: bool, allow_local: bool) -> i32 {
     if is_file_target(target) {
         let mut options = Options::new(vec![target.to_string(), "play".to_string(), title.to_string(), episode.to_string()]);
         options.dub = dub;
@@ -42,6 +60,11 @@ pub async fn test(registry: &PluginRegistry, target: &str, title: &str, episode:
         out::error("--allow-local only applies to a manifest or payload file, not to an installed extension");
         return EXIT_USAGE;
     }
+    if let Err(reason) = require_scratch(crate::profile::active()) {
+        out::error(&reason);
+        return EXIT_USAGE;
+    }
+    let registry = PluginRegistry::open_default();
     registry.load_all().await;
     let Some(provider) = registry.providers().into_iter().find(|p| p.name() == target) else {
         out::error(&format!("'{}' is not an installed, enabled extension (see: anix --cli dev ext list)", target));
@@ -86,14 +109,19 @@ pub fn health_exit(results: &[PluginHealth]) -> i32 {
     }
 }
 
-pub async fn health(registry: &PluginRegistry, jobs: usize, out: Out) -> i32 {
+pub async fn health(jobs: usize, out: Out) -> i32 {
+    if let Err(reason) = require_scratch(crate::profile::active()) {
+        out::error(&reason);
+        return EXIT_USAGE;
+    }
+    let registry = PluginRegistry::open_default();
     registry.load_all().await;
     let ids: Vec<String> = registry.list_plugins().into_iter().filter(|p| p.enabled).map(|p| p.id).collect();
     if ids.is_empty() {
         out::error("no extension is enabled");
         return EXIT_NO_EXTENSION;
     }
-    let results = user_ext::test_all(registry, &ids, jobs).await;
+    let results = user_ext::test_all(&registry, &ids, jobs).await;
     if out.json {
         let rows: Vec<Value> = results.iter().map(|h| json!({ "id": h.id, "result": health_word(h), "latency_ms": h.latency_ms, "error": h.error })).collect();
         out.emit(&Value::Array(rows));

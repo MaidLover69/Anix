@@ -120,7 +120,7 @@ pub fn parse(args: &[String]) -> Done<Options> {
             "--alt" => options.alt.push(value("--alt")?),
             "--media" => {
                 let text = value("--media")?;
-                options.media = Some(serde_json::from_str(&text).map_err(|e| Stop::Usage(Some(format!("--media is not JSON: {}", e))))?);
+                options.media = Some(serde_json::from_str(&text).map_err(|e| Stop::Fail(format!("--media is not JSON: {}", e)))?);
             }
             "--payload" => options.payload = Some(PathBuf::from(value("--payload")?)),
             "--timeout" => options.timeout = Duration::from_secs_f64(value("--timeout")?.parse().unwrap_or(30.0)),
@@ -286,7 +286,7 @@ async fn execute(options: Options) -> Done<()> {
                     "id": options.anilist,
                     "romajiTitle": title,
                     "englishTitle": options.alt.first().cloned().unwrap_or_else(|| title.clone()),
-                    "synonyms": options.alt.iter().skip(1).collect::<Vec<_>>(),
+                    "synonyms": options.alt.get(1..).unwrap_or_default(),
                     "isAdult": false,
                     "format": "TV",
                     "status": "FINISHED",

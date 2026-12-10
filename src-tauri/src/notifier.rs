@@ -1015,7 +1015,7 @@ fn read_settings(settings_path: Option<&Path>) -> Value {
 
 /// The settings file's object (empty when there is none), for tools outside the notifier.
 pub fn settings_value() -> Value {
-    read_settings(db::get_config_dir().ok().map(|dir| dir.join("settings.json")).as_deref())
+    read_settings(db::config_dir_path().map(|dir| dir.join("settings.json")).as_deref())
 }
 
 /// Where notification icons are kept.
@@ -1234,7 +1234,17 @@ pub async fn preview(
     preview.fire = plan.fire;
     preview.silent = plan.mark_seen;
     if let Some(snapshot) = notifier.snapshot.as_ref() {
-        preview.checks_start = release_check::starts(snapshot, &bells, notifier.silenced_until, now, limit_s);
+        // Episodes that already have check rows (finished or not) are not started again.
+        let known: HashSet<(i64, i32)> = sqlx::query("SELECT media_id, episode FROM release_checks")
+            .fetch_all(pool)
+            .await?
+            .iter()
+            .map(|r| (sqlx::Row::get::<i64, _>(r, "media_id"), sqlx::Row::get::<i32, _>(r, "episode")))
+            .collect();
+        preview.checks_start = release_check::starts(snapshot, &bells, notifier.silenced_until, now, limit_s)
+            .into_iter()
+            .filter(|a| !known.contains(&(a.media_id, a.episode)))
+            .collect();
     }
     let rows = release_check::pending(pool).await?;
     preview.checks_due = release_check::plan(&rows, now, limit_s)

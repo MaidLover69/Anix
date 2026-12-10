@@ -23,6 +23,16 @@ export function invalidateAdultFilteredQueries(queryClient: QueryClient) {
   }
 }
 
+/** Query keys whose results come from the chosen catalogue source. */
+const CATALOGUE_QUERY_KEYS = ['homeData', 'searchAnime', 'animeDetails', 'airingSchedule'] as const;
+
+/** Refetches what was loaded from the previous catalogue source. */
+export function invalidateCatalogueQueries(queryClient: QueryClient) {
+  for (const key of CATALOGUE_QUERY_KEYS) {
+    queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
 export function useHomeData() {
   return useQuery<HomeData>({
     queryKey: ['homeData'],

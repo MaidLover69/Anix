@@ -43,7 +43,8 @@ export function fallbackSecondsFor(map: Record<string, number> | undefined, anil
   return clampFallbackSeconds(map?.[String(anilistId)]);
 }
 
-/** The map with this show's length set; the default is not stored, the oldest entries drop out. */
+/** The map with this show's length set; the default is not stored. Keys are numeric ids, so no
+ *  insertion order survives: when full, the lowest ids of the other shows make room. */
 export function withFallbackSeconds(
   map: Record<string, number> | undefined,
   anilistId: number,
@@ -53,6 +54,7 @@ export function withFallbackSeconds(
   const { [key]: _old, ...rest } = map ?? {};
   const value = clampFallbackSeconds(seconds);
   if (value === FALLBACK_DEFAULT_SECONDS) return rest;
-  const entries = Object.entries({ ...rest, [key]: value });
-  return Object.fromEntries(entries.slice(Math.max(0, entries.length - MAX_FALLBACK_SHOWS)));
+  const others = Object.entries(rest);
+  const kept = others.slice(Math.max(0, others.length - (MAX_FALLBACK_SHOWS - 1)));
+  return { ...Object.fromEntries(kept), [key]: value };
 }

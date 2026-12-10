@@ -29,14 +29,14 @@ interface SleepChipProps {
 
 /** "Sleep 12:34" (or "Sleep: end of episode") in the top bar, with a button that cancels it. */
 export const SleepChip: React.FC<SleepChipProps> = ({ timer, onCancel }) => {
-  const [now, setNow] = useState(() => Date.now());
+  const [, setTick] = useState(0);
   useEffect(() => {
     if (timer?.kind !== 'minutes') return;
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
     return () => window.clearInterval(id);
   }, [timer]);
   if (!timer) return null;
-  const left = sleepLeftMs(timer, now);
+  const left = sleepLeftMs(timer, Date.now());
   const text = left === null ? t('playerEnd.sleepAtEnd') : t('playerEnd.sleepLeft', { time: formatSleepLeft(left) });
   return (
     <span className="inline-flex h-9 items-center gap-1 rounded-md bg-white/10 ps-2 pe-0.5 text-[13px] tabular-nums text-white">

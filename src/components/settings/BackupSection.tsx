@@ -9,28 +9,9 @@ import { Row, Section } from './SettingsLayout';
 import { INPUT_CLASS } from '../library/format';
 import { useUIStore } from '../../stores/uiStore';
 import { t } from '../../i18n';
+import { getSearchHistory, replaceSearchHistory } from '../../hooks/useSearchHistory';
 import { Meme } from '../meme/Meme';
 import type { BackupResult } from '../../types';
-
-/** Where Discover keeps its search history (see useSearchHistory). */
-const SEARCH_HISTORY_KEY = 'anix-search-history';
-
-function readSearchHistory(): unknown {
-  try {
-    return JSON.parse(window.localStorage.getItem(SEARCH_HISTORY_KEY) ?? '[]');
-  } catch {
-    return [];
-  }
-}
-
-function writeSearchHistory(history: unknown) {
-  if (!Array.isArray(history)) return;
-  try {
-    window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(history.filter((q) => typeof q === 'string')));
-  } catch {
-    // Storage can be unavailable; the rest of the restore still counts.
-  }
-}
 
 function describe(result: BackupResult): string {
   const c = result.summary.counts;
@@ -54,7 +35,7 @@ export const BackupSection: React.FC = () => {
       const secret = passphrase.trim() || null;
       if (kind === 'export') {
         const result = await invoke<BackupResult | null>('export_backup', {
-          searchHistory: readSearchHistory(),
+          searchHistory: getSearchHistory(),
           passphrase: secret,
         });
         if (result) {
@@ -70,7 +51,7 @@ export const BackupSection: React.FC = () => {
 
       const result = await invoke<BackupResult | null>('import_backup', { passphrase: secret });
       if (!result) return;
-      writeSearchHistory(result.summary.search_history);
+      if (Array.isArray(result.summary.search_history)) replaceSearchHistory(result.summary.search_history);
       // Saving the restored settings once applies them (tray, autostart, release notifications).
       const settings = await invoke<Record<string, unknown>>('get_settings');
       await invoke('save_settings', { settings });

@@ -1518,3 +1518,12 @@ async fn a_plugin_holding_for_the_preferred_kind_keeps_its_place_in_the_users_or
     assert_eq!(sources.provider.as_deref(), Some("first"), "the user's order decides");
     assert!(sources.streams[0].url.contains("/hls/hard/"), "{:?}", sources.streams[0].url);
 }
+
+#[tokio::test]
+async fn a_repository_link_to_this_machine_or_the_home_network_is_never_requested() {
+    let registry = PluginRegistry::open(scratch_dir("lan"), RegistryOptions { session: Arc::new(NoSession), ..RegistryOptions::default() });
+    for link in ["https://127.0.0.1:1/index.json", "https://192.168.1.1/index.json", "https://localhost:1/index.json"] {
+        let reason = registry.add_repo(link).await.unwrap_err();
+        assert!(reason.contains("private network access denied"), "{}: {}", link, reason);
+    }
+}

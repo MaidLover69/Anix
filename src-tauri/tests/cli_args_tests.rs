@@ -424,3 +424,107 @@ fn the_binary_exits_2_on_bad_lists_for_the_new_commands() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"));
     }
 }
+
+// ---- ext, schedule, bell, completions -------------------------------------------------------------
+
+use anix_lib::cli::args::{top_commands, Bell, Ext, Range, Shell};
+
+#[test]
+fn ext_subcommands_parse_to_their_commands() {
+    assert_eq!(ok(&["ext", "list"]).command, Command::Ext(Ext::List));
+    assert!(ok(&["ext", "list", "--json"]).json);
+    assert_eq!(ok(&["ext", "on", "animepahe"]).command, Command::Ext(Ext::On("animepahe".into())));
+    assert_eq!(ok(&["ext", "off", "animepahe"]).command, Command::Ext(Ext::Off("animepahe".into())));
+    assert_eq!(ok(&["ext", "refresh"]).command, Command::Ext(Ext::Refresh));
+    assert_eq!(ok(&["ext", "add", "https://example.org/index.json"]).command, Command::Ext(Ext::Add("https://example.org/index.json".into())));
+    assert_eq!(ok(&["ext", "remove", "x"]).command, Command::Ext(Ext::Remove("x".into())));
+    assert_eq!(ok(&["ext", "test"]).command, Command::Ext(Ext::Test(None)));
+    assert_eq!(ok(&["ext", "test", "x", "--json"]).command, Command::Ext(Ext::Test(Some("x".into()))));
+    assert_eq!(ok(&["ext", "verify", "x"]).command, Command::Ext(Ext::Verify("x".into())));
+}
+
+#[test]
+fn ext_input_that_does_not_fit_is_a_usage_error_with_the_ext_usage_line() {
+    for args in [
+        &["ext"][..],
+        &["ext", "frob"],
+        &["ext", "list", "extra"],
+        &["ext", "on"],
+        &["ext", "on", "a", "b"],
+        &["ext", "add"],
+        &["ext", "test", "a", "b"],
+        &["ext", "verify"],
+        &["ext", "test", "--nope"],
+    ] {
+        let e = bad(args);
+        assert!(e.usage.contains("anix --cli ext"), "{:?} -> {}", args, e.usage);
+    }
+}
+
+#[test]
+fn schedule_defaults_to_the_week_and_takes_one_range() {
+    assert_eq!(ok(&["schedule"]).command, Command::Schedule(Range::Week));
+    assert_eq!(ok(&["schedule", "--week"]).command, Command::Schedule(Range::Week));
+    assert_eq!(ok(&["schedule", "--today", "--json"]).command, Command::Schedule(Range::Today));
+    bad(&["schedule", "--today", "--week"]);
+    bad(&["schedule", "tomorrow"]);
+}
+
+#[test]
+fn bell_takes_a_title_or_an_id_and_on_or_off() {
+    assert_eq!(
+        ok(&["bell", "Frieren", "on"]).command,
+        Command::Bell(Bell { target: Target::Query("Frieren".into()), on: true, first: false })
+    );
+    assert_eq!(
+        ok(&["bell", "Sousou", "no", "Frieren", "off", "--first"]).command,
+        Command::Bell(Bell { target: Target::Query("Sousou no Frieren".into()), on: false, first: true })
+    );
+    assert_eq!(ok(&["bell", "--id", "154587", "on"]).command, Command::Bell(Bell { target: Target::Id(154587), on: true, first: false }));
+    bad(&["bell"]);
+    bad(&["bell", "Frieren"]);
+    bad(&["bell", "Frieren", "maybe"]);
+    bad(&["bell", "--id", "x", "on"]);
+    bad(&["bell", "Frieren", "--id", "5", "on"]);
+}
+
+#[test]
+fn completions_names_one_of_three_shells() {
+    assert_eq!(ok(&["completions", "fish"]).command, Command::Completions(Shell::Fish));
+    assert_eq!(ok(&["completions", "bash"]).command, Command::Completions(Shell::Bash));
+    assert_eq!(ok(&["completions", "zsh"]).command, Command::Completions(Shell::Zsh));
+    bad(&["completions"]);
+    bad(&["completions", "powershell"]);
+    bad(&["completions", "fish", "bash"]);
+}
+
+#[test]
+fn every_new_command_has_help_at_every_level() {
+    for path in [
+        &["ext", "--help"][..],
+        &["ext", "list", "--help"],
+        &["ext", "on", "-h"],
+        &["ext", "off", "--help"],
+        &["ext", "refresh", "--help"],
+        &["ext", "add", "--help"],
+        &["ext", "remove", "--help"],
+        &["ext", "test", "--help"],
+        &["ext", "verify", "--help"],
+        &["schedule", "--help"],
+        &["bell", "--help"],
+        &["completions", "--help"],
+    ] {
+        match ok(path).command {
+            Command::Help(text) => assert!(text.starts_with("usage: anix --cli"), "{:?}", path),
+            other => panic!("{:?} gave {:?}", path, other),
+        }
+    }
+    let overview = match ok(&["--help"]).command {
+        Command::Help(text) => text,
+        other => panic!("{:?}", other),
+    };
+    for word in ["ext", "schedule", "bell", "completions"] {
+        assert!(top_commands().iter().any(|c| c == word), "{} is listed in the overview", word);
+        assert!(overview.contains(word));
+    }
+}

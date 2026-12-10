@@ -188,7 +188,7 @@ pub fn upcoming_label(item: &Upcoming, now: i64) -> String {
 }
 
 /// "today 18:30", "tomorrow 09:00" or "Tue 18:30", in local time.
-fn when_label(at: i64, now: i64) -> String {
+pub fn when_label(at: i64, now: i64) -> String {
     let (Some(at_tm), Some(now_tm)) = (local_tm(at), local_tm(now)) else {
         return String::new();
     };
@@ -216,7 +216,7 @@ pub fn is_next_day(now: (i32, i32), at: (i32, i32)) -> bool {
     }
 }
 
-fn local_tm(at: i64) -> Option<libc::tm> {
+pub fn local_tm(at: i64) -> Option<libc::tm> {
     let t: libc::time_t = at as libc::time_t;
     // SAFETY: localtime_r writes into the zeroed struct it is given.
     unsafe {

@@ -105,3 +105,48 @@ pub async fn check_plugin_updates(state: State<'_, AppState>) -> Result<Vec<Plug
 pub async fn get_plugin_directory(state: State<'_, AppState>) -> Result<Vec<DirectoryList>, String> {
     Ok(health::fetch_directory(&state.client, crate::clients::update::SITE_URL).await)
 }
+
+/// The site, among `pending` pairs of (site key, ids of the plugins whose requests met its
+/// check), that extension `id` is waiting on.
+pub fn pending_site_for(pending: &[(String, Vec<String>)], id: &str) -> Option<String> {
+    pending.iter().find(|(_, ids)| ids.iter().any(|known| known == id)).map(|(site, _)| site.clone())
+}
+
+/// Which site's check an `anix://verify/<id>` link is about. The id must be a plain extension id of
+/// an installed, switched-on extension; nothing else is ever opened. When the extension has not met
+/// a check in this run, one search is made (the user asked for it) so the site is found.
+pub async fn site_to_verify(registry: &crate::plugins::registry::PluginRegistry, id: &str) -> Result<String, String> {
+    use crate::web_session::{self, SessionUse};
+    if !crate::plugins::registry::valid_plugin_id(id) {
+        return Err(format!("'{}' is not an extension id.", id));
+    }
+    let Some(plugin) = registry.list_plugins().into_iter().find(|p| p.id == id) else {
+        return Err(format!("No plugin named '{}' is installed.", id));
+    };
+    if !plugin.enabled {
+        return Err(format!("{} is switched off. Turn it on first.", plugin.name));
+    }
+    let pending: Vec<(String, Vec<String>)> = web_session::verification_status()
+        .into_iter()
+        .map(|p| (p.site.clone(), crate::plugins::net::plugins_for_site(&p.site)))
+        .collect();
+    if let Some(site) = pending_site_for(&pending, id) {
+        return Ok(site);
+    }
+    let _ = registry.providers();
+    let runtime = registry.runtime(id).ok_or_else(|| format!("{} is not loaded.", plugin.name))?;
+    let options = serde_json::json!({ "media": health::test_media(), "query": "One Piece", "dub": false, "year": 1999 });
+    let started = std::time::Instant::now();
+    let _ = runtime.call("search", &[options], health::TEST_TIMEOUT, SessionUse::Create).await;
+    match runtime.running().and_then(|engine| engine.net().failure_since(started)) {
+        Some(crate::error::AppError::VerificationRequired { site, .. }) => Ok(site),
+        _ => Err(format!("{} does not ask for a check right now.", plugin.name)),
+    }
+}
+
+/// Opens the "Verify to continue" window of an extension's site (the `anix://verify/<id>` link).
+#[tauri::command]
+pub async fn open_extension_verification(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let site = site_to_verify(&state.plugins, &id).await?;
+    crate::web_session::open_verification(&site).await.map_err(|e| e.reason())
+}

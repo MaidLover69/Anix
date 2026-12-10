@@ -959,13 +959,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   };
   // Bookmarks of this episode: the host adds, deletes and jumps (a guest follows the host's position).
   const bookmarkStore = useBookmarks(anilistId, episodeNumber);
-  const addBookmark = (label = '') => {
+  const addBookmark = (label = '', onAdded?: () => void) => {
     const seconds = videoRef.current?.currentTime ?? 0;
     if (nearBookmark(bookmarkStore.bookmarks, seconds)) return notify({ text: t('playerTracks.bookmarkExists') });
     bookmarkStore.add.mutate(
       { seconds, label },
       {
-        onSuccess: () => notify({ text: t('playerTracks.bookmarkAdded', { time: formatTime(seconds) }) }),
+        onSuccess: () => {
+          onAdded?.();
+          notify({ text: t('playerTracks.bookmarkAdded', { time: formatTime(seconds) }) });
+        },
         onError: (err) => notify({ text: t('playerTracks.bookmarkFailed', { error: errorMessage(err) }), tone: 'error' }),
       }
     );

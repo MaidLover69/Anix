@@ -21,11 +21,11 @@ pub async fn fetch_airing_schedule(
     from_ts: i64,
     to_ts: i64,
 ) -> Result<Vec<AiringEntry>, String> {
-    if let Ok(Some(cached)) = db::get_cached_schedule(&state.pool, from_ts, to_ts).await {
+    let hide_adult = crate::clients::app_settings::current().hide_adult_content;
+    if let Ok(Some(cached)) = db::get_cached_schedule(&state.pool, from_ts, to_ts, hide_adult).await {
         return Ok(cached);
     }
 
-    let hide_adult = crate::clients::app_settings::current().hide_adult_content;
     let served = match state.catalogue.schedule(from_ts, to_ts, hide_adult).await {
         Ok(served) => served,
         Err(e) if offline::is_offline_error(&e) => {
@@ -56,7 +56,7 @@ pub async fn keep_schedule(pool: &sqlx::SqlitePool, from_ts: i64, to_ts: i64, se
     // An estimated schedule is not kept as the window's answer, so AniList's replaces it
     // as soon as AniList is back.
     if served.source == crate::catalogue::Source::AniList {
-        if let Err(e) = db::cache_schedule(pool, from_ts, to_ts, entries).await {
+        if let Err(e) = db::cache_schedule(pool, from_ts, to_ts, entries, crate::clients::app_settings::current().hide_adult_content).await {
             tracing::warn!("Could not cache the airing schedule: {}", e);
         }
     }

@@ -796,6 +796,15 @@ console.log('stall watchdog: ok');
   assert.equal(sc.choicesFor(sc.withChoice({}, 5, { subtitle: 'x'.repeat(500) }), 5).subtitle.length, sc.MAX_CHOICE_LABEL, 'long names are cut');
   assert.deepEqual(sc.choicesFor(sc.withChoice({}, 5, { delayMs: 99999 }), 5), { delayMs: 5000 }, 'the delay stays inside its limit');
   assert.deepEqual(sc.withChoice({}, Number.NaN, { audio: 'x' }), {}, 'no id, no entry');
+
+  // The speed is kept per show too, inside the player's range.
+  assert.deepEqual(sc.choicesFor(sc.withChoice({}, 5, { speed: 1.25 }), 5), { speed: 1.25 });
+  assert.equal(sc.choicesFor(sc.withChoice({}, 5, { speed: 9 }), 5).speed, 4, 'capped at 4x');
+  assert.equal(sc.choicesFor(sc.withChoice({}, 5, { speed: 0.01 }), 5).speed, 0.25, 'raised to 0.25x');
+  assert.deepEqual(sc.withChoice({}, 5, { speed: Number.NaN }), {}, 'a bad speed is not stored');
+  assert.equal(sc.choicesFor(sc.withChoice({ 'show-5-sub': { speed: 2 } }, 5, { audio: 'x' }), 5).speed, 2, 'other choices keep the speed');
+  assert.equal(sc.startSpeed({ speed: 1.5 }), 1.5);
+  assert.equal(sc.startSpeed({}), null, 'nothing saved: the default speed stays');
 }
 {
   const rw = await import('../src/lib/rewindSubs.ts');

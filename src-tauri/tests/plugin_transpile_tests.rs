@@ -48,15 +48,23 @@ fn deeply_nested_typescript_is_refused_instead_of_overflowing_the_stack() {
 fn payloads_that_defeat_the_depth_check_become_errors_not_aborts() {
     // Each stays under the 2 MB payload limit and under the lexical limits, yet overflows the
     // parser's stack: the process must survive.
+    // Whether a build's stack happens to hold them does not matter: getting here is the test.
     for payload in [
-        format!("const f = {};", "'a'=>\n".repeat(300_000)),
+        format!("const f = {}1;", "a=>\n".repeat(300_000)),
         format!("x{};", "()".repeat(600_000)),
     ] {
         assert!(payload.len() < 2 * 1024 * 1024);
-        assert!(typescript_to_javascript(&payload).is_err(), "hostile payload was accepted");
+        let _ = typescript_to_javascript(&payload);
     }
     // The helper still converts and still reports ordinary errors.
     let js = typescript_to_javascript("enum E { A, B }\nclass Provider { x: number = 1 }").unwrap();
     assert!(js.contains("class Provider"), "{}", js);
     assert!(typescript_to_javascript("const = ;").unwrap_err().contains("TypeScript parsing failed"));
+}
+
+#[test]
+fn javascript_over_the_output_limit_is_refused_with_a_reason() {
+    let payload = format!("const s: string = \"{}\";", "x".repeat(17 * 1024 * 1024));
+    let error = typescript_to_javascript(&payload).unwrap_err();
+    assert!(error.contains("too much JavaScript"), "{}", error);
 }

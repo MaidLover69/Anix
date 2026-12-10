@@ -335,6 +335,34 @@ fn stop_also_stops_a_restarted_instance_of_the_recorded_binary_on_this_profile()
 }
 
 #[test]
+fn stop_leaves_a_cli_run_of_the_same_binary_on_the_profile_alone() {
+    let home = temp("stop-cli");
+    let dir = new_profile(&home, "p");
+    let mut cli = Process::new(env!("CARGO_BIN_EXE_anix"))
+        .args(["--cli", "--profile"])
+        .arg(&dir)
+        .args(["dev", "log", "-f"])
+        .env_clear()
+        .env("HOME", &home)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    std::fs::write(
+        dir.join("dev-app.json"),
+        format!(r#"{{"driver_pid":null,"app_pid":null,"binary":"{}","port":1,"session":"x"}}"#, env!("CARGO_BIN_EXE_anix")),
+    )
+    .unwrap();
+    let out = in_profile(&home, &dir, &["dev", "app", "stop"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(cli.try_wait().unwrap().is_none(), "a `--cli` run is not the restarted app");
+    cli.kill().unwrap();
+    cli.wait().unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
 fn app_commands_without_a_running_app_fail_clearly() {
     let home = temp("noapp");
     let dir = new_profile(&home, "p");
@@ -378,6 +406,9 @@ fn bundle_has_the_report_and_no_logins_and_never_overwrites() {
     assert!(bundle["paths"].is_object());
     assert!(bundle["log"].as_array().unwrap().len() <= 500);
     assert!(!text.contains("FAKE-"), "no login or token reaches the bundle");
+    // The profile's home appears nowhere, as a path or inside a file:// link.
+    let home_dir = dir.join("home").to_string_lossy().into_owned();
+    assert!(!text.contains(&home_dir), "no home path in the bundle");
 
     let before = std::fs::read(&file).unwrap();
     let again = in_profile(&home, &dir, &["dev", "bundle", file.to_str().unwrap()]);

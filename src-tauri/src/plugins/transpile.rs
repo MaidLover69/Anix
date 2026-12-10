@@ -80,12 +80,13 @@ pub fn typescript_to_javascript(source: &str) -> Result<String, String> {
     let _ = writer.join();
     let out = reader.join().unwrap_or_default();
     let err = err_reader.join().unwrap_or_default();
+    let reason = String::from_utf8_lossy(&err).trim().to_string();
     match status {
         None => Err(failed("took too long")),
-        Some(status) if status.success() && out.len() as u64 <= MAX_OUTPUT_BYTES => {
-            String::from_utf8(out).map_err(|_| failed("failed unexpectedly"))
-        }
-        Some(status) if status.code() == Some(1) => Err(String::from_utf8_lossy(&err).trim().to_string()),
+        // The helper fails to write once the reader stops, so this comes before its exit code.
+        Some(_) if out.len() as u64 > MAX_OUTPUT_BYTES => Err(failed("produced too much JavaScript")),
+        Some(status) if status.success() => String::from_utf8(out).map_err(|_| failed("failed unexpectedly")),
+        Some(status) if status.code() == Some(1) && !reason.is_empty() => Err(reason),
         Some(_) => Err(failed("failed unexpectedly")),
     }
 }

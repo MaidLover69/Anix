@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { hasOpenModal } from '../components/ui/Modal';
 import { useUIStore } from '../stores/uiStore';
 import { HOLD_MS } from '../components/player/playerLogic';
-import { digitFraction } from '../lib/playerKeys';
+import { keyJumpFraction } from '../lib/playerKeys';
 
 export interface PlayerShortcutActions {
   togglePlay: () => void;
@@ -225,8 +225,8 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
           handled = false;
           break;
         default: {
-          const fraction = digitFraction(key);
-          if (fraction === null || e.shiftKey || e.repeat) handled = false;
+          const fraction = keyJumpFraction(e);
+          if (fraction === null) handled = false;
           else a.jumpTo(fraction);
         }
       }

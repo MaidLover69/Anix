@@ -106,6 +106,8 @@ const PaletteBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
   const handleSelect = (idx: number) => {
     if (idx < 0) return;
+    // Results of an older query are still on screen while the new one is typed; wait for them.
+    if (idx >= animeOffset && idx < navOffset && trimmed !== debouncedQuery) return;
     if (idx < animeOffset) {
       const recent = recents[idx];
       searchHistory.record(recent);

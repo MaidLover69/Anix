@@ -15,6 +15,7 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
 use reqwest::{Client, ClientBuilder};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use url::Url;
@@ -121,8 +122,43 @@ pub async fn check_proxied_target(url: &Url) -> Result<(), String> {
     check_resolved_public(url).await
 }
 
+/// Longest a redirect hop waits for the name lookup that checks it, and how many such lookups
+/// may be waiting at once. The policy callback runs on a runtime worker, so a lookup that never
+/// answers must not hold it for long; the hop is refused instead.
+const HOP_LOOKUP_BUDGET: Duration = Duration::from_secs(2);
+const MAX_HOP_LOOKUPS: usize = 8;
+static HOP_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+
+/// Runs `lookup` on a thread of its own and waits at most `budget` for it. A lookup that fails
+/// gives no addresses (the connection that follows reports it); one that does not answer in time,
+/// or that finds `MAX_HOP_LOOKUPS` others still waiting, is an error.
+pub fn addresses_within(
+    budget: Duration,
+    lookup: impl FnOnce() -> std::io::Result<Vec<SocketAddr>> + Send + 'static,
+) -> Result<Vec<SocketAddr>, String> {
+    if HOP_LOOKUPS.fetch_add(1, Ordering::SeqCst) >= MAX_HOP_LOOKUPS {
+        HOP_LOOKUPS.fetch_sub(1, Ordering::SeqCst);
+        return Err("too many name lookups are waiting, the system is busy".to_string());
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().spawn(move || {
+        let answer = lookup();
+        HOP_LOOKUPS.fetch_sub(1, Ordering::SeqCst);
+        let _ = sender.send(answer);
+    });
+    if started.is_err() {
+        HOP_LOOKUPS.fetch_sub(1, Ordering::SeqCst);
+        return Err("the name lookup could not be started".to_string());
+    }
+    match receiver.recv_timeout(budget) {
+        Ok(answer) => Ok(answer.unwrap_or_default()),
+        Err(_) => Err("the name lookup did not answer in time".to_string()),
+    }
+}
+
 /// `check_proxied_target` for a redirect hop, whose policy callback is not async. The lookup
-/// blocks briefly; shortcut: only while a proxy is set, upgrade if hops must not block a worker.
+/// runs on a thread of its own and is given up on after `HOP_LOOKUP_BUDGET` (the hop is then
+/// refused); only while a proxy is set.
 fn check_proxied_hop(url: &Url) -> Result<(), String> {
     use std::net::ToSocketAddrs;
     if !env_proxy_configured() {
@@ -131,10 +167,13 @@ fn check_proxied_hop(url: &Url) -> Result<(), String> {
     let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
         return Ok(());
     };
-    if let Ok(addrs) = (host.trim_matches(['[', ']']), port).to_socket_addrs() {
-        if addrs.into_iter().any(|addr| is_private_address(addr.ip())) {
-            return Err(format!("private network access denied: {} resolves to a private address", host));
-        }
+    let name = host.trim_matches(['[', ']']).to_string();
+    let addrs = addresses_within(HOP_LOOKUP_BUDGET, move || {
+        (name.as_str(), port).to_socket_addrs().map(Iterator::collect)
+    })
+    .map_err(|reason| format!("could not check where {} leads: {}", host, reason))?;
+    if addrs.into_iter().any(|addr| is_private_address(addr.ip())) {
+        return Err(format!("private network access denied: {} resolves to a private address", host));
     }
     Ok(())
 }

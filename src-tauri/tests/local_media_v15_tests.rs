@@ -43,3 +43,19 @@ async fn an_unreadable_folder_is_an_error() {
         assert!(result.is_err(), "an unreadable folder must not scan as empty");
     }
 }
+
+#[tokio::test]
+async fn a_non_empty_rescan_drops_a_hand_numbered_file_that_is_gone() {
+    // Arrange: two files, one numbered by hand
+    let pool = db::init_db_in_memory().await.unwrap();
+    local_media::save_scan(&pool, 6, Some("/mnt/b"), &[file("/mnt/b/Show - 01.mkv"), file("/mnt/b/Extra.mkv")]).await.unwrap();
+    let link = local_media::get_link(&pool, 6).await.unwrap();
+    let extra = link.files.iter().find(|f| f.file_name == "Extra.mkv").unwrap().id;
+    local_media::set_file_episode(&pool, 6, extra, Some(2.0)).await.unwrap();
+    // Act: the rescan finds only the first file; the hand-numbered one was deleted from disk
+    local_media::save_scan(&pool, 6, Some("/mnt/b"), &[file("/mnt/b/Show - 01.mkv")]).await.unwrap();
+    // Assert
+    let after = local_media::get_link(&pool, 6).await.unwrap();
+    assert_eq!(after.files.len(), 1);
+    assert_eq!(after.files[0].file_name, "Show - 01.mkv");
+}

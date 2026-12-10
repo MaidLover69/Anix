@@ -377,7 +377,9 @@ pub async fn launch_stream_player(
             Err(e) => Err(format!("Failed to spawn {}: {}", player_bin, e)),
         };
     };
+    // Like `spawn_reaped`: a player started from a terminal must not read Anix's keys.
     let child = tokio::process::Command::from(cmd)
+        .stdin(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Failed to spawn {}: {}", player_bin, e))?;
     tauri::async_runtime::spawn(crate::mpv_ipc::follow(app, child, socket, episode));

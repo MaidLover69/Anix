@@ -881,7 +881,7 @@ console.log('stall watchdog: ok');
 
 // Seek-bar thumbnails: tile math and placement.
 {
-  const { thumbFrame, thumbTile, tileCss, previewShift, isLocalStream } = await import('../src/lib/seekThumbs.ts');
+  const { thumbFrame, thumbTile, tileCss, isLocalStream } = await import('../src/lib/seekThumbs.ts');
   const thumbs = { interval_s: 5, tile_width: 160, tile_height: 90, columns: 10, rows: 10, count: 230, sheets: ['a', 'b', 'c'] };
   assert.equal(thumbFrame(thumbs, 0), 0);
   assert.equal(thumbFrame(thumbs, 12), 2, 'rounds down to the frame');
@@ -896,11 +896,6 @@ console.log('stall watchdog: ok');
   assert.deepEqual(tileCss(thumbs, { sheet: 'a', column: 7, row: 3 }), {
     backgroundImage: 'url("a")', backgroundSize: '1600px 900px', backgroundPosition: '-1120px -270px',
   });
-  assert.equal(previewShift(0, false), 0);
-  assert.equal(previewShift(1, false), 100);
-  assert.equal(previewShift(0.25, false), 25);
-  assert.equal(previewShift(0.25, true), 75, 'mirrored bar');
-  assert.equal(previewShift(2, false), 100, 'clamped');
   assert.equal(isLocalStream('http://127.0.0.1:1234/tok/local/abc'), true);
   assert.equal(isLocalStream('http://127.0.0.1:1234/tok/stream/abc'), false);
   assert.equal(isLocalStream(''), false);

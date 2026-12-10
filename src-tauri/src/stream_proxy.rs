@@ -219,6 +219,7 @@ pub fn ass_to_vtt(ass: &str) -> String {
     let mut start_idx = 1;
     let mut end_idx = 2;
     let mut text_idx = 9;
+    let mut field_count = 10;
     let mut cues: Vec<(String, String, String)> = Vec::new();
 
     for line in ass.trim_start_matches('\u{feff}').lines() {
@@ -233,10 +234,11 @@ pub fn ass_to_vtt(ass: &str) -> String {
                 start_idx = s;
                 end_idx = e;
                 text_idx = t;
+                field_count = fields.len();
             }
         } else if let Some(dialogue) = line.strip_prefix("Dialogue:") {
-            let fields: Vec<&str> = dialogue.splitn(text_idx + 1, ',').collect();
-            if fields.len() <= text_idx {
+            let fields: Vec<&str> = dialogue.splitn(field_count, ',').collect();
+            if fields.len() < field_count {
                 continue;
             }
             let (Some(start), Some(end)) = (

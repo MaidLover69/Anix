@@ -112,8 +112,17 @@ impl Lookup for LiveLookup {
 /// What the commands work with.
 pub struct Deps {
     pub pool: SqlitePool,
+    /// Saves progress (and queues tracker updates) exactly like the app.
+    pub state: Arc<crate::state::AppState>,
     pub lookup: Arc<dyn Lookup>,
-    pub providers: ProviderManager,
+    /// Providers to use instead of the app's own (tests).
+    pub providers: Option<ProviderManager>,
+}
+
+impl Deps {
+    pub fn manager(&self) -> &ProviderManager {
+        self.providers.as_ref().unwrap_or(&self.state.provider_manager)
+    }
 }
 
 /// Why a command stopped: the exit code and what to tell the user.
@@ -152,6 +161,8 @@ pub struct Played {
     pub args: Vec<String>,
     /// False when the command was only printed.
     pub started: bool,
+    /// mpv was followed over its socket: position and watched mark are already saved.
+    pub followed: bool,
     pub start_seconds: Option<f64>,
 }
 
@@ -272,7 +283,7 @@ fn verification_sites(message: &str) -> String {
 /// Finds the stream for one episode and, unless `launch` is false, runs the player until it exits.
 pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Played, Failure> {
     let lang = i18n::current();
-    if deps.providers.provider_names().is_empty() {
+    if deps.manager().provider_names().is_empty() {
         return Err(fail(EXIT_NO_EXTENSION, i18n::text(lang, "cli_no_extension")));
     }
     if plan.player != PlayerChoice::Print {
@@ -294,7 +305,7 @@ pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Play
     let progress = crate::db::get_episode_progress(&deps.pool, plan.title.id as i32, plan.episode).await.ok().flatten();
     let start = resume_seconds(progress);
     let sources = deps
-        .providers
+        .manager()
         .get_sources_for_episode(plan.title.id, plan.title.mal_id, plan.episode, category, Some(plan.title.title.clone()), plan.ext.as_deref())
         .await
         .map_err(failure_from)?;
@@ -318,7 +329,19 @@ pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Play
     args.splice(at..at, options);
 
     let started = launch && plan.player != PlayerChoice::Print;
-    if started {
+    let followed = started && plan.program == "mpv";
+    if followed {
+        let target = crate::mpv_ipc::EpisodeTarget {
+            anilist_id: plan.title.id as i32,
+            title: plan.title.title.clone(),
+            cover: None,
+            episode_number: plan.episode,
+            episode_title: None,
+            provider: sources.provider.clone().unwrap_or_default(),
+            category: category.to_string(),
+        };
+        run_mpv_followed(&deps.state, &args, target).await.map_err(|e| fail(EXIT_FAILED, format!("mpv: {}", e)))?;
+    } else if started {
         run_player(plan.program, &args).await.map_err(|e| fail(EXIT_FAILED, format!("{}: {}", plan.program, e)))?;
     }
     Ok(Played {
@@ -328,6 +351,7 @@ pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Play
         program: plan.program.to_string(),
         args,
         started,
+        followed,
         start_seconds: start,
     })
 }
@@ -363,12 +387,38 @@ async fn run_player(program: &str, args: &[String]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Marks one episode watched in the local history.
-pub async fn mark_watched(deps: &Deps, title: &Title, episode: f64, _category: &str, _provider: &str) -> Result<(), String> {
-    crate::db::set_episodes_watched(&deps.pool, title.id as i32, &title.title, None, &[episode], true)
-        .await
-        .map(drop)
-        .map_err(|e| e.to_string())
+/// mpv with its control socket, followed until it exits: the position is saved as it plays and
+/// the watched mark (with the queued tracker update) comes from the same code as the app's.
+async fn run_mpv_followed(state: &Arc<crate::state::AppState>, args: &[String], target: crate::mpv_ipc::EpisodeTarget) -> std::io::Result<()> {
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    let socket = crate::mpv_ipc::socket_path(nonce);
+    let mut command = sanitized_command("mpv");
+    let mut arg = OsString::from("--input-ipc-server=");
+    arg.push(socket.as_os_str());
+    command.arg(arg).args(args);
+    let child = tokio::process::Command::from(command).stdin(std::process::Stdio::null()).spawn()?;
+    crate::mpv_ipc::follow(crate::mpv_ipc::HeadlessSink::new(state.clone()), child, socket, target).await;
+    Ok(())
+}
+
+/// Length used for an episode that never reported one (a typical 24 minutes).
+const DEFAULT_EPISODE_MS: i64 = 24 * 60 * 1000;
+
+/// Marks one episode watched, through the app's own progress code: the history row is written
+/// and a tracker update is queued in the database (the app sends it on its next start).
+pub async fn mark_watched(deps: &Deps, title: &Title, episode: f64, category: &str, provider: &str) -> Result<(), String> {
+    let known = crate::db::get_episode_progress(&deps.pool, title.id as i32, episode).await.ok().flatten();
+    let length = known.map(|(_, d)| d).filter(|d| *d > 1000).unwrap_or(DEFAULT_EPISODE_MS);
+    let target = crate::mpv_ipc::EpisodeTarget {
+        anilist_id: title.id as i32,
+        title: title.title.clone(),
+        cover: None,
+        episode_number: episode,
+        episode_title: None,
+        provider: provider.to_string(),
+        category: category.to_string(),
+    };
+    crate::commands::library::save_progress(&deps.state, &target, length, length).await.map(drop)
 }
 
 fn clock(milliseconds: i64) -> String {

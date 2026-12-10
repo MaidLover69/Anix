@@ -1,12 +1,13 @@
 //! `anix --cli`: a command line that runs before Tauri starts (no window, no webview, no
-//! single-instance clash), so it works next to an open Anix. The watching commands come in a
-//! later release; `dev` holds the testing and debugging tools.
+//! single-instance clash), so it works next to an open Anix. `watch`/`session` play from the
+//! terminal; `dev` holds the testing and debugging tools.
 
 pub mod args;
 pub mod dev;
 pub mod episodes;
 pub mod out;
 pub mod pick;
+pub mod session;
 pub mod watch;
 
 use args::Command;
@@ -45,10 +46,22 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
             }
             EXIT_OK
         }
-        Command::NotYet(name) => {
-            eprintln!("anix: '{}' is not available yet in this build (watching from the terminal comes later)", name);
-            eprintln!("usage: anix --cli --help");
-            EXIT_USAGE
+        Command::Watch(watch) => {
+            let profile = parsed.profile.as_ref().filter(|_| crate::profile::active().is_none());
+            if let Some(dir) = profile {
+                if let Err(e) = crate::profile::apply(dir) {
+                    out::error(&format!("{}: {}", dir.display(), e));
+                    return EXIT_FAILED;
+                }
+            }
+            init_logging(parsed.verbose);
+            match tokio::runtime::Runtime::new() {
+                Ok(runtime) => runtime.block_on(session::run(watch, out)),
+                Err(e) => {
+                    out::error(&format!("cannot start: {}", e));
+                    EXIT_FAILED
+                }
+            }
         }
         Command::Dev(dev) => {
             // A selftest makes its own profile; for the rest `main` applied the flag already.

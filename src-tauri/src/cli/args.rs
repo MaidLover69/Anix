@@ -184,6 +184,10 @@ impl Rest {
     }
 
     fn value(&mut self, path: &str, name: &str) -> Result<Option<String>, UsageError> {
+        let joined = format!("{}=", name);
+        if let Some(index) = self.items.iter().position(|a| a.starts_with(&joined) && name.starts_with("--")) {
+            return Ok(Some(self.items.remove(index)[joined.len()..].to_string()));
+        }
         let Some(index) = self.items.iter().position(|a| a == name) else { return Ok(None) };
         if index + 1 >= self.items.len() {
             return Err(err(path, format!("{} needs a value", name)));

@@ -103,18 +103,20 @@ async fn deps(sites: &[Arc<Site>], sub: &[&str], dub: &[&str]) -> Deps {
     english_ui();
     let codes = |l: &[&str]| l.iter().map(|c| c.to_string()).collect();
     let prefs = LanguagePrefs { sub: codes(sub), dub: codes(dub), strict: true, pinned: None };
+    let pool = db::init_db_in_memory().await.unwrap();
     Deps {
-        pool: db::init_db_in_memory().await.unwrap(),
+        state: Arc::new(anix_lib::state::AppState::new(pool.clone())),
+        pool,
         lookup: Arc::new(Catalogue(vec![frieren()])),
-        providers: ProviderManager::with_providers_and_languages(
+        providers: Some(ProviderManager::with_providers_and_languages(
             sites.iter().map(|s| s.clone() as Arc<dyn AnimeProvider>).collect(),
             prefs,
-        ),
+        )),
     }
 }
 
 fn plan(title: Title, episode: f64) -> Plan {
-    Plan { title, episode, dub: false, ext: None, player: PlayerChoice::Print, search_path: None }
+    Plan { title, episode, dub: false, ext: None, player: PlayerChoice::Print, program: "mpv", search_path: None }
 }
 
 fn entry(id: i32, episode: f64, position_ms: i64, duration_ms: i64, category: &str) -> HistoryEntry {
@@ -124,7 +126,7 @@ fn entry(id: i32, episode: f64, position_ms: i64, duration_ms: i64, category: &s
 #[tokio::test]
 async fn print_gives_the_exact_command_for_the_asked_episode() {
     let alpha = site("alpha", &["en"], &[], Behaviour::Works);
-    let deps = deps(&[alpha.clone()], &["en"], &["en"]).await;
+    let deps = deps(std::slice::from_ref(&alpha), &["en"], &["en"]).await;
     let played = play_episode(&deps, &plan(frieren(), 12.0), false).await.unwrap();
     assert_eq!(played.provider, "alpha");
     assert!(!played.started, "print starts nothing");

@@ -261,9 +261,18 @@ fn the_binary_answers_help_and_version_with_exit_0() {
 }
 
 #[test]
-fn watch_commands_exit_2_until_they_exist() {
-    let out = anix(&["--cli", "continue"]);
-    assert_eq!(out.status.code(), Some(2));
+fn history_and_continue_on_an_empty_scratch_profile() {
+    let dir = std::env::temp_dir().join(format!("anix-cli-args-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let profile = dir.to_str().unwrap();
+    let out = anix(&["--cli", "--profile", profile, "history", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
+    let out = anix(&["--cli", "--profile", profile, "continue"]);
+    assert_eq!(out.status.code(), Some(3), "nothing to continue is exit 3");
+    let out = anix(&["--cli", "--profile", profile, "play", "x", "-e", "1"]);
+    assert_eq!(out.status.code(), Some(5), "no extension is enabled in a fresh profile");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

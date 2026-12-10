@@ -239,8 +239,18 @@ fn bad_input_is_a_usage_error_with_a_usage_line() {
     }
 }
 
+/// Runs the binary with a clean environment and a throwaway home, so it can never open the
+/// user's real data even if an argument form starts doing more than parsing.
 fn anix(args: &[&str]) -> std::process::Output {
-    Process::new(env!("CARGO_BIN_EXE_anix")).args(args).output().expect("anix runs")
+    let home = std::env::temp_dir().join(format!("anix-cli-args-{}", std::process::id()));
+    std::fs::create_dir_all(&home).expect("temp home");
+    Process::new(env!("CARGO_BIN_EXE_anix"))
+        .args(args)
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .expect("anix runs")
 }
 
 #[test]

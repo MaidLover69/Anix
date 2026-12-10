@@ -455,10 +455,20 @@ pub async fn watching_rows(pool: &SqlitePool) -> Result<Vec<Value>, AppError> {
         .collect())
 }
 
-/// What `continue` plays: the newest title in the history, at its episode (the next one when
-/// that was finished).
+/// The history's newest title, at the episode it was last played. That episode can be a
+/// finished one (watched to the threshold); [`continue_episode`] steps past it.
 pub async fn continue_target(pool: &SqlitePool) -> Result<Option<HistoryEntry>, AppError> {
     Ok(crate::db::get_continue_watching(pool).await?.into_iter().next())
+}
+
+/// The episode `continue` plays: the entry's own when unfinished, else the next one. `None` when
+/// the entry is finished and the next episode is known not to exist (past `last`).
+pub fn continue_episode(entry: &HistoryEntry, last: Option<u32>) -> Option<u32> {
+    let current = entry.episode_number as u32;
+    if !crate::db::is_episode_watched(entry.position_ms, entry.duration_ms) {
+        return Some(current);
+    }
+    Some(current + 1).filter(|next| last.is_none_or(|last| *next <= last))
 }
 
 /// One history line in the user's language.

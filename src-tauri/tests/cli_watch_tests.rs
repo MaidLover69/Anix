@@ -6,7 +6,7 @@ mod english_ui;
 use anix_lib::cli::args::{Mark, PlayerChoice};
 use anix_lib::cli::out::{EXIT_NEEDS_VERIFY, EXIT_NOT_FOUND, EXIT_NO_EXTENSION, EXIT_NO_PLAYER};
 use anix_lib::cli::watch::{
-    choose_player, continue_target, find_in_path, history_rows, mark_decision, mark_watched, next_unwatched,
+    choose_player, continue_episode, continue_target, find_in_path, history_rows, mark_decision, mark_watched, next_unwatched,
     play_episode, resume_seconds, search_titles, shell_line, watching_rows, Deps, Lookup, Plan, Title,
 };
 use anix_lib::db;
@@ -323,4 +323,23 @@ async fn history_watching_and_continue_read_the_database() {
     let resume = continue_target(&pool).await.unwrap().unwrap();
     assert_eq!((resume.anilist_id, resume.episode_number, resume.category.as_str()), (11, 3.0, "dub"));
     assert!(continue_target(&db::init_db_in_memory().await.unwrap()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn continue_steps_past_a_finished_episode_to_the_next_one() {
+    // Arrange: episodes 4 and 5 both watched to the end; 5 is the newest.
+    let pool = db::init_db_in_memory().await.unwrap();
+    for ep in [4.0, 5.0] {
+        anix_lib::accounts::sync::save_watch_progress(&pool, &entry(11, ep, 1_400_000, 1_400_000, "sub")).await.unwrap();
+    }
+    // Act
+    let resume = continue_target(&pool).await.unwrap().unwrap();
+    // Assert: the entry itself is the finished 5, so continuing plays 6.
+    assert_eq!(resume.episode_number, 5.0);
+    assert_eq!(continue_episode(&resume, None), Some(6));
+    assert_eq!(continue_episode(&resume, Some(6)), Some(6));
+    assert_eq!(continue_episode(&resume, Some(5)), None, "nothing newer has aired");
+    // An unfinished episode is resumed as it is, whatever the count says.
+    let half = entry(11, 5.0, 400_000, 1_400_000, "sub");
+    assert_eq!(continue_episode(&half, Some(5)), Some(5));
 }

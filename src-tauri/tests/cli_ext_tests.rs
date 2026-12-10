@@ -6,9 +6,9 @@ mod english_ui;
 mod plugin_support;
 
 use anix_lib::cli::args::Ext;
-use anix_lib::cli::ext::{has_desktop, health_line, run_with, test_all, test_exit, verify, verify_link};
+use anix_lib::cli::ext::{changes_the_list, has_desktop, refuse_while_running, health_line, run_with, test_all, test_exit, verify, verify_link};
 use anix_lib::cli::out::{Out, EXIT_FAILED, EXIT_NEEDS_VERIFY, EXIT_NOT_FOUND, EXIT_NO_EXTENSION, EXIT_OK, EXIT_USAGE};
-use anix_lib::commands::plugins::{pending_site_for, site_to_verify};
+use anix_lib::commands::plugins::{check_extension, claim_verification, pending_site_for, site_to_verify};
 use anix_lib::plugins::health::PluginHealth;
 use anix_lib::plugins::registry::{PluginRegistry, RegistryOptions, DEV_REPOS_ENV};
 use english_ui::english_ui;
@@ -195,16 +195,21 @@ async fn the_verify_link_refuses_ids_that_are_not_installed_switched_on_extensio
     let _turn = DEV_SWITCH.lock().await;
     let (registry, home) = registry();
     for id in ["", "../x", "a/b", "a.b", &"a".repeat(65), "https://evil.example/x"] {
-        assert!(site_to_verify(&registry, id).await.unwrap_err().contains("not an extension id"), "{}", id);
+        assert_eq!(site_to_verify(&registry, id).await.unwrap_err(), "Verify link: unknown", "{}", id);
     }
-    assert!(site_to_verify(&registry, "nobody").await.unwrap_err().contains("No plugin named 'nobody'"));
+    assert_eq!(site_to_verify(&registry, "nobody").await.unwrap_err(), "Verify link: unknown");
+    assert_eq!(anix_lib::error::code_for_message("Verify link: unknown"), "VERIFY-UNKNOWN");
 
     let (link, list) = local_list();
     std::env::set_var(DEV_REPOS_ENV, "1");
     registry.add_repo(&link).await.unwrap();
     std::env::remove_var(DEV_REPOS_ENV);
     registry.set_enabled("empty", false).await.unwrap();
-    assert!(site_to_verify(&registry, "empty").await.unwrap_err().contains("switched off"));
+    assert_eq!(site_to_verify(&registry, "empty").await.unwrap_err(), "Verify link: off");
+    assert_eq!(anix_lib::error::code_for_message("Verify link: off"), "VERIFY-OFF");
+    // The first step of a link only checks: an installed, switched-on extension gives its name and nothing starts.
+    assert_eq!(check_extension(&registry, "works").unwrap().name, "Site works");
+    assert_eq!(check_extension(&registry, "empty").unwrap_err(), "Verify link: off");
     let _ = std::fs::remove_dir_all(home);
     let _ = std::fs::remove_dir_all(list);
 }
@@ -216,4 +221,45 @@ fn the_site_a_check_is_waiting_on_is_the_one_the_extension_met() {
     assert_eq!(pending_site_for(&pending, "one").as_deref(), Some("a.example"));
     assert_eq!(pending_site_for(&pending, "four"), None);
     assert_eq!(pending_site_for(&[], "one"), None);
+}
+
+#[test]
+fn a_second_verify_link_for_the_same_extension_is_refused_while_the_first_is_open() {
+    let first = claim_verification("one-ext").unwrap();
+    assert_eq!(claim_verification("one-ext").err().as_deref(), Some("Verify link: busy"));
+    assert!(claim_verification("other-ext").is_ok(), "another extension is not blocked");
+    drop(first);
+    assert!(claim_verification("one-ext").is_ok(), "released when the first ends");
+}
+
+#[tokio::test]
+async fn verify_refuses_a_switched_off_extension_and_sends_nothing() {
+    english_ui();
+    let _turn = DEV_SWITCH.lock().await;
+    let (registry, home) = registry();
+    let (link, list) = local_list();
+    std::env::set_var(DEV_REPOS_ENV, "1");
+    registry.add_repo(&link).await.unwrap();
+    std::env::remove_var(DEV_REPOS_ENV);
+    registry.set_enabled("empty", false).await.unwrap();
+    let failure = verify(&registry, "empty", true, &never).unwrap_err();
+    assert_eq!(failure.code, EXIT_USAGE);
+    assert!(failure.message.contains("switched off"), "{}", failure.message);
+    let _ = std::fs::remove_dir_all(home);
+    let _ = std::fs::remove_dir_all(list);
+}
+
+#[test]
+fn changes_to_the_list_are_refused_while_anix_runs_but_reading_and_testing_are_not() {
+    english_ui();
+    for command in [Ext::On("a".into()), Ext::Off("a".into()), Ext::Add("l".into()), Ext::Remove("l".into()), Ext::Refresh] {
+        assert!(changes_the_list(&command));
+        let refusal = refuse_while_running(&command, true).expect("refused while running");
+        assert_eq!(refusal.code, EXIT_FAILED);
+        assert!(refusal.message.contains("Close Anix"), "{}", refusal.message);
+        assert!(refuse_while_running(&command, false).is_none());
+    }
+    for command in [Ext::List, Ext::Test(None), Ext::Verify("a".into())] {
+        assert!(refuse_while_running(&command, true).is_none());
+    }
 }

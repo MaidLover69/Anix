@@ -112,20 +112,49 @@ pub fn pending_site_for(pending: &[(String, Vec<String>)], id: &str) -> Option<S
     pending.iter().find(|(_, ids)| ids.iter().any(|known| known == id)).map(|(site, _)| site.clone())
 }
 
-/// Which site's check an `anix://verify/<id>` link is about. The id must be a plain extension id of
-/// an installed, switched-on extension; nothing else is ever opened. When the extension has not met
-/// a check in this run, one search is made (the user asked for it) so the site is found.
+/// The refusal of a verify link: a fixed sentence the UI turns into its own text by code
+/// (`error.rs::code_for_message`, `errorCodes.ts`).
+fn refused(word: &str) -> String {
+    format!("Verify link: {}", word)
+}
+
+/// The installed, switched-on extension an `anix://verify/<id>` link names. Nothing is started.
+pub fn check_extension(registry: &crate::plugins::registry::PluginRegistry, id: &str) -> Result<PluginInfo, String> {
+    if !crate::plugins::registry::valid_plugin_id(id) {
+        return Err(refused("unknown"));
+    }
+    let plugin = registry.list_plugins().into_iter().find(|p| p.id == id).ok_or_else(|| refused("unknown"))?;
+    if !plugin.enabled {
+        return Err(refused("off"));
+    }
+    Ok(plugin)
+}
+
+static VERIFYING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Held while the check of one extension is being opened; a second link for it is refused.
+pub struct VerifyClaim(String);
+
+impl Drop for VerifyClaim {
+    fn drop(&mut self) {
+        VERIFYING.lock().unwrap_or_else(|p| p.into_inner()).retain(|id| *id != self.0);
+    }
+}
+
+pub fn claim_verification(id: &str) -> Result<VerifyClaim, String> {
+    let mut busy = VERIFYING.lock().unwrap_or_else(|p| p.into_inner());
+    if busy.iter().any(|known| known == id) {
+        return Err(refused("busy"));
+    }
+    busy.push(id.to_string());
+    Ok(VerifyClaim(id.to_string()))
+}
+
+/// Which site's check extension `id` is waiting on. Only called after the user pressed Open: when
+/// the extension has not met a check in this run, one search is made (the user asked for it).
 pub async fn site_to_verify(registry: &crate::plugins::registry::PluginRegistry, id: &str) -> Result<String, String> {
     use crate::web_session::{self, SessionUse};
-    if !crate::plugins::registry::valid_plugin_id(id) {
-        return Err(format!("'{}' is not an extension id.", id));
-    }
-    let Some(plugin) = registry.list_plugins().into_iter().find(|p| p.id == id) else {
-        return Err(format!("No plugin named '{}' is installed.", id));
-    };
-    if !plugin.enabled {
-        return Err(format!("{} is switched off. Turn it on first.", plugin.name));
-    }
+    check_extension(registry, id)?;
     let pending: Vec<(String, Vec<String>)> = web_session::verification_status()
         .into_iter()
         .map(|p| (p.site.clone(), crate::plugins::net::plugins_for_site(&p.site)))
@@ -134,19 +163,27 @@ pub async fn site_to_verify(registry: &crate::plugins::registry::PluginRegistry,
         return Ok(site);
     }
     let _ = registry.providers();
-    let runtime = registry.runtime(id).ok_or_else(|| format!("{} is not loaded.", plugin.name))?;
+    let runtime = registry.runtime(id).ok_or_else(|| refused("none"))?;
     let options = serde_json::json!({ "media": health::test_media(), "query": "One Piece", "dub": false, "year": 1999 });
     let started = std::time::Instant::now();
     let _ = runtime.call("search", &[options], health::TEST_TIMEOUT, SessionUse::Create).await;
     match runtime.running().and_then(|engine| engine.net().failure_since(started)) {
         Some(crate::error::AppError::VerificationRequired { site, .. }) => Ok(site),
-        _ => Err(format!("{} does not ask for a check right now.", plugin.name)),
+        _ => Err(refused("none")),
     }
 }
 
-/// Opens the "Verify to continue" window of an extension's site (the `anix://verify/<id>` link).
+/// First step of an `anix://verify/<id>` link: checks the id and returns the extension's name for
+/// the confirm dialog. Starts nothing.
+#[tauri::command]
+pub async fn prepare_extension_verification(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    check_extension(&state.plugins, &id).map(|p| p.name)
+}
+
+/// Second step, after the user pressed Open: opens the "Verify to continue" window of the site.
 #[tauri::command]
 pub async fn open_extension_verification(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let _claim = claim_verification(&id)?;
     let site = site_to_verify(&state.plugins, &id).await?;
     crate::web_session::open_verification(&site).await.map_err(|e| e.reason())
 }

@@ -130,6 +130,12 @@ for (const message of messages) {
 }
 assert.deepEqual(errorKeys('Network error: AniList HTTP 403: disabled'), ['errors.CAT-403', 'errors.CAT-4xx', 'errors.CAT-ERR']);
 assert.deepEqual(errorKeys('Other error: MyAnimeList cannot find this anime'), ['errors.APP-ERR']);
+// The refusals of an anix://verify link have a text of their own in every language.
+for (const word of ['unknown', 'off', 'none', 'busy']) {
+  const message = `Verify link: ${word}`;
+  assert.equal(errorCode(message), `VERIFY-${word.toUpperCase()}`);
+  for (const [language, catalog] of Object.entries(catalogs)) assert.ok(errorKeys(message, false).some((k) => k in catalog), `${language} lacks ${message}`);
+}
 assert.deepEqual(errorKeys('Something a command wrote'), [], 'a sentence written for the user stays as it is');
 assert.deepEqual(errorKeys('Le texte déjà traduit'), [], 'text a screen already translated stays');
 // A toast or inline line has no Details, so the generic "unexpected problem" must not replace

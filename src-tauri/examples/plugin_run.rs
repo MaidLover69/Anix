@@ -195,6 +195,10 @@ fn print(value: &impl serde::Serialize) {
 }
 
 fn main() {
+    // TypeScript extensions are converted in a helper process, which is this program (see plugins/transpile.rs).
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == anix_lib::plugins::transpile::CHILD_ARG) {
+        std::process::exit(anix_lib::plugins::transpile::run_child());
+    }
     let options = parse_args();
     if options.positional.len() < 2 {
         usage();

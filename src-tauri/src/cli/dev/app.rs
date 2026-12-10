@@ -240,6 +240,11 @@ fn running(dir: &Path) -> Result<Record, String> {
     Ok(record)
 }
 
+/// WebKit reports parse errors as "Unexpected keyword 'return'", without the word SyntaxError.
+fn is_parse_error(message: &str) -> bool {
+    message.contains("SyntaxError") || message.contains("Unexpected")
+}
+
 /// The script's answer: `source` is tried as an expression first (`1+1`, `document.title`), then
 /// as a function body. Promises are awaited; a thrown error comes back as the message.
 async fn run_script(record: &Record, source: &str, args: &[Value]) -> Result<Value, String> {
@@ -251,7 +256,7 @@ async fn run_script(record: &Record, source: &str, args: &[Value]) -> Result<Val
         let path = format!("/session/{}/execute/async", record.session);
         call(record.port, reqwest::Method::POST, &path, Some(json!({ "script": script, "args": args })), CALL_TIMEOUT).await
     };
-    let syntax = |m: &str| m.contains("SyntaxError");
+    let syntax = is_parse_error;
     let answer = match attempt(format!("return ({});", source)).await {
         Err(e) if syntax(&e) => attempt(source.to_string()).await?,
         Ok(v) if v["err"].as_str().is_some_and(syntax) => attempt(source.to_string()).await?,
@@ -276,8 +281,7 @@ async fn drive(dir: &Path, command: AppCmd) -> Result<Value, String> {
         AppCmd::Eval(source) => Ok(json!({ "result": run_script(&record, &source, &[]).await? })),
         AppCmd::Invoke { command, args } => {
             let parsed: Value = serde_json::from_str(&args).map_err(|e| format!("the arguments are not JSON: {}", e))?;
-            let source = "return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]);";
-            // Not an expression, so the first attempt in `run_script` is a syntax error and the second runs it.
+            let source = "window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])";
             Ok(json!({ "result": run_script(&record, source, &[json!(command), parsed]).await? }))
         }
         AppCmd::Shot(file) => {
@@ -334,4 +338,16 @@ async fn stop(dir: &Path) -> Result<Value, String> {
         .map(|(pid, name)| json!({ "pid": pid, "name": name }))
         .collect();
     Ok(json!({ "stopped": stopped, "leftovers": leftovers }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_parse_error;
+
+    #[test]
+    fn webkit_parse_errors_count_as_parse_errors() {
+        assert!(is_parse_error("javascript error: Unexpected keyword 'return'"));
+        assert!(is_parse_error("SyntaxError: Unexpected token ';'"));
+        assert!(!is_parse_error("TypeError: undefined is not an object"));
+    }
 }

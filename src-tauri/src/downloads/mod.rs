@@ -91,6 +91,33 @@ fn guarded_stream_url(raw: &str) -> Result<String, String> {
     Ok(url)
 }
 
+/// `guarded_stream_url`, and under a user proxy (which resolves names itself) every host name in
+/// `raws` is resolved here first and refused when it points at a private address. A host is
+/// resolved once however many URLs name it.
+async fn resolved_stream_urls(raws: Vec<String>) -> Result<Vec<String>, String> {
+    let mut urls = Vec::new();
+    let mut resolved: Vec<(String, u16)> = Vec::new();
+    for raw in raws {
+        let url = guarded_stream_url(&raw)?;
+        let parsed = reqwest::Url::parse(&url).map_err(|e| format!("Invalid stream URL: {}", e))?;
+        let allowed = lock(&PRIVATE_ORIGINS_ALLOWED).contains(&parsed.origin().ascii_serialization());
+        let host = (parsed.host_str().unwrap_or_default().to_string(), parsed.port_or_known_default().unwrap_or(0));
+        if !allowed && !resolved.contains(&host) {
+            crate::clients::net_guard::check_proxied_target(&parsed)
+                .await
+                .map_err(|e| format!("Download refused: {}", e))?;
+            resolved.push(host);
+        }
+        urls.push(url);
+    }
+    Ok(urls)
+}
+
+/// `resolved_stream_urls` for one URL.
+async fn resolved_stream_url(raw: &str) -> Result<String, String> {
+    Ok(resolved_stream_urls(vec![raw.to_string()]).await?.remove(0))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StorageCheck {
     pub ok: bool,
@@ -1378,7 +1405,7 @@ async fn fetch_subtitles(
     let mut fetched = Vec::new();
     for (idx, sub) in subtitles.iter().enumerate() {
         let body = async {
-            let url = guarded_stream_url(&sub.url)?;
+            let url = resolved_stream_url(&sub.url).await?;
             let res = apply_headers(client.get(&url), headers)
                 .send()
                 .await
@@ -1474,7 +1501,7 @@ async fn hls_duration(url: &str, headers: &RequestHeaders) -> Option<f64> {
     let mut current = url.to_string();
     let client = stream_client().ok()?;
     for _ in 0..3 {
-        let target = guarded_stream_url(&current).ok()?;
+        let target = resolved_stream_url(&current).await.ok()?;
         let response = apply_headers(client.get(&target), headers)
             .timeout(Duration::from_secs(30))
             .send()
@@ -1710,7 +1737,7 @@ async fn fetch_hls_plan(url: &str, headers: &RequestHeaders, quality: &str) -> R
     let mut current = url.to_string();
     let mut height = 0;
     for _ in 0..3 {
-        let target = guarded_stream_url(&current)?;
+        let target = resolved_stream_url(&current).await?;
         let Some((final_url, text)) = get_playlist(&client, &target, headers).await? else { return Ok(None) };
         if text.contains("#EXT-X-STREAM-INF") {
             let Some((variant, picked)) = hls_variant_pick(&text, &final_url, quality_height(quality)) else { return Ok(None) };
@@ -1776,14 +1803,14 @@ fn renewal(source: SourceFn, quality: String, saved: String) -> engine::RenewFn 
         let (source, quality, saved) = (source.clone(), quality.clone(), saved.clone());
         Box::pin(async move {
             let fresh = source().await?;
-            let url = guarded_stream_url(&fresh.url)?;
+            let url = resolved_stream_url(&fresh.url).await?;
             let (plan, _) = fetch_hls_plan(&url, &request_headers(&fresh), &quality)
                 .await?
                 .ok_or_else(|| "the new stream could not be read".to_string())?;
             if !same_hls_shape(&saved, &plan.playlist) {
                 return Err("the new stream does not have the same segments or keys".to_string());
             }
-            plan.files.iter().map(|(url, _)| guarded_stream_url(url)).collect()
+            resolved_stream_urls(plan.files.iter().map(|(url, _)| url.clone()).collect()).await
         })
     })
 }
@@ -1822,10 +1849,7 @@ async fn download_hls_files(
     }
 
     let client = stream_client()?;
-    let mut urls = Vec::with_capacity(plan.files.len());
-    for (url, _) in &plan.files {
-        urls.push(guarded_stream_url(url)?);
-    }
+    let urls = resolved_stream_urls(plan.files.iter().map(|(url, _)| url.clone()).collect()).await?;
     let paths: Vec<PathBuf> = plan.files.iter().map(|(_, name)| folder.join(name)).collect();
     let renew = job.renew.clone().map(|source| renewal(source, job.record.quality.clone(), plan.playlist.clone()));
     let options = engine::SegmentOptions {
@@ -2231,7 +2255,7 @@ where
     S: Future<Output = Result<DownloadSource, String>>,
 {
     let source = source.await?;
-    let url = guarded_stream_url(&source.url)?;
+    let url = resolved_stream_url(&source.url).await?;
 
     let chosen = select_subtitles(&source.subtitles, source.subtitle_languages.as_deref());
     let (audio, sub) = download_languages(

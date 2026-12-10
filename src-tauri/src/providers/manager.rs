@@ -1,7 +1,7 @@
 use crate::cache::L1Cache;
 use crate::clients::anilist::MediaHint;
 use crate::clients::http::{http_client, no_redirect_client};
-use crate::clients::net_guard::{check_public_url, public_http_client, public_no_redirect_client};
+use crate::clients::net_guard::{check_proxied_target, check_public_url, public_http_client, public_no_redirect_client};
 use crate::error::AppError;
 use crate::providers::resolution::{order_streams, prefer_variant, variant_of, wanted_height, VariantPref, HOLD_UNTIL, VARIANT, WANTED};
 use crate::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
@@ -187,17 +187,18 @@ async fn media_refusal(response: &mut reqwest::Response) -> Option<String> {
 }
 
 /// Refuses a URL with a private host unless the provider was given the test allowance. A
-/// literal IP never reaches the resolver filter, so every URL is checked before it is sent.
-fn guard(url: &Url, allow_private: bool) -> Result<(), String> {
+/// literal IP never reaches the resolver filter, so every URL is checked before it is sent; under
+/// a user proxy, which resolves names itself, the name is resolved here first.
+async fn guard(url: &Url, allow_private: bool) -> Result<(), String> {
     if allow_private {
-        Ok(())
-    } else {
-        check_public_url(url)
+        return Ok(());
     }
+    check_public_url(url)?;
+    check_proxied_target(url).await
 }
 
 async fn fetch_playlist(client: &Client, url: &Url, stream: &StreamItem, allow_private: bool) -> Result<(String, Url), String> {
-    guard(url, allow_private)?;
+    guard(url, allow_private).await?;
     let request = apply_stream_headers(client.get(url.clone()), stream).timeout(VERIFY_REQUEST_TIMEOUT);
     let mut response = request.send().await.map_err(transport_reason)?;
     let host = host_of(&response);
@@ -252,7 +253,7 @@ async fn check_hls(stream: &StreamItem, url: Url, allow_private: bool) -> Result
         target = media_url.join(segment).map_err(|_| "segment entry is not a URL")?;
     }
 
-    guard(&target, allow_private)?;
+    guard(&target, allow_private).await?;
     let request = apply_stream_headers(client.get(target).header(RANGE, "bytes=0-2047"), stream)
         .timeout(VERIFY_REQUEST_TIMEOUT);
     let mut response = request.send().await.map_err(transport_reason)?;
@@ -268,7 +269,7 @@ async fn check_file(stream: &StreamItem, url: Url, allow_private: bool) -> Resul
         .map_err(|e| e.reason())?;
     let mut current = url;
     for _ in 0..6 {
-        guard(&current, allow_private)?;
+        guard(&current, allow_private).await?;
         let request = apply_stream_headers(client.get(current.clone()).header(RANGE, "bytes=0-2047"), stream)
             .timeout(VERIFY_REQUEST_TIMEOUT);
         let mut response = request.send().await.map_err(transport_reason)?;

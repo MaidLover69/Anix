@@ -382,6 +382,7 @@ async fn fetch_upstream(
         // A literal IP never reaches the resolver filter, so the URL is checked first; host
         // names and redirect hops are checked by the public client.
         crate::clients::net_guard::check_public_url(target).map_err(|e| format!("Upstream request refused: {}", e))?;
+        crate::clients::net_guard::check_proxied_target(target).await.map_err(|e| format!("Upstream request refused: {}", e))?;
         crate::clients::net_guard::public_download_client().map_err(|e| e.reason())?
     };
     let mut request = if head {

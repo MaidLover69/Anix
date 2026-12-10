@@ -22,7 +22,7 @@ static SECRET_FIELD: Lazy<Regex> = Lazy::new(|| {
 static JWT: Lazy<Regex> = Lazy::new(|| Regex::new(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*").unwrap());
 static LONG_TOKEN: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b[A-Za-z0-9_-]{32,}\b").unwrap());
 static USER_DIR: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)(^|[\s"'=(:])/(home|run/media|media|Users)/[^/\s"']+"#).unwrap());
+    Lazy::new(|| Regex::new(r#"(?m)(^|[\s"'=(:/])/(home|run/media|media|Users)/[^/\s"']+"#).unwrap());
 
 /// Removes private data from `text`: query strings and fragments of links, email addresses,
 /// tokens and secrets, and the user's home folder (written as `~`) or any other user folder.
@@ -175,5 +175,11 @@ mod tests {
         std::fs::write(&log, "t ERROR new error\n").unwrap();
         assert_eq!(log_failures(&log), vec!["t  WARN old warning", "t ERROR new error"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_home_folder_inside_a_file_link_is_removed() {
+        let out = redact("open file:///home/someone/Videos/a.mkv and file:///run/media/someone/Disk/b.mkv", None);
+        assert_eq!(out, "open file:///home/<user>/Videos/a.mkv and file:///run/media/<user>/Disk/b.mkv");
     }
 }

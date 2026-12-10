@@ -223,6 +223,7 @@ pub async fn save_scan(
     ensure_link(pool, anilist_id).await?;
     let mut tx = pool.begin().await?;
 
+    let mut rescan_of_same_folder = false;
     if let Some(folder) = folder {
         let previous: Option<String> =
             sqlx::query("SELECT folder_path FROM local_media_links WHERE anilist_id = ?1")
@@ -230,7 +231,8 @@ pub async fn save_scan(
                 .fetch_one(&mut *tx)
                 .await?
                 .get("folder_path");
-        if previous.as_deref() != Some(folder) {
+        rescan_of_same_folder = previous.as_deref() == Some(folder);
+        if !rescan_of_same_folder {
             sqlx::query("DELETE FROM local_media_files WHERE anilist_id = ?1 AND from_folder = 1")
                 .bind(anilist_id)
                 .execute(&mut *tx)
@@ -273,10 +275,14 @@ pub async fn save_scan(
 
     if folder.is_some() {
         let keep: HashSet<&str> = scanned.iter().map(|f| f.file_path.as_str()).collect();
+        // A folder that reads as empty may be an unmounted drive: the numbers the user set by
+        // hand survive such a rescan.
+        let keep_manual = i64::from(scanned.is_empty() && rescan_of_same_folder);
         let rows = sqlx::query(
-            "SELECT id, file_path FROM local_media_files WHERE anilist_id = ?1 AND from_folder = 1",
+            "SELECT id, file_path FROM local_media_files WHERE anilist_id = ?1 AND from_folder = 1 AND manual <= 1 - ?2",
         )
         .bind(anilist_id)
+        .bind(keep_manual)
         .fetch_all(&mut *tx)
         .await?;
         for row in rows {

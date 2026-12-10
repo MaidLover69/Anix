@@ -334,7 +334,9 @@ fn selftest(home: &Path, extra: &[&str]) -> Output {
 #[test]
 fn selftest_passes_offline_and_removes_its_profile() {
     let home = temp("selftest");
+    let began = std::time::Instant::now();
     let out = selftest(&home, &[]);
+    assert!(began.elapsed() < std::time::Duration::from_secs(30), "offline selftest takes under 30 s");
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{}\n{}", text, String::from_utf8_lossy(&out.stderr));
     let report: Value = serde_json::from_str(&text).expect("valid JSON");
@@ -342,6 +344,10 @@ fn selftest_passes_offline_and_removes_its_profile() {
     assert!(checks.len() >= 6);
     assert!(checks.iter().all(|c| c["ok"] == true), "{}", text);
     assert!(checks.iter().any(|c| c["name"] == "cleanup"));
+    for name in ["migration", "extension", "catalogue-saved", "player-command", "libmpv"] {
+        assert!(checks.iter().any(|c| c["name"] == name), "missing check {}", name);
+    }
+    assert!(!checks.iter().any(|c| c["name"] == "catalogue-net"), "the network check runs only with --net");
     assert!(is_empty_dir(&home.join("tmp")), "the temporary profile is gone");
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1, "nothing but tmp in HOME");
     std::fs::remove_dir_all(&home).unwrap();

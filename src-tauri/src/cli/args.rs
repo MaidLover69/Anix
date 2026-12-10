@@ -86,7 +86,7 @@ The same checks and limits as Settings > Plugins. on, off, refresh, add and remo
     ("schedule", "usage: anix --cli schedule [--today|--week] [--json]", "What airs for the titles you have the bell on for and your Watching list (default: the next 7 days).\nTimes marked \"estimated\" come from a catalogue that has no exact time."),
     ("bell", "usage: anix --cli bell <title> on|off [--first] [--json]\n       anix --cli bell --id <anilist id> on|off", "Switches the \"notify me\" bell of one title.\nA running Anix picks the change up at its next refresh (within 30 minutes).\n  --id <n>   the AniList id instead of a title\n  --first    take the first search result without asking"),
     ("completions", "usage: anix --cli completions <fish|bash|zsh>", "Prints a completion script: commands, options, extension ids and the titles in your history.\n  fish:  anix --cli completions fish > ~/.config/fish/completions/anix.fish\n  bash:  source <(anix --cli completions bash)\n  zsh:   anix --cli completions zsh > ~/.zfunc/_anix   (with ~/.zfunc in fpath)"),
-    ("dev", "usage: anix --cli dev <profile|doctor|paths|log|settings|db|selftest> [args]", "\
+    ("dev", "usage: anix --cli dev <profile|doctor|paths|log|settings|db|selftest|seed|app|bundle> [args]", "\
   profile new|rm <dir>   make or delete a scratch profile
   doctor [--net]         versions, build kind, paths, tools, extensions, other anix processes
   paths                  data, config, cache, log and plugin folders
@@ -94,7 +94,10 @@ The same checks and limits as Settings > Plugins. on, off, refresh, add and remo
                          the log file
   settings               settings.json without logins
   db info|check|dump     read-only database inspection
-  selftest               offline self-check in a fresh temporary profile
+  selftest [--net]       offline self-check in a fresh temporary profile
+  seed <kind>            sample data in a scratch profile
+  app start|go|eval|invoke|shot|stop   drive the real app in a scratch profile
+  bundle <file>          redacted report for a bug report
 These commands only read, or write inside a scratch profile. Output is English only."),
     ("dev profile", "usage: anix --cli dev profile <new|rm> <dir>", "  new <dir>   make <dir> a scratch profile (writes a .anix-scratch marker)\n  rm <dir>    delete <dir>; refused unless it carries the marker"),
     ("dev profile new", "usage: anix --cli dev profile new <dir>", "Makes <dir> and a .anix-scratch marker inside it."),
@@ -107,7 +110,23 @@ These commands only read, or write inside a scratch profile. Output is English o
     ("dev db info", "usage: anix --cli dev db info [--json]", "Path, size, tables and row counts, read-only."),
     ("dev db check", "usage: anix --cli dev db check [--json]", "Runs SQLite's integrity check, read-only."),
     ("dev db dump", "usage: anix --cli dev db dump <table> [--limit N] [--json]", "Rows of one table as JSON, read-only (default limit 50)."),
-    ("dev selftest", "usage: anix --cli dev selftest [--json]", "Offline checks in a fresh temporary profile: database, settings, stream proxy, leftovers.\nOne line per check; exit 0 when all pass, else 1."),
+    ("dev selftest", "usage: anix --cli dev selftest [--net] [--json]", "Offline checks in a fresh temporary profile: database (and an old-layout one), settings, stream proxy,\nextension runtime, saved catalogue answer, player command, libmpv, leftovers.\nOne line per check; exit 0 when all pass, else 1.\n  --net   also check that the catalogue sources answer"),
+    ("dev seed", "usage: anix --cli dev seed <history|watchlist|notices|bookmarks|downloads|library|crash-1|crash-2|rollback|all>", "Writes sample data into the active scratch profile, through the app's own database code. Refused unless the\nprofile (--profile <dir>) carries the .anix-scratch marker. No network. Running it twice adds nothing.\n  crash-1 / crash-2   leave a session marker that makes the next start a safe-mode (or no-compositing) start\n  rollback            an update record and a fake backup, so Settings offers \"go back\""),
+    ("dev app", "usage: anix --cli dev app <start|go|eval|invoke|shot|stop> [args]", "\
+  start [--port 4455] [--web-player] [--build <binary>]   start WebKitWebDriver and Anix in the scratch profile
+  go <route> [--wait S]    open a route (default wait 2 s)
+  eval '<js>'              run JavaScript in the page; `return` a value to see it
+  invoke <command> ['<json>']   call a Tauri command with the given arguments
+  shot <file.png>          screenshot of the page only; the embedded mpv plane is not in it (use grim)
+  stop                     stop the processes recorded in <profile>/dev-app.json, and only those
+Needs --profile <scratch dir> and a display. One app per profile."),
+    ("dev app start", "usage: anix --cli dev app start [--port 4455] [--web-player] [--build <binary>]", "Starts /usr/bin/WebKitWebDriver (or the one on PATH) and Anix inside the scratch profile with\nTAURI_WEBVIEW_AUTOMATION=true and ANIX_DEV_PLUGIN_REPOS=1, and writes <profile>/dev-app.json.\nRefused while that file names a running process."),
+    ("dev app go", "usage: anix --cli dev app go <route> [--wait S]", "Opens an in-app route such as /settings, then waits S seconds (default 2)."),
+    ("dev app eval", "usage: anix --cli dev app eval '<js>'", "Runs the script in the page and prints its result. Use `return` to give a value."),
+    ("dev app invoke", "usage: anix --cli dev app invoke <command> ['<json>']", "Calls a Tauri command through window.__TAURI_INTERNALS__.invoke and prints the answer (default arguments: {})."),
+    ("dev app shot", "usage: anix --cli dev app shot <file.png>", "Saves a screenshot of the page. The embedded mpv plane is not part of it; use grim for that."),
+    ("dev app stop", "usage: anix --cli dev app stop", "Deletes the WebDriver session and stops only the processes in <profile>/dev-app.json.\nLists any other anix, WebKitWebDriver or mpv process that descends from them (never stops those)."),
+    ("dev bundle", "usage: anix --cli dev bundle <file>", "Writes the doctor report, versions, folders and the last 500 log lines, redacted, as one gzip file of JSON\nfor a bug report. Refuses to overwrite a file. Look inside before sharing it."),
 ];
 
 const WATCH_WORDS: &[&str] = &["play", "continue", "history", "watching", "ne", "new", "d", "download", "downloads", "mark"];
@@ -131,8 +150,50 @@ pub enum Dev {
     Log { follow: bool, level: Option<String>, lines: usize },
     Settings,
     Db(Db),
-    Selftest,
+    Selftest { net: bool },
+    Seed(SeedKind),
+    App(AppCmd),
+    Bundle(PathBuf),
 }
+
+/// What `dev seed` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeedKind {
+    History,
+    Watchlist,
+    Notices,
+    Bookmarks,
+    Downloads,
+    Library,
+    Crash1,
+    Crash2,
+    Rollback,
+    All,
+}
+
+/// `dev app <subcommand>`: drive the real app through WebKitWebDriver.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppCmd {
+    Start { port: u16, web_player: bool, build: Option<PathBuf> },
+    Go { route: String, wait: u64 },
+    Eval(String),
+    Invoke { command: String, args: String },
+    Shot(PathBuf),
+    Stop,
+}
+
+const SEED_WORDS: &[(&str, SeedKind)] = &[
+    ("history", SeedKind::History),
+    ("watchlist", SeedKind::Watchlist),
+    ("notices", SeedKind::Notices),
+    ("bookmarks", SeedKind::Bookmarks),
+    ("downloads", SeedKind::Downloads),
+    ("library", SeedKind::Library),
+    ("crash-1", SeedKind::Crash1),
+    ("crash-2", SeedKind::Crash2),
+    ("rollback", SeedKind::Rollback),
+    ("all", SeedKind::All),
+];
 
 /// Which player starts the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -535,6 +596,8 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
     let path = ["dev db dump", "dev db info", "dev db check", "dev profile new", "dev profile rm"]
         .iter()
         .chain(["dev profile", "dev db", "dev doctor", "dev paths", "dev log", "dev settings", "dev selftest"].iter())
+        .chain(["dev app start", "dev app go", "dev app eval", "dev app invoke", "dev app shot", "dev app stop"].iter())
+        .chain(["dev app", "dev seed", "dev bundle"].iter())
         .find(|p| {
             let all: Vec<&str> = p.split(' ').collect();
             let parts = &all[1..]; // split always yields at least one piece
@@ -573,8 +636,46 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
             Dev::Settings
         }
         "dev selftest" => {
+            let net = rest.flag(&["--net"]);
             rest.positionals(path, 0)?;
-            Dev::Selftest
+            Dev::Selftest { net }
+        }
+        "dev seed" => {
+            let word = rest.positionals(path, 1)?.remove(0);
+            match SEED_WORDS.iter().find(|(name, _)| *name == word) {
+                Some((_, kind)) => Dev::Seed(*kind),
+                None => return Err(err(path, format!("unknown kind '{}'", word))),
+            }
+        }
+        "dev bundle" => Dev::Bundle(PathBuf::from(rest.positionals(path, 1)?.remove(0))),
+        "dev app" => return Err(err(path, "start, go, eval, invoke, shot or stop is needed")),
+        "dev app start" => {
+            let web_player = rest.flag(&["--web-player"]);
+            let build = rest.value(path, "--build")?.map(PathBuf::from);
+            let port = match rest.value(path, "--port")? {
+                None => 4455,
+                Some(v) => v.parse::<u16>().ok().filter(|p| *p >= 1024).ok_or_else(|| err(path, format!("--port needs a port from 1024 to 65535, not '{}'", v)))?,
+            };
+            rest.positionals(path, 0)?;
+            Dev::App(AppCmd::Start { port, web_player, build })
+        }
+        "dev app go" => {
+            let wait = rest.number(path, "--wait", 2)? as u64;
+            Dev::App(AppCmd::Go { route: rest.positionals(path, 1)?.remove(0), wait })
+        }
+        "dev app eval" => Dev::App(AppCmd::Eval(rest.positionals(path, 1)?.remove(0))),
+        "dev app invoke" => {
+            let mut words = rest.at_most(path, 2)?;
+            if words.is_empty() {
+                return Err(err(path, "a command name is needed"));
+            }
+            let command = words.remove(0);
+            Dev::App(AppCmd::Invoke { command, args: words.pop().unwrap_or_else(|| "{}".to_string()) })
+        }
+        "dev app shot" => Dev::App(AppCmd::Shot(PathBuf::from(rest.positionals(path, 1)?.remove(0)))),
+        "dev app stop" => {
+            rest.positionals(path, 0)?;
+            Dev::App(AppCmd::Stop)
         }
         "dev log" => {
             let follow = rest.flag(&["-f", "--follow"]);

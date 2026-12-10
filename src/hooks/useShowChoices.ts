@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { choicesFor, matchOption, startDelayMs, SUBTITLES_OFF_CHOICE } from '../lib/showChoices';
+import { choicesFor, matchOption, startDelayMs, startSpeed, SUBTITLES_OFF_CHOICE } from '../lib/showChoices';
 import type { ChoiceCategory } from '../lib/showChoices';
 import { normalizeLanguage } from '../lib/languages';
 import { usePlayerStore } from '../stores/playerStore';
@@ -22,18 +22,20 @@ interface ShowChoicesOptions {
   selectAudioTrack: (id: number) => void;
   delayMs: number;
   setDelayMs: (delayMs: number) => void;
+  /** Sets the playback speed without saving it as a choice. */
+  setSpeed: (rate: number) => void;
 }
 
 /**
- * Per-show memory of the viewer's audio track, subtitle track and subtitle delay (see
+ * Per-show memory of the viewer's audio track, subtitle track, subtitle delay and speed (see
  * `showChoices.ts`). A saved choice is applied once per episode, when the episode has a track
  * of that name; the language ranking stays the base when nothing is saved or nothing matches.
  * With no saved delay an episode starts with none, so one show's delay never carries over.
  * Returns what to call when the viewer picks a track by hand.
  */
 export function useShowChoices(o: ShowChoicesOptions) {
-  const touched = useRef({ key: '', subtitle: false, audio: false });
-  const applied = useRef({ key: '', subtitle: false, audio: false });
+  const touched = useRef({ key: '', subtitle: false, audio: false, speed: false });
+  const applied = useRef({ key: '', subtitle: false, audio: false, speed: false });
   const delayInit = useRef({ key: '', last: 0 });
   const latest = useRef(o);
   latest.current = o;
@@ -42,7 +44,7 @@ export function useShowChoices(o: ShowChoicesOptions) {
 
   // Each episode starts with nothing applied and nothing touched.
   for (const ref of [touched, applied]) {
-    if (ref.current.key !== o.episodeKey) ref.current = { key: o.episodeKey, subtitle: false, audio: false };
+    if (ref.current.key !== o.episodeKey) ref.current = { key: o.episodeKey, subtitle: false, audio: false, speed: false };
   }
 
   useEffect(() => {
@@ -75,6 +77,11 @@ export function useShowChoices(o: ShowChoicesOptions) {
         done.audio = true;
       }
     }
+    const speed = startSpeed(saved);
+    if (!done.speed && !hand.speed && speed !== null) {
+      now.setSpeed(speed);
+      done.speed = true;
+    }
     if (delayInit.current.key !== now.episodeKey) {
       const delayMs = startDelayMs(saved);
       delayInit.current = { key: now.episodeKey, last: delayMs };
@@ -101,7 +108,12 @@ export function useShowChoices(o: ShowChoicesOptions) {
     const label = now.audioTracks.find((track) => track.id === id)?.label;
     if (label) usePlayerStore.getState().setShowChoice(now.anilistId, now.category, { audio: label });
   }, []);
+  const rememberSpeed = useCallback((rate: number) => {
+    const now = latest.current;
+    touched.current.speed = true;
+    usePlayerStore.getState().setShowChoice(now.anilistId, now.category, { speed: rate });
+  }, []);
   const forget = useCallback(() => usePlayerStore.getState().forgetShowChoices(latest.current.anilistId), []);
 
-  return { rememberSubtitle, rememberAudio, forget, hasSaved };
+  return { rememberSubtitle, rememberAudio, rememberSpeed, forget, hasSaved };
 }

@@ -2243,7 +2243,7 @@
   "playerTracks.noLines": "이동할 자막 줄이 없습니다",
   "playerTracks.turnOnFirst": "먼저 자막을 켜세요",
   "playerTracks.forget": "이 작품에 대한 선택 지우기",
-  "playerTracks.forgetHint": "Anix는 작품마다 고른 오디오 트랙, 자막 트랙, 자막 지연을 기억해 두었다가 다음 화에 같은 것이 있으면 사용합니다.",
+  "playerTracks.forgetHint": "Anix는 작품마다 고른 오디오 트랙, 자막 트랙, 자막 지연, 재생 속도를 기억해 두었다가 다음 화에 같은 것이 있으면 사용합니다.",
   "playerTracks.forgot": "이 작품의 선택을 지웠습니다",
   "playerTracks.rewind": "되감기 시 자막 표시",
   "playerTracks.rewindHint": "자막이 꺼져 있을 때 되감으면 10초 동안 자막을 보여 줍니다.",
@@ -2259,5 +2259,8 @@
   "playerTracks.menuBookmark": "북마크 추가",
   "playerTracks.keyBookmark": "이 시점에 북마크 추가",
   "playerTracks.keySubLine": "이전 / 다음 자막 줄",
-  "playerTracks.keySubSync": "자막: 이 줄 / 다음 줄을 지금 시작"
+  "playerTracks.keySubSync": "자막: 이 줄 / 다음 줄을 지금 시작",
+  "undo.undo": "실행 취소",
+  "undo.removedFromList": "{title}을(를) 목록에서 제거했습니다",
+  "undo.removedDownload": "다운로드를 제거했습니다: {name}"
 }

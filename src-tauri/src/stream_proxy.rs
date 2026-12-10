@@ -219,6 +219,7 @@ pub fn ass_to_vtt(ass: &str) -> String {
     let mut start_idx = 1;
     let mut end_idx = 2;
     let mut text_idx = 9;
+    let mut field_count = 10;
     let mut cues: Vec<(String, String, String)> = Vec::new();
 
     for line in ass.trim_start_matches('\u{feff}').lines() {
@@ -233,10 +234,11 @@ pub fn ass_to_vtt(ass: &str) -> String {
                 start_idx = s;
                 end_idx = e;
                 text_idx = t;
+                field_count = fields.len();
             }
         } else if let Some(dialogue) = line.strip_prefix("Dialogue:") {
-            let fields: Vec<&str> = dialogue.splitn(text_idx + 1, ',').collect();
-            if fields.len() <= text_idx {
+            let fields: Vec<&str> = dialogue.splitn(field_count, ',').collect();
+            if fields.len() < field_count {
                 continue;
             }
             let (Some(start), Some(end)) = (
@@ -380,6 +382,7 @@ async fn fetch_upstream(
         // A literal IP never reaches the resolver filter, so the URL is checked first; host
         // names and redirect hops are checked by the public client.
         crate::clients::net_guard::check_public_url(target).map_err(|e| format!("Upstream request refused: {}", e))?;
+        crate::clients::net_guard::check_proxied_target(target).await.map_err(|e| format!("Upstream request refused: {}", e))?;
         crate::clients::net_guard::public_download_client().map_err(|e| e.reason())?
     };
     let mut request = if head {

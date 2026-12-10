@@ -24,6 +24,12 @@ export function parseDeepLink(url: string): number | null {
   return match ? parseAnimeId(match[1]) : null;
 }
 
+/** `anix://verify/<extension id>` (or `anilili://…`) → the extension id, or null for anything else. */
+export function parseVerifyLink(url: string): string | null {
+  const match = url.trim().match(/^(?:anix|anilili):\/\/verify\/([A-Za-z0-9_-]{1,64})\/?(?:[?#].*)?$/i);
+  return match ? match[1] : null;
+}
+
 /** The anime of an `open-anime` event (a clicked release alert or tray item), or null. */
 export function openAnimeId(payload: unknown): number | null {
   const id = Number(payload);

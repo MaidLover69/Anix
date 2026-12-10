@@ -3,10 +3,14 @@
 //! terminal; `dev` holds the testing and debugging tools.
 
 pub mod args;
+pub mod bell;
+pub mod completions;
 pub mod dev;
 pub mod episodes;
+pub mod ext;
 pub mod out;
 pub mod pick;
+pub mod schedule;
 pub mod session;
 pub mod watch;
 
@@ -63,6 +67,13 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
                 }
             }
         }
+        Command::Ext(ext) => run_async(&parsed.profile, parsed.verbose, ext::run(ext, out)),
+        Command::Schedule(range) => run_async(&parsed.profile, parsed.verbose, schedule::run(range, out)),
+        Command::Bell(bell) => run_async(&parsed.profile, parsed.verbose, bell::run(bell, out)),
+        Command::Completions(shell) => {
+            print!("{}", completions::script(shell));
+            EXIT_OK
+        }
         Command::Dev(dev) => {
             // A selftest makes its own profile; for the rest `main` applied the flag already.
             let selftest = dev == args::Dev::Selftest;
@@ -94,6 +105,24 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
                 }
             };
             runtime.block_on(dev::run(dev, out, scratch))
+        }
+    }
+}
+
+/// Applies `--profile` (unless `main` did), starts logging and a runtime, and runs `job`.
+fn run_async(profile: &Option<std::path::PathBuf>, verbose: bool, job: impl std::future::Future<Output = i32>) -> i32 {
+    if let Some(dir) = profile.as_ref().filter(|_| crate::profile::active().is_none()) {
+        if let Err(e) = crate::profile::apply(dir) {
+            out::error(&format!("{}: {}", dir.display(), e));
+            return EXIT_FAILED;
+        }
+    }
+    init_logging(verbose);
+    match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime.block_on(job),
+        Err(e) => {
+            out::error(&format!("cannot start: {}", e));
+            EXIT_FAILED
         }
     }
 }

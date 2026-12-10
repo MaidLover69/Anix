@@ -1,0 +1,108 @@
+//! `dev ext`: the `plugin_run` example's commands inside the app, plus the list and the health
+//! run over the installed extensions. English output only.
+
+use super::plugin_run::{self, Options};
+use crate::cli::ext as user_ext;
+use crate::cli::out::{self, Out, EXIT_FAILED, EXIT_NO_EXTENSION, EXIT_OK, EXIT_USAGE};
+use crate::models::AnimeQuery;
+use crate::plugins::health::PluginHealth;
+use crate::plugins::registry::PluginRegistry;
+use serde_json::{json, Value};
+
+pub fn list(registry: &PluginRegistry, out: Out) -> i32 {
+    let plugins = registry.list_plugins();
+    if out.json {
+        out.emit(&Value::Array(plugins.iter().map(user_ext::plugin_json).collect()));
+    } else if plugins.is_empty() {
+        println!("no extensions installed");
+    } else {
+        for p in &plugins {
+            let state = if p.status == "error" { "error" } else if p.enabled { "on" } else { "off" };
+            println!("{}\t{} {}\t{}", p.id, p.name, p.version, state);
+        }
+    }
+    EXIT_OK
+}
+
+/// A path names a manifest or payload file; anything else is an installed extension's id.
+fn is_file_target(target: &str) -> bool {
+    target.contains('/') || std::path::Path::new(target).is_file()
+}
+
+/// `ext test`: a manifest or payload file runs through the shared runner; an installed id runs the
+/// same play path on the installed provider.
+pub async fn test(registry: &PluginRegistry, target: &str, title: &str, episode: f64, dub: bool, allow_local: bool) -> i32 {
+    if is_file_target(target) {
+        let mut options = Options::new(vec![target.to_string(), "play".to_string(), title.to_string(), episode.to_string()]);
+        options.dub = dub;
+        options.allow_local = allow_local;
+        return plugin_run::run(options).await;
+    }
+    if allow_local {
+        out::error("--allow-local only applies to a manifest or payload file, not to an installed extension");
+        return EXIT_USAGE;
+    }
+    registry.load_all().await;
+    let Some(provider) = registry.providers().into_iter().find(|p| p.name() == target) else {
+        out::error(&format!("'{}' is not an installed, enabled extension (see: anix --cli dev ext list)", target));
+        return EXIT_USAGE;
+    };
+    let query = AnimeQuery::new(0, None, Some(title));
+    match plugin_run::play(&*provider, &query, episode, dub).await {
+        Ok(sources) => {
+            println!("{}", serde_json::to_string_pretty(&sources).unwrap_or_default());
+            EXIT_OK
+        }
+        Err(plugin_run::Stop::Fail(reason)) | Err(plugin_run::Stop::Usage(Some(reason))) => {
+            out::error(&reason);
+            EXIT_FAILED
+        }
+        Err(plugin_run::Stop::Usage(None)) => EXIT_USAGE,
+    }
+}
+
+/// The one word a test result is reported as.
+pub fn health_word(health: &PluginHealth) -> &'static str {
+    match health.status.as_str() {
+        "ok" => "working",
+        "empty" => "nothing",
+        "verification" => "verify",
+        _ => "error",
+    }
+}
+
+/// One line per result: id, word, time and the reason when there is one.
+pub fn health_line(health: &PluginHealth) -> String {
+    let reason = health.error.as_deref().map(|r| format!("\t{}", r)).unwrap_or_default();
+    format!("{}\t{}\t{} ms{}", health.id, health_word(health), health.latency_ms, reason)
+}
+
+/// 0 when no extension failed (an extension that found nothing or needs Verify is not a failure).
+pub fn health_exit(results: &[PluginHealth]) -> i32 {
+    if results.iter().any(|h| health_word(h) == "error") {
+        EXIT_FAILED
+    } else {
+        EXIT_OK
+    }
+}
+
+pub async fn health(registry: &PluginRegistry, jobs: usize, out: Out) -> i32 {
+    registry.load_all().await;
+    let ids: Vec<String> = registry.list_plugins().into_iter().filter(|p| p.enabled).map(|p| p.id).collect();
+    if ids.is_empty() {
+        out::error("no extension is enabled");
+        return EXIT_NO_EXTENSION;
+    }
+    let results = user_ext::test_all(registry, &ids, jobs).await;
+    if out.json {
+        let rows: Vec<Value> = results.iter().map(|h| json!({ "id": h.id, "result": health_word(h), "latency_ms": h.latency_ms, "error": h.error })).collect();
+        out.emit(&Value::Array(rows));
+    } else {
+        results.iter().for_each(|h| println!("{}", health_line(h)));
+    }
+    health_exit(&results)
+}
+
+pub async fn repo(link: &str) -> i32 {
+    plugin_run::run(Options::new(vec!["repo".to_string(), link.to_string()])).await
+}

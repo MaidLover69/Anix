@@ -86,7 +86,7 @@ The same checks and limits as Settings > Plugins. on, off, refresh, add and remo
     ("schedule", "usage: anix --cli schedule [--today|--week] [--json]", "What airs for the titles you have the bell on for and your Watching list (default: the next 7 days).\nTimes marked \"estimated\" come from a catalogue that has no exact time."),
     ("bell", "usage: anix --cli bell <title> on|off [--first] [--json]\n       anix --cli bell --id <anilist id> on|off", "Switches the \"notify me\" bell of one title.\nA running Anix picks the change up at its next refresh (within 30 minutes).\n  --id <n>   the AniList id instead of a title\n  --first    take the first search result without asking"),
     ("completions", "usage: anix --cli completions <fish|bash|zsh>", "Prints a completion script: commands, options, extension ids and the titles in your history.\n  fish:  anix --cli completions fish > ~/.config/fish/completions/anix.fish\n  bash:  source <(anix --cli completions bash)\n  zsh:   anix --cli completions zsh > ~/.zfunc/_anix   (with ~/.zfunc in fpath)"),
-    ("dev", "usage: anix --cli dev <profile|doctor|paths|log|settings|db|selftest> [args]", "\
+    ("dev", "usage: anix --cli dev <profile|doctor|paths|log|settings|db|selftest|ext|catalogue|schedule|notify-test> [args]", "\
   profile new|rm <dir>   make or delete a scratch profile
   doctor [--net]         versions, build kind, paths, tools, extensions, other anix processes
   paths                  data, config, cache, log and plugin folders
@@ -95,6 +95,11 @@ The same checks and limits as Settings > Plugins. on, off, refresh, add and remo
   settings               settings.json without logins
   db info|check|dump     read-only database inspection
   selftest               offline self-check in a fresh temporary profile
+  ext list|test|health|repo   exercise extensions (the plugin_run example, inside the app)
+  catalogue search       which catalogue answers, timings, breaker state (--down simulates outages)
+  schedule [--dry-run]   what the release checker would announce now, without notifying
+  notify-test            one sample notification
+  (play a title without a player: anix --cli play <title> -e 1 --player print)
 These commands only read, or write inside a scratch profile. Output is English only."),
     ("dev profile", "usage: anix --cli dev profile <new|rm> <dir>", "  new <dir>   make <dir> a scratch profile (writes a .anix-scratch marker)\n  rm <dir>    delete <dir>; refused unless it carries the marker"),
     ("dev profile new", "usage: anix --cli dev profile new <dir>", "Makes <dir> and a .anix-scratch marker inside it."),
@@ -108,6 +113,15 @@ These commands only read, or write inside a scratch profile. Output is English o
     ("dev db check", "usage: anix --cli dev db check [--json]", "Runs SQLite's integrity check, read-only."),
     ("dev db dump", "usage: anix --cli dev db dump <table> [--limit N] [--json]", "Rows of one table as JSON, read-only (default limit 50)."),
     ("dev selftest", "usage: anix --cli dev selftest [--json]", "Offline checks in a fresh temporary profile: database, settings, stream proxy, leftovers.\nOne line per check; exit 0 when all pass, else 1."),
+    ("dev ext", "usage: anix --cli dev ext <list|test|health|repo> [args]", "  list                      installed extensions\n  test <id|manifest> \"<title>\" <episode> [--dub] [--allow-local]\n                            the app's play path through one extension, streams verified\n  health [--jobs N]         the test search through every enabled extension (default 2 at once)\n  repo <link>               install a list into a scratch folder and print what it holds\nA file:// list needs ANIX_DEV_PLUGIN_REPOS=1. For the player command line see: anix --cli play ... --player print"),
+    ("dev ext list", "usage: anix --cli dev ext list [--json]", "Installed extensions of the active profile: id, name, version, state."),
+    ("dev ext test", "usage: anix --cli dev ext test <id|manifest.json> \"<title>\" <episode> [--dub] [--allow-local] [--json]", "Same as examples/plugin_run play. An id names an installed, enabled extension; a path names a manifest or payload file.\nPrints the sources as JSON; \"verified: ...\" on stderr means a stream answered.\n  --allow-local   let a manifest's fetch reach localhost and private addresses (not for installed ids)"),
+    ("dev ext health", "usage: anix --cli dev ext health [--jobs N] [--json]", "Runs the test search through every enabled extension, N at once (default 2); one line each:\nworking, nothing, verify or error. Exit 0 when none failed, 1 when one did, 5 when none is enabled."),
+    ("dev ext repo", "usage: anix --cli dev ext repo <link>", "Installs an extension list into a scratch folder the way Settings does and prints what it holds.\nA file:// link needs ANIX_DEV_PLUGIN_REPOS=1."),
+    ("dev catalogue", "usage: anix --cli dev catalogue search \"<query>\" [--source <name>] [--down <a,b>]", "  search   ask the catalogues in order; says which one answered, how long it took and which are paused"),
+    ("dev catalogue search", "usage: anix --cli dev catalogue search \"<query>\" [--source anilist|mal|kitsu|shikimori|comick|jikan|imdb] [--down <a,b>] [--json]", "Searches like the app does. Reports the catalogue that answered, the time and each catalogue's breaker state.\n  --source <name>   ask only that catalogue (the others are treated as down)\n  --down <a,b>      treat these catalogues as down, for this command only (also in release builds)"),
+    ("dev schedule", "usage: anix --cli dev schedule [--dry-run] [--json]", "What the release checker would announce now: notifications, silent records and source checks.\nAlways read-only: nothing is shown and nothing is marked notified, with or without --dry-run."),
+    ("dev notify-test", "usage: anix --cli dev notify-test", "Shows one sample notification (the first bell's title, else a test line) and records nothing."),
 ];
 
 const WATCH_WORDS: &[&str] = &["play", "continue", "history", "watching", "ne", "new", "d", "download", "downloads", "mark"];
@@ -132,6 +146,13 @@ pub enum Dev {
     Settings,
     Db(Db),
     Selftest,
+    ExtList,
+    ExtTest { target: String, title: String, episode: f64, dub: bool, allow_local: bool },
+    ExtHealth { jobs: usize },
+    ExtRepo(String),
+    CatalogueSearch { query: String, source: Option<crate::catalogue::Source>, down: Vec<crate::catalogue::Source> },
+    Schedule { dry_run: bool },
+    NotifyTest,
 }
 
 /// Which player starts the stream.
@@ -532,9 +553,9 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
         words.push(word);
     }
     // The longest prefix of words that names a command level.
-    let path = ["dev db dump", "dev db info", "dev db check", "dev profile new", "dev profile rm"]
+    let path = ["dev db dump", "dev db info", "dev db check", "dev profile new", "dev profile rm", "dev ext list", "dev ext test", "dev ext health", "dev ext repo", "dev catalogue search"]
         .iter()
-        .chain(["dev profile", "dev db", "dev doctor", "dev paths", "dev log", "dev settings", "dev selftest"].iter())
+        .chain(["dev profile", "dev db", "dev doctor", "dev paths", "dev log", "dev settings", "dev selftest", "dev ext", "dev catalogue", "dev schedule", "dev notify-test"].iter())
         .find(|p| {
             let all: Vec<&str> = p.split(' ').collect();
             let parts = &all[1..]; // split always yields at least one piece
@@ -557,6 +578,28 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
     let dev = match path {
         "dev profile" => return Err(err(path, "new or rm is needed")),
         "dev db" => return Err(err(path, "info, check or dump is needed")),
+        "dev ext" => return Err(err(path, "list, test, health or repo is needed")),
+        "dev catalogue" => return Err(err(path, "search is needed")),
+        "dev ext list" | "dev notify-test" => {
+            rest.positionals(path, 0)?;
+            if path == "dev ext list" { Dev::ExtList } else { Dev::NotifyTest }
+        }
+        "dev ext test" => dev_ext_test(rest, path)?,
+        "dev ext health" => {
+            let jobs = rest.number(path, "--jobs", 2)?;
+            if jobs == 0 {
+                return Err(err(path, "--jobs needs a number of at least 1"));
+            }
+            rest.positionals(path, 0)?;
+            Dev::ExtHealth { jobs }
+        }
+        "dev ext repo" => Dev::ExtRepo(rest.positionals(path, 1)?.remove(0)),
+        "dev catalogue search" => dev_catalogue_search(rest, path)?,
+        "dev schedule" => {
+            let dry_run = rest.flag(&["--dry-run"]);
+            rest.positionals(path, 0)?;
+            Dev::Schedule { dry_run }
+        }
         "dev profile new" => Dev::ProfileNew(PathBuf::from(rest.positionals(path, 1)?.remove(0))),
         "dev profile rm" => Dev::ProfileRm(PathBuf::from(rest.positionals(path, 1)?.remove(0))),
         "dev doctor" => {
@@ -600,6 +643,26 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
         }
     };
     Ok(Command::Dev(dev))
+}
+
+fn dev_ext_test(mut rest: Rest, path: &str) -> Result<Dev, UsageError> {
+    let (dub, allow_local) = (rest.flag(&["--dub"]), rest.flag(&["--allow-local"]));
+    let mut words = rest.positionals(path, 3)?.into_iter();
+    let (target, title, number) = (words.next().unwrap_or_default(), words.next().unwrap_or_default(), words.next().unwrap_or_default());
+    let episode = number.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0).ok_or_else(|| err(path, format!("'{}' is not an episode number", number)))?;
+    Ok(Dev::ExtTest { target, title, episode, dub, allow_local })
+}
+
+fn dev_catalogue_search(mut rest: Rest, path: &str) -> Result<Dev, UsageError> {
+    use crate::catalogue::Source;
+    let name = |word: &str, option: &str| Source::parse(word).ok_or_else(|| err(path, format!("{} does not know '{}'", option, word)));
+    let source = rest.value(path, "--source")?.map(|w| name(&w, "--source")).transpose()?;
+    let down = match rest.value(path, "--down")? {
+        Some(list) => list.split(',').map(|w| name(w, "--down")).collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    let query = rest.title(path)?.ok_or_else(|| err(path, "a search text is needed"))?;
+    Ok(Dev::CatalogueSearch { query, source, down })
 }
 
 const EXT_WORDS: &[&str] = &["list", "on", "off", "refresh", "add", "remove", "test", "verify"];

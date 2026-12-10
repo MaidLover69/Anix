@@ -11,7 +11,6 @@ use anix_lib::error::AppError;
 use anix_lib::models::NotificationPreference;
 use anix_lib::notifier::{self, Airing, ScheduleSource};
 use async_trait::async_trait;
-use serde_json::Value;
 use sqlx::Row;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
@@ -291,7 +290,13 @@ impl ScheduleSource for Fake {
 }
 
 async fn count(pool: &sqlx::SqlitePool, table: &str) -> i64 {
-    sqlx::query(&format!("SELECT COUNT(*) AS n FROM {}", table)).fetch_one(pool).await.unwrap().get("n")
+    let sql = match table {
+        "notified_episodes" => "SELECT COUNT(*) AS n FROM notified_episodes",
+        "notifier_state" => "SELECT COUNT(*) AS n FROM notifier_state",
+        "release_checks" => "SELECT COUNT(*) AS n FROM release_checks",
+        _ => "SELECT COUNT(*) AS n FROM notices",
+    };
+    sqlx::query(sql).fetch_one(pool).await.unwrap().get("n")
 }
 
 #[tokio::test]
@@ -316,10 +321,4 @@ async fn schedule_preview_says_what_would_fire_and_writes_nothing() {
 
     // Switched off in settings: nothing would fire.
     assert!(notifier::preview(&pool, &source, false, 3 * 3600, NOW).await.unwrap().fire.is_empty());
-}
-
-#[test]
-fn value_is_json() {
-    // Keeps serde_json imported for the catalogue report assertions above.
-    assert_eq!(Value::Null, Value::Null);
 }

@@ -96,6 +96,15 @@ impl Source {
         }
     }
 
+    /// A source by the word a command line uses (`mal` and `myanimelist` both work).
+    pub fn parse(word: &str) -> Option<Source> {
+        let word = word.trim().to_ascii_lowercase();
+        Source::ALL.into_iter().find(|s| s.label().to_ascii_lowercase() == word).or(match word.as_str() {
+            "mal" => Some(Source::Mal),
+            _ => None,
+        })
+    }
+
     /// The least time between two requests to the catalogue.
     fn gap(self) -> Duration {
         Duration::from_millis(match self {
@@ -193,6 +202,10 @@ pub struct Catalogue {
     schedule_limit: Duration,
     /// Fixed order for tests; otherwise read from the settings on every request.
     preference: Option<CatalogueSource>,
+    /// Catalogues treated as down by this instance only (`anix --cli dev catalogue --down`);
+    /// unlike the debug-only environment switch it works in release builds and no other
+    /// instance sees it.
+    down: Vec<Source>,
 }
 
 static GLOBAL: OnceCell<Arc<Catalogue>> = OnceCell::new();
@@ -281,7 +294,14 @@ impl Catalogue {
             timeout: SOURCE_TIMEOUT,
             schedule_limit: SCHEDULE_TIMEOUT,
             preference,
+            down: Vec::new(),
         }
+    }
+
+    /// Makes `sources` fail as if they were down, for this instance only.
+    pub fn with_down(mut self, sources: Vec<Source>) -> Self {
+        self.down = sources;
+        self
     }
 
     /// A shorter per-catalogue limit (tests).
@@ -336,7 +356,7 @@ impl Catalogue {
                 continue;
             }
             self.pacer.wait(source.label(), source.gap()).await;
-            let result = if simulated_down(source) {
+            let result = if simulated_down(source) || self.down.contains(&source) {
                 Err(AppError::Network(format!("{} HTTP 503: switched off by ANIX_CATALOGUE_DOWN", source.label())))
             } else {
                 call(source).await

@@ -1263,7 +1263,7 @@ pub async fn create_download(
 }
 
 /// [`create_download`] for a row a command-line process runs itself: `owner` (see
-/// `downloads::this_process_owner`) is written with the row, so the app's queue never sees it unowned.
+/// `downloads::OwnerLock`) is written with the row, so the app's queue never sees it unowned.
 pub async fn create_download_owned(
     pool: &SqlitePool,
     record: &DownloadRecord,
@@ -1346,8 +1346,8 @@ async fn migrate_download_languages(conn: &mut SqliteConnection) -> Result<(), A
     Ok(())
 }
 
-/// Adds the owner column of 1.5.0: who runs a row, as `<pid>:<start time>` of a command-line
-/// process, or empty for the app's own queue.
+/// Adds the owner column of 1.5.0: who runs a row, as the token of a command-line run's lock
+/// file (`downloads::OwnerLock`), or empty for the app's own queue.
 async fn migrate_download_owner(conn: &mut SqliteConnection) -> Result<(), AppError> {
     let has_owner = sqlx::query("PRAGMA table_info(downloads)")
         .fetch_all(&mut *conn)
@@ -1406,6 +1406,16 @@ pub async fn take_download(pool: &SqlitePool, id: &str, owner: &str) -> Result<b
     .bind(id)
     .execute(pool)
     .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Removes row `id` only while it is `QUEUED` or `FAILED` and nobody owns it; false when it
+/// changed in the meantime (or never was such a row).
+pub async fn remove_open_unowned_download(pool: &SqlitePool, id: &str) -> Result<bool, AppError> {
+    let result = sqlx::query("DELETE FROM downloads WHERE id = ?1 AND status IN ('QUEUED', 'FAILED') AND owner IS NULL")
+        .bind(id)
+        .execute(pool)
+        .await?;
     Ok(result.rows_affected() > 0)
 }
 

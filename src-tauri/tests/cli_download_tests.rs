@@ -48,33 +48,41 @@ impl Drop for TempDir {
     }
 }
 
-/// A sleeping child whose owner mark is live; killed when dropped.
-struct Rival(std::process::Child);
+/// Another command-line run: it holds an owner lock file for as long as it lives.
+struct Rival(downloads::OwnerLock);
 
 impl Rival {
     fn start() -> Self {
-        Self(std::process::Command::new("sleep").arg("60").spawn().expect("sleep starts"))
+        scratch_data();
+        Self(downloads::OwnerLock::acquire().expect("the lock is taken"))
     }
     fn owner(&self) -> String {
-        downloads::process_owner(self.0.id()).expect("the child runs")
+        self.0.token().to_string()
     }
 }
 
-impl Drop for Rival {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
+/// A well-formed owner token whose lock nobody holds: its run is gone.
+const DEAD_OWNER: &str = "ffffffffffffffffffffffffffffffff";
+/// The token of "this run" in tests that only look at rows (no lock needed).
+const MINE: &str = "0123456789abcdef0123456789abcdef";
 
-const DEAD_OWNER: &str = "4000000000:1";
+/// The data folder (where owner locks live) is a scratch one, never the real one.
+fn scratch_data() {
+    english_ui();
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("anix-cli-dl-data-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch data folder");
+        std::env::set_var("XDG_DATA_HOME", &dir);
+    });
+}
 
 fn frieren() -> Title {
     Title { id: 154587, title: "Sousou no Frieren".into(), year: None, format: None, episodes: Some(28), mal_id: None, released: Some(28) }
 }
 
 async fn deps() -> Deps {
-    english_ui();
+    scratch_data();
     let pool = db::init_db_in_memory().await.unwrap();
     struct Nothing;
     #[async_trait]
@@ -90,7 +98,7 @@ async fn deps() -> Deps {
 }
 
 async fn pool() -> SqlitePool {
-    english_ui();
+    scratch_data();
     db::init_db_in_memory().await.unwrap()
 }
 
@@ -123,7 +131,7 @@ async fn owner_of(pool: &SqlitePool, id: &str) -> Option<String> {
 #[tokio::test]
 async fn queueing_adds_owned_rows_like_the_apps_dialog_and_skips_what_is_already_there() {
     let pool = pool().await;
-    let owner = downloads::this_process_owner();
+    let owner = MINE.to_string();
     db::create_download(&pool, &DownloadRecord { anilist_id: 154587, episode_num: 2.0, category: "sub".into(), ..plain("have", 2.0) }).await.unwrap();
     db::create_download(&pool, &DownloadRecord { anilist_id: 154587, episode_num: 3.0, category: "sub".into(), ..plain("broken", 3.0) }).await.unwrap();
     db::update_download_status(&pool, "broken", "FAILED", None, None, None, None, Some("HTTP 403")).await.unwrap();
@@ -176,31 +184,57 @@ fn progress_lines_exist_for_started_rows_only() {
 // Ownership
 // ---------------------------------------------------------------------------------------
 
+fn lock_file(token: &str) -> PathBuf {
+    anix_lib::db::get_app_dir().unwrap().join("downloads").join("owners").join(format!("{}.lock", token))
+}
+
 #[test]
-fn an_owner_mark_is_alive_only_for_the_same_process_start() {
-    let me = downloads::this_process_owner();
-    assert!(downloads::owner_is_alive(&me));
-    let (pid, start) = me.split_once(':').unwrap();
-    let reused = format!("{}:{}", pid, start.parse::<u64>().unwrap() + 1);
-    assert!(!downloads::owner_is_alive(&reused), "the same pid started later is another process");
-    for gone in [DEAD_OWNER, "x", "12", "a:b", ""] {
+fn an_owner_is_alive_only_while_its_lock_is_held() {
+    scratch_data();
+    let lock = downloads::OwnerLock::acquire().unwrap();
+    let token = lock.token().to_string();
+    assert_eq!(token.len(), 32);
+    assert!(lock_file(&token).exists());
+    assert!(downloads::owner_is_alive(&token), "a held lock means the run lives");
+    assert_eq!(downloads::owner_pid(&token), Some(std::process::id()));
+
+    drop(lock);
+    assert!(!downloads::owner_is_alive(&token), "a released lock means the run is gone");
+    assert!(!lock_file(&token).exists());
+}
+
+#[test]
+fn a_lock_file_nobody_holds_is_a_dead_owner_and_is_removed() {
+    scratch_data();
+    let token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let path = lock_file(token);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "1").unwrap();
+    assert!(!downloads::owner_is_alive(token), "a crashed run leaves a file with no lock");
+    assert!(!path.exists(), "the dead lock file is removed");
+    assert!(!downloads::owner_is_alive(DEAD_OWNER), "no file at all");
+}
+
+#[test]
+fn old_pid_values_and_junk_are_dead_owners() {
+    scratch_data();
+    for gone in ["4000000000:1", "x", "12", "a:b", "", "../../etc/passwd", "ABCDEFABCDEFABCDEFABCDEFABCDEFAB"] {
         assert!(!downloads::owner_is_alive(gone), "{:?}", gone);
     }
-    assert_eq!(downloads::owner_pid(&me), Some(std::process::id()));
 }
 
 #[tokio::test]
 async fn the_apps_queue_never_claims_an_owned_row_and_the_owner_claims_only_its_own() {
     let pool = pool().await;
     let rival = Rival::start();
-    db::create_download_owned(&pool, &plain("mine", 1.0), Some("me:1")).await.unwrap();
+    db::create_download_owned(&pool, &plain("mine", 1.0), Some(MINE)).await.unwrap();
     db::create_download_owned(&pool, &plain("theirs", 2.0), Some(&rival.owner())).await.unwrap();
     db::create_download(&pool, &plain("apps", 3.0)).await.unwrap();
 
     assert_eq!(db::claim_next_queued_download(&pool).await.unwrap().unwrap().id, "apps");
     assert!(db::claim_next_queued_download(&pool).await.unwrap().is_none(), "owned rows are not the app's");
-    assert_eq!(db::claim_next_queued_owned(&pool, "me:1").await.unwrap().unwrap().id, "mine");
-    assert!(db::claim_next_queued_owned(&pool, "me:1").await.unwrap().is_none());
+    assert_eq!(db::claim_next_queued_owned(&pool, MINE).await.unwrap().unwrap().id, "mine");
+    assert!(db::claim_next_queued_owned(&pool, MINE).await.unwrap().is_none());
     assert_eq!(status(&pool, "theirs").await, "QUEUED", "another owner's row is not touched");
 }
 
@@ -240,7 +274,7 @@ fn rows_are_standing_to_act_on_unless_a_live_process_or_the_app_has_them() {
     let mut row = plain("x", 1.0);
     assert_eq!(standing(&row, None), Standing::Free);
     assert_eq!(standing(&row, Some(DEAD_OWNER)), Standing::Free);
-    assert_eq!(standing(&row, Some(&rival.owner())), Standing::OwnedBy(rival.0.id()));
+    assert_eq!(standing(&row, Some(&rival.owner())), Standing::OwnedBy(std::process::id()));
     row.status = "DOWNLOADING".into();
     assert_eq!(standing(&row, None), Standing::RunningInApp, "a running row without an owner is the app's");
     assert_eq!(standing(&row, Some(DEAD_OWNER)), Standing::Free);
@@ -251,13 +285,13 @@ async fn stopping_leaves_open_rows_failed_and_retryable_and_releases_every_row_o
     let pool = pool().await;
     let rival = Rival::start();
     for id in ["q", "run", "done"] {
-        db::create_download_owned(&pool, &plain(id, 1.0), Some("me:1")).await.unwrap();
+        db::create_download_owned(&pool, &plain(id, 1.0), Some(MINE)).await.unwrap();
     }
     db::create_download_owned(&pool, &plain("rival", 2.0), Some(&rival.owner())).await.unwrap();
     sqlx::query("UPDATE downloads SET status = 'DOWNLOADING' WHERE id = 'run'").execute(&pool).await.unwrap();
     sqlx::query("UPDATE downloads SET status = 'COMPLETED' WHERE id = 'done'").execute(&pool).await.unwrap();
 
-    assert_eq!(db::release_owner_failing_open(&pool, "me:1", "Stopped.").await.unwrap(), 2);
+    assert_eq!(db::release_owner_failing_open(&pool, MINE, "Stopped.").await.unwrap(), 2);
 
     for id in ["q", "run"] {
         let row = db::get_download_by_id(&pool, id).await.unwrap().unwrap();
@@ -305,6 +339,65 @@ async fn cancel_removes_a_free_row_and_retry_needs_a_failed_one() {
     assert!(db::get_download_by_id(&deps.pool, "orphan").await.unwrap().is_none());
     assert_eq!(manage(&deps, JSON, DownloadsCmd::Cancel(1)).await, EXIT_OK);
     assert!(db::get_all_downloads(&deps.pool).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn cancel_never_removes_a_finished_row_but_removes_a_failed_one() {
+    let deps = deps().await;
+    db::create_download(&deps.pool, &plain("done", 1.0)).await.unwrap();
+    db::create_download(&deps.pool, &plain("failed", 2.0)).await.unwrap();
+    sqlx::query("UPDATE downloads SET status = 'COMPLETED', file_path = '/x/y.mkv', created_at = 1 WHERE id = 'done'").execute(&deps.pool).await.unwrap();
+    sqlx::query("UPDATE downloads SET status = 'FAILED', created_at = 2 WHERE id = 'failed'").execute(&deps.pool).await.unwrap();
+
+    assert_eq!(manage(&deps, JSON, DownloadsCmd::Cancel(1)).await, EXIT_FAILED, "a completed row is not cancelled");
+    assert_eq!(status(&deps.pool, "done").await, "COMPLETED");
+    assert_eq!(manage(&deps, JSON, DownloadsCmd::Cancel(2)).await, EXIT_OK);
+    assert!(db::get_download_by_id(&deps.pool, "failed").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn the_conditional_delete_leaves_a_row_that_changed_since_it_was_listed() {
+    let pool = pool().await;
+    db::create_download(&pool, &plain("q", 1.0)).await.unwrap();
+    db::create_download(&pool, &plain("started", 2.0)).await.unwrap();
+    db::create_download_owned(&pool, &plain("taken", 3.0), Some(MINE)).await.unwrap();
+    db::create_download(&pool, &plain("finished", 4.0)).await.unwrap();
+    sqlx::query("UPDATE downloads SET status = 'DOWNLOADING' WHERE id = 'started'").execute(&pool).await.unwrap();
+    sqlx::query("UPDATE downloads SET status = 'COMPLETED' WHERE id = 'finished'").execute(&pool).await.unwrap();
+
+    assert!(!db::remove_open_unowned_download(&pool, "started").await.unwrap(), "it began running meanwhile");
+    assert!(!db::remove_open_unowned_download(&pool, "taken").await.unwrap(), "another run took it meanwhile");
+    assert!(!db::remove_open_unowned_download(&pool, "finished").await.unwrap(), "finished rows stay");
+    assert!(!db::remove_open_unowned_download(&pool, "nope").await.unwrap());
+    assert_eq!(db::get_all_downloads(&pool).await.unwrap().len(), 4);
+    assert!(db::remove_open_unowned_download(&pool, "q").await.unwrap());
+    assert!(db::get_download_by_id(&pool, "q").await.unwrap().is_none());
+}
+
+// ---------------------------------------------------------------------------------------
+// Start-up clean-up and stopping
+// ---------------------------------------------------------------------------------------
+
+#[test]
+fn the_start_up_clean_up_keeps_the_work_files_of_a_live_owner_and_deletes_a_dead_ones() {
+    let rival = Rival::start();
+    let root = TempDir::new();
+    let (live, dead) = (plain("live", 1.0), plain("dead", 1.0));
+    let ep = anix_lib::downloads::output_dir(&root.0, &live.series_title, live.episode_num);
+    let (kept, gone) = (downloads::work_file_path(&ep, &live, "download"), downloads::work_file_path(&ep, &dead, "download"));
+    std::fs::create_dir_all(&ep).unwrap();
+    for f in [&kept, &gone] {
+        std::fs::write(f, b"x").unwrap();
+    }
+    let owned = vec![(downloads::work_tag("live"), rival.owner()), (downloads::work_tag("dead"), DEAD_OWNER.to_string())];
+
+    downloads::remove_stale_part_files_owned(&root.0, &[], &owned);
+
+    assert!(kept.exists(), "a live owner's file survives");
+    assert!(!gone.exists(), "a dead owner's file goes");
+    drop(rival);
+    downloads::remove_stale_part_files_owned(&root.0, &[], &owned);
+    assert!(!kept.exists(), "ownership is checked when the file would be deleted: now its owner is gone");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -374,7 +467,7 @@ async fn the_owned_queue_downloads_its_rows_and_leaves_everyone_elses_alone() {
     let body: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
     let manager = ProviderManager::with_providers(vec![Arc::new(Fake { url: serve_file(body.clone()).await }) as Arc<dyn AnimeProvider>]);
     let rival = Rival::start();
-    let owner = downloads::this_process_owner();
+    let owner = MINE.to_string();
     let queued = queue_episodes(&pool, &frieren(), &[1, 2], false, None, "720p", &owner).await.unwrap();
     db::create_download(&pool, &plain("apps", 5.0)).await.unwrap();
     db::create_download_owned(&pool, &plain("theirs", 6.0), Some(&rival.owner())).await.unwrap();
@@ -403,7 +496,7 @@ async fn the_owned_queue_downloads_its_rows_and_leaves_everyone_elses_alone() {
 async fn a_stopped_queue_returns_at_once_and_runs_nothing() {
     let pool = pool().await;
     let manager = ProviderManager::with_providers(vec![]);
-    let owner = downloads::this_process_owner();
+    let owner = MINE.to_string();
     let queued = queue_episodes(&pool, &frieren(), &[1], false, None, "720p", &owner).await.unwrap();
     let (stop_tx, stop_rx) = watch::channel(false);
     stop_tx.send(true).unwrap();

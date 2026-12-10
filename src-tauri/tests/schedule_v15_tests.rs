@@ -80,3 +80,18 @@ async fn a_week_read_in_time_is_not_marked_partial() {
     assert!(!served.partial);
     assert_eq!(served.value.len(), (PAGES * 50) as usize);
 }
+
+#[tokio::test]
+async fn a_week_cut_off_at_the_page_limit_is_marked_partial() {
+    // Arrange: every page says another one follows, so the read stops at the page limit.
+    let server = FakeServer::start(|request| {
+        let body = page_body(request).replace("\"hasNextPage\":false", "\"hasNextPage\":true");
+        (200, body)
+    });
+    let catalogue = catalogue_on(&server, Duration::from_secs(15));
+    // Act
+    let served = catalogue.schedule(0, 100_000, false).await.unwrap();
+    // Assert: the airings read are kept for this call but not stored as the whole week.
+    assert!(served.partial);
+    assert_eq!(served.value.len(), 20 * 50);
+}

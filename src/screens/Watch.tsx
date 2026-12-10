@@ -611,6 +611,8 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   // "Still watching?": episodes that went on by themselves since the last key, mouse or touch input.
   const autoAdvances = useRef(0);
   const [asking, setAsking] = useState<EpisodeTarget | null>(null);
+  // Another way to a new episode (a media key, the list) leaves no question behind.
+  useEffect(() => setAsking(null), [anilistId, episodeNumber]);
   useEffect(() => {
     const reset = () => {
       autoAdvances.current = 0;

@@ -1,7 +1,8 @@
 //! `anix --cli`: every command form parses to the right command, and bad input is a usage error
 //! (exit code 2) that carries a usage line.
 
-use anix_lib::cli::args::{parse, Command, Db, Dev, Parsed};
+use anix_lib::cli::args::{parse, Command, Db, Dev, Mark, Parsed, PlayerChoice, Target, Watch, WatchOpts};
+use anix_lib::cli::episodes::{self, Episodes};
 use anix_lib::cli::out::{EXIT_FAILED, EXIT_NEEDS_VERIFY, EXIT_NOT_FOUND, EXIT_NO_EXTENSION, EXIT_NO_PLAYER, EXIT_OK, EXIT_USAGE};
 use std::path::PathBuf;
 use std::process::Command as Process;
@@ -57,8 +58,18 @@ fn version_and_help_parse_at_every_level() {
             other => panic!("{:?} gave {:?}", path, other),
         }
     }
-    // No arguments at all shows the top-level help.
-    assert!(matches!(ok(&[]).command, Command::Help(_)));
+    // `--help` alone is the overview; no arguments at all is the interactive menu.
+    assert!(matches!(ok(&["--help"]).command, Command::Help(_)));
+    assert_eq!(
+        ok(&[]).command,
+        Command::Watch(Watch::Interactive { query: None, opts: WatchOpts::default() })
+    );
+    for path in [&["play", "--help"][..], &["continue", "-h"], &["history", "--help"], &["watching", "--help"], &["frieren", "--help"]] {
+        match ok(path).command {
+            Command::Help(text) => assert!(text.contains("usage:"), "{:?} help has a usage line", path),
+            other => panic!("{:?} gave {:?}", path, other),
+        }
+    }
 }
 
 #[test]
@@ -90,16 +101,103 @@ fn dev_commands_parse() {
     );
 }
 
+fn watch(parsed: Parsed) -> Watch {
+    match parsed.command {
+        Command::Watch(w) => w,
+        other => panic!("not a watching command: {:?}", other),
+    }
+}
+
+fn opts(parsed: Parsed) -> WatchOpts {
+    match watch(parsed) {
+        Watch::Play { opts, .. } | Watch::Continue { opts } | Watch::Interactive { opts, .. } => opts,
+        other => panic!("no options on {:?}", other),
+    }
+}
+
 #[test]
-fn watch_commands_are_recognised_but_not_available_yet() {
-    for args in [
-        &["play", "frieren", "-e", "12"][..],
-        &["continue"],
-        &["history", "--limit", "20"],
-        &["watching"],
-        &["frieren"],
-    ] {
-        assert!(matches!(ok(args).command, Command::NotYet(_)), "{:?}", args);
+fn play_by_title_takes_an_episode_list() {
+    assert_eq!(
+        watch(ok(&["play", "frieren", "-e", "12"])),
+        Watch::Play { target: Target::Query("frieren".into()), episodes: Some(Episodes::List(vec![12])), opts: WatchOpts::default() }
+    );
+    assert_eq!(
+        watch(ok(&["play", "frieren", "--episodes", "1-3,7"])),
+        Watch::Play { target: Target::Query("frieren".into()), episodes: Some(Episodes::List(vec![1, 2, 3, 7])), opts: WatchOpts::default() }
+    );
+    // No list: the command asks for one.
+    assert_eq!(
+        watch(ok(&["play", "frieren"])),
+        Watch::Play { target: Target::Query("frieren".into()), episodes: None, opts: WatchOpts::default() }
+    );
+}
+
+#[test]
+fn play_takes_every_option() {
+    let all = opts(ok(&[
+        "play", "frieren", "-e", "all", "--dub", "--player", "vlc", "--ext", "miruro", "--first", "--yes", "--no-fzf",
+    ]));
+    assert_eq!(
+        all,
+        WatchOpts { dub: true, player: Some(PlayerChoice::Vlc), ext: Some("miruro".into()), first: true, mark: Mark::Yes, no_fzf: true }
+    );
+    assert_eq!(opts(ok(&["play", "x", "--player", "print", "--no"])).mark, Mark::No);
+    assert_eq!(opts(ok(&["play", "x", "--player", "mpv"])).player, Some(PlayerChoice::Mpv));
+    assert_eq!(opts(ok(&["play", "x", "--player=print"])).player, Some(PlayerChoice::Print));
+}
+
+#[test]
+fn play_by_id_allows_a_negative_stand_in_id() {
+    assert_eq!(
+        watch(ok(&["play", "--id", "154587", "-e", "12"])),
+        Watch::Play { target: Target::Id(154587), episodes: Some(Episodes::List(vec![12])), opts: WatchOpts::default() }
+    );
+    assert!(matches!(watch(ok(&["play", "--id", "-100000042", "-e", "1"])), Watch::Play { target: Target::Id(-100000042), .. }));
+}
+
+#[test]
+fn the_other_watching_commands_parse() {
+    assert_eq!(watch(ok(&["history"])), Watch::History { limit: 20 });
+    assert_eq!(watch(ok(&["history", "--limit", "5"])), Watch::History { limit: 5 });
+    assert_eq!(watch(ok(&["watching"])), Watch::Watching);
+    assert_eq!(watch(ok(&["continue"])), Watch::Continue { opts: WatchOpts::default() });
+    assert_eq!(opts(ok(&["continue", "--player", "print", "--yes"])).mark, Mark::Yes);
+    assert!(ok(&["history", "--json"]).json);
+}
+
+#[test]
+fn a_bare_title_opens_the_menu_on_that_search() {
+    assert_eq!(
+        watch(ok(&["frieren"])),
+        Watch::Interactive { query: Some("frieren".into()), opts: WatchOpts::default() }
+    );
+    assert_eq!(
+        watch(ok(&["sousou", "no", "frieren", "--dub"])),
+        Watch::Interactive { query: Some("sousou no frieren".into()), opts: WatchOpts { dub: true, ..WatchOpts::default() } }
+    );
+    assert!(opts(ok(&["--no-fzf"])).no_fzf);
+}
+
+#[test]
+fn episode_lists_parse() {
+    let list = |spec: &str| episodes::parse(spec).unwrap_or_else(|e| panic!("{} should parse: {}", spec, e));
+    assert_eq!(list("1"), Episodes::List(vec![1]));
+    assert_eq!(list("1,2,3"), Episodes::List(vec![1, 2, 3]));
+    assert_eq!(list("1-5"), Episodes::List(vec![1, 2, 3, 4, 5]));
+    assert_eq!(list("1-3,7"), Episodes::List(vec![1, 2, 3, 7]));
+    assert_eq!(list(" 2 , 4-5 "), Episodes::List(vec![2, 4, 5]));
+    assert_eq!(list("3,1-4"), Episodes::List(vec![3, 1, 2, 4]), "order of first appearance, each once");
+    assert_eq!(list("all"), Episodes::All);
+    assert_eq!(list("ALL"), Episodes::All);
+    assert_eq!(Episodes::All.resolve(Some(3)), vec![1, 2, 3]);
+    assert!(Episodes::All.resolve(None).is_empty());
+    assert_eq!(Episodes::List(vec![4, 9]).resolve(Some(2)), vec![4, 9]);
+}
+
+#[test]
+fn bad_episode_lists_are_refused() {
+    for spec in ["", " ", "0", "a", "1-", "-3", "5-1", "1,,2", "1-2-3", "1.5", "10001", "1-99999999", "all,1"] {
+        assert!(episodes::parse(spec).is_err(), "{:?} should be refused", spec);
     }
 }
 
@@ -121,6 +219,19 @@ fn bad_input_is_a_usage_error_with_a_usage_line() {
         &["dev", "doctor", "--bogus"],
         &["--profile"],
         &["--wat"],
+        &["play"],
+        &["play", "x", "--id", "5", "-e", "1"],
+        &["play", "x", "-e", "5-1"],
+        &["play", "x", "-e", "nope"],
+        &["play", "x", "-e"],
+        &["play", "x", "--id", "abc"],
+        &["play", "x", "--player", "winamp"],
+        &["play", "x", "--yes", "--no"],
+        &["play", "x", "--bogus"],
+        &["continue", "extra"],
+        &["history", "--limit", "x"],
+        &["history", "extra"],
+        &["watching", "--limit", "3"],
     ] {
         let err = bad(args);
         assert!(!err.message.is_empty(), "{:?}", args);
@@ -150,7 +261,24 @@ fn the_binary_answers_help_and_version_with_exit_0() {
 }
 
 #[test]
-fn watch_commands_exit_2_until_they_exist() {
-    let out = anix(&["--cli", "continue"]);
+fn history_and_continue_on_an_empty_scratch_profile() {
+    let dir = std::env::temp_dir().join(format!("anix-cli-args-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let profile = dir.to_str().unwrap();
+    let out = anix(&["--cli", "--profile", profile, "history", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
+    let out = anix(&["--cli", "--profile", profile, "continue"]);
+    assert_eq!(out.status.code(), Some(3), "nothing to continue is exit 3");
+    let out = anix(&["--cli", "--profile", profile, "play", "x", "-e", "1"]);
+    assert_eq!(out.status.code(), Some(5), "no extension is enabled in a fresh profile");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_binary_exits_2_on_a_bad_episode_list_without_touching_the_network() {
+    let out = anix(&["--cli", "play", "frieren", "-e", "5-1"]);
     assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("runs backwards") && stderr.contains("usage:"), "{}", stderr);
 }

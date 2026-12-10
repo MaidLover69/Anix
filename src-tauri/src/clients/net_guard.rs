@@ -15,9 +15,10 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
 use reqwest::{Client, ClientBuilder};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use url::Url;
 
 /// Redirect hops a guarded client follows, as many as the shared clients.
@@ -114,12 +115,79 @@ pub async fn check_resolved_public(url: &Url) -> Result<(), String> {
 /// Through a user proxy the proxy resolves the target's name, so `PublicResolver` never sees it:
 /// the name is resolved here first and refused when any answer is private. Checked for every
 /// target while a proxy is set (a host in `NO_PROXY` is then resolved twice, which is harmless).
-/// The proxy resolves again later, so rebinding is narrowed, not closed.
+/// The lookup is bounded like a redirect hop's (`HOP_LOOKUP_BUDGET`, fail closed) and a public
+/// answer is remembered briefly, so the segments of one stream do not each wait for DNS. The proxy
+/// resolves again later, so rebinding is narrowed, not closed.
 pub async fn check_proxied_target(url: &Url) -> Result<(), String> {
     if !env_proxy_configured() {
         return Ok(());
     }
-    check_resolved_public(url).await
+    check_target_resolved_with(url, HOP_LOOKUP_BUDGET, system_lookup(url)).await
+}
+
+/// The system resolver's answer for `url`'s host, as a closure for `addresses_within`.
+fn system_lookup(url: &Url) -> impl FnOnce() -> std::io::Result<Vec<SocketAddr>> + Send + 'static {
+    use std::net::ToSocketAddrs;
+    let name = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_string();
+    let port = url.port_or_known_default().unwrap_or(0);
+    move || (name.as_str(), port).to_socket_addrs().map(Iterator::collect)
+}
+
+/// How long a public answer for a host is trusted, and how many hosts are remembered.
+const PUBLIC_ANSWER_TTL: Duration = Duration::from_secs(60);
+const MAX_REMEMBERED_HOSTS: usize = 256;
+static PUBLIC_ANSWERS: OnceCell<Mutex<HashMap<(String, u16), Instant>>> = OnceCell::new();
+
+fn remembered_answers() -> std::sync::MutexGuard<'static, HashMap<(String, u16), Instant>> {
+    PUBLIC_ANSWERS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn recently_public(key: &(String, u16)) -> bool {
+    remembered_answers().get(key).is_some_and(|at| at.elapsed() < PUBLIC_ANSWER_TTL)
+}
+
+fn remember_public(key: (String, u16)) {
+    let mut answers = remembered_answers();
+    if answers.len() >= MAX_REMEMBERED_HOSTS {
+        answers.retain(|_, at| at.elapsed() < PUBLIC_ANSWER_TTL);
+        if answers.len() >= MAX_REMEMBERED_HOSTS {
+            answers.clear();
+        }
+    }
+    answers.insert(key, Instant::now());
+}
+
+/// Resolves `url`'s host with `lookup` (given up on after `budget`, which refuses the target) and
+/// refuses it when any answer is private; a lookup that fails is left to the connection that
+/// follows. A public answer is remembered for `PUBLIC_ANSWER_TTL`; a private or missing one never is.
+pub async fn check_target_resolved_with(
+    url: &Url,
+    budget: Duration,
+    lookup: impl FnOnce() -> std::io::Result<Vec<SocketAddr>> + Send + 'static,
+) -> Result<(), String> {
+    check_public_url(url)?;
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return Ok(());
+    };
+    let key = (host.to_ascii_lowercase(), port);
+    if recently_public(&key) {
+        return Ok(());
+    }
+    // The wait happens on the blocking pool, never on a runtime worker.
+    let answer = tokio::task::spawn_blocking(move || addresses_within(budget, lookup))
+        .await
+        .map_err(|_| "the name lookup was interrupted".to_string())?
+        .map_err(|reason| format!("could not check where {} leads: {}", host, reason))?;
+    if answer.iter().any(|addr| is_private_address(addr.ip())) {
+        return Err(format!("private network access denied: {} resolves to a private address", host));
+    }
+    if !answer.is_empty() {
+        remember_public(key);
+    }
+    Ok(())
 }
 
 /// Longest a redirect hop waits for the name lookup that checks it, and how many such lookups
@@ -160,20 +228,23 @@ pub fn addresses_within(
 /// runs on a thread of its own and is given up on after `HOP_LOOKUP_BUDGET` (the hop is then
 /// refused); only while a proxy is set.
 fn check_proxied_hop(url: &Url) -> Result<(), String> {
-    use std::net::ToSocketAddrs;
     if !env_proxy_configured() {
         return Ok(());
     }
     let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
         return Ok(());
     };
-    let name = host.trim_matches(['[', ']']).to_string();
-    let addrs = addresses_within(HOP_LOOKUP_BUDGET, move || {
-        (name.as_str(), port).to_socket_addrs().map(Iterator::collect)
-    })
-    .map_err(|reason| format!("could not check where {} leads: {}", host, reason))?;
-    if addrs.into_iter().any(|addr| is_private_address(addr.ip())) {
+    let key = (host.to_ascii_lowercase(), port);
+    if recently_public(&key) {
+        return Ok(());
+    }
+    let addrs = addresses_within(HOP_LOOKUP_BUDGET, system_lookup(url))
+        .map_err(|reason| format!("could not check where {} leads: {}", host, reason))?;
+    if addrs.iter().any(|addr| is_private_address(addr.ip())) {
         return Err(format!("private network access denied: {} resolves to a private address", host));
+    }
+    if !addrs.is_empty() {
+        remember_public(key);
     }
     Ok(())
 }

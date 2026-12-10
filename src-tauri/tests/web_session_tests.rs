@@ -717,7 +717,7 @@ async fn without_an_app_handle_every_operation_reports_it() {
     assert!(web_session::verification_status().is_empty());
 
     assert_eq!(web_session::window_label("miruro"), "site-miruro");
-    assert_eq!(web_session::window_label("Anime Pahe.pw"), "site-anime-pahe-pw");
+    assert_eq!(web_session::window_label("Anime Pahe.pw"), "site-Anime_20_Pahe_2e_pw");
     assert_eq!(web_session::window_title("Miruro"), "Verify to continue — Miruro");
 }
 
@@ -1332,4 +1332,14 @@ console.log(JSON.stringify(out));
     // The title alone is enough when the markup cannot be read.
     assert_eq!(state("nomarkup"), DocumentState::Barrier(Barrier::Challenge));
     assert_eq!(state("nodocument"), DocumentState::Unreadable);
+}
+
+#[test]
+fn sites_whose_keys_differ_only_in_punctuation_get_different_window_labels() {
+    let keys = ["a.b", "a-b", "a_b", "a:b", "a.b:8080", "a-b-8080", "ab"];
+    let labels: std::collections::HashSet<String> = keys.iter().map(|key| web_session::window_label(key)).collect();
+    assert_eq!(labels.len(), keys.len(), "{:?}", labels);
+    for label in &labels {
+        assert!(label.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')), "{}", label);
+    }
 }

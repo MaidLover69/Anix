@@ -102,7 +102,7 @@ const COMMANDS: &[Command] = &[
         aliases: &[],
         about: "Testing and debugging tools",
         flags: &[],
-        subs: &["profile", "doctor", "paths", "log", "settings", "db", "selftest", "seed", "app", "bundle"],
+        subs: &["profile", "doctor", "paths", "log", "settings", "db", "selftest", "seed", "app", "bundle", "ext", "catalogue", "schedule", "notify-test"],
         id_subs: &[],
         title: false,
     },

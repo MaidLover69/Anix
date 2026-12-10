@@ -1350,9 +1350,10 @@ fn close_idle_windows() {
 }
 
 pub fn window_label(site_key: &str) -> String {
+    // Every other character is spelled out, so two keys never share a label (`a.b`, `a-b`).
     let safe: String = site_key
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_string() } else { format!("_{:x}_", u32::from(c)) })
         .collect();
     format!("site-{}", safe)
 }

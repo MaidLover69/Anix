@@ -2,7 +2,7 @@
 //! Prompts and lists go to stdout, notes and errors to stderr; with `--json` nothing is asked.
 
 use super::args::{Mark, PlayerChoice, Target, Watch, WatchOpts};
-use super::episodes::Episodes;
+use super::episodes::{Episodes, MAX_EPISODE};
 use super::out::{self, Out, EXIT_FAILED, EXIT_NOT_FOUND, EXIT_OK, EXIT_USAGE};
 use super::pick::{self, After};
 use super::watch::{self, Deps, Failure, LiveLookup, Plan, Title};
@@ -10,6 +10,9 @@ use crate::i18n;
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
 use std::sync::Arc;
+
+/// How often an unreadable yes/no answer is asked again.
+const ASK_TRIES: usize = 3;
 
 /// Longest episode list the numbered menu prints in full.
 const LIST_FULL_UP_TO: u32 = 40;
@@ -27,13 +30,13 @@ fn ask_line(prompt: &str) -> Option<String> {
     (std::io::stdin().lock().read_line(&mut line).ok()? > 0).then_some(line)
 }
 
-fn choose(ui: &Ui, lang: &str, word_key: &str, prompt_key: &str, items: &[String], default: Option<usize>) -> Option<usize> {
+fn choose(ui: &Ui, lang: &str, word_key: &str, prompt_key: &str, vars: &[(&str, &str)], items: &[String], default: Option<usize>) -> Option<usize> {
     if ui.fzf {
         if let Some(chosen) = pick::run_fzf(i18n::text(lang, word_key), items, default, false) {
             return chosen.first().copied();
         }
     }
-    pick::pick_numbered(&mut std::io::stdin().lock(), &mut std::io::stdout(), i18n::text(lang, prompt_key), items, default.or(Some(0)))
+    pick::pick_numbered(&mut std::io::stdin().lock(), &mut std::io::stdout(), &i18n::fill(lang, prompt_key, vars), items, default.or(Some(0)))
 }
 
 fn title_line(t: &Title) -> String {
@@ -49,27 +52,31 @@ fn pick_title(ui: &Ui, lang: &str, found: &[Title], first: bool) -> Option<Title
         return found.first().cloned();
     }
     let items: Vec<String> = found.iter().map(title_line).collect();
-    choose(ui, lang, "cli_title_word", "cli_prompt_title", &items, Some(0)).map(|i| found[i].clone())
+    choose(ui, lang, "cli_title_word", "cli_prompt_title", &[], &items, Some(0)).map(|i| found[i].clone())
 }
 
 /// One episode, asked for: a list with marks and the first unwatched one preselected (fzf, or
 /// numbered for a short show), else just the number.
 async fn pick_episode(deps: &Deps, ui: &Ui, lang: &str, title: &Title) -> Option<u32> {
-    let last = title.last_episode().unwrap_or(1);
+    // Without a known count any episode up to the parser's cap is accepted, and no list is printed.
+    let known = title.last_episode();
+    let last = known.unwrap_or(MAX_EPISODE);
     let watched = crate::db::get_watched_episodes(&deps.pool, title.id as i32).await.unwrap_or_default();
     let next = watch::next_unwatched(last, &watched).unwrap_or(last);
-    if ui.fzf || last <= LIST_FULL_UP_TO {
+    let (last_text, next_text) = (last.to_string(), next.to_string());
+    let vars = [("last", last_text.as_str()), ("next", next_text.as_str())];
+    if known.is_some() && (ui.fzf || last <= LIST_FULL_UP_TO) {
         let items: Vec<String> = (1..=last)
             .map(|n| format!("{} {}", if watched.iter().any(|w| (w - f64::from(n)).abs() < 0.01) { "✓" } else { " " }, n))
             .collect();
         if ui.fzf {
-            return choose(ui, lang, "cli_episode_word", "cli_prompt_episode", &items, Some(next as usize - 1)).map(|i| i as u32 + 1);
+            return choose(ui, lang, "cli_episode_word", "cli_prompt_episode", &vars, &items, Some(next as usize - 1)).map(|i| i as u32 + 1);
         }
         for item in &items {
             println!("  {}", item);
         }
     }
-    let prompt = i18n::fill(lang, "cli_prompt_episode", &[("last", &last.to_string()), ("next", &next.to_string())]);
+    let prompt = i18n::fill(lang, "cli_prompt_episode", &vars);
     loop {
         let line = ask_line(&prompt)?;
         match line.trim() {
@@ -89,7 +96,7 @@ fn pick_audio(ui: &Ui, lang: &str, dub_default: bool) -> Option<bool> {
     let prefs = crate::commands::settings::language_prefs();
     let sub = i18n::fill(lang, "wanted_sub", &[("languages", &i18n::language_list(lang, &prefs.sub))]);
     let dub = i18n::fill(lang, "wanted_dub", &[("languages", &i18n::language_list(lang, &prefs.dub))]);
-    choose(ui, lang, "cli_audio_word", "cli_prompt_audio", &[sub, dub], Some(usize::from(dub_default))).map(|i| i == 1)
+    choose(ui, lang, "cli_audio_word", "cli_prompt_audio", &[], &[sub, dub], Some(usize::from(dub_default))).map(|i| i == 1)
 }
 
 fn failure_exit(failure: &Failure) -> i32 {
@@ -110,7 +117,15 @@ fn wants_mark(lang: &str, mark: Mark, tty: bool, episode: f64) -> bool {
         Some(answer) => answer,
         None => {
             let prompt = i18n::fill(lang, "cli_mark_ask", &[("episode", &crate::providers::common::fmt_ep(episode))]);
-            ask_line(&prompt).map(|a| !a.trim().to_ascii_lowercase().starts_with('n')).unwrap_or(false)
+            // Asked again on an answer it cannot read; still unclear after three tries counts as no.
+            let (yes, no) = (i18n::text(lang, "cli_answer_yes"), i18n::text(lang, "cli_answer_no"));
+            for _ in 0..ASK_TRIES {
+                let Some(line) = ask_line(&prompt) else { return false };
+                if let Some(answer) = pick::parse_yes_no(&line, yes, no) {
+                    return answer;
+                }
+            }
+            false
         }
     }
 }
@@ -208,12 +223,24 @@ impl Session<'_> {
     }
 }
 
+/// Before any catalogue request: with no extension there is nothing to play, and no reason to ask
+/// the network. The exit code when there is none.
+fn require_extension(deps: &Deps) -> Option<i32> {
+    if !deps.manager().provider_names().is_empty() {
+        return None;
+    }
+    out::error(i18n::text(i18n::current(), "cli_no_extension"));
+    Some(out::EXIT_NO_EXTENSION)
+}
+
 async fn resolve_title(deps: &Deps, ui: &Ui, opts: &WatchOpts, target: &Target) -> Result<Title, Failure> {
     let lang = i18n::current();
     match target {
         Target::Id(id) => deps.lookup.title(*id).await.map_err(|e| {
+            // Only the catalogue saying "no such title" is exit 3; being unable to ask is a failure.
+            let code = if matches!(e, crate::error::AppError::Parse(_)) { EXIT_NOT_FOUND } else { EXIT_FAILED };
             let message = if crate::catalogue::is_all_down(&e) { i18n::text(lang, "cli_offline").to_string() } else { e.to_string() };
-            Failure { code: EXIT_NOT_FOUND, message }
+            Failure { code, message }
         }),
         Target::Query(query) => {
             let found = watch::search_titles(deps, query).await?;
@@ -227,10 +254,8 @@ async fn resolve_title(deps: &Deps, ui: &Ui, opts: &WatchOpts, target: &Target) 
 
 async fn play_command(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes: Option<Episodes>, opts: &WatchOpts) -> i32 {
     let lang = i18n::current();
-    // Before any search: with no extension there is nothing to play, and no reason to ask the network.
-    if deps.manager().provider_names().is_empty() {
-        out::error(i18n::text(lang, "cli_no_extension"));
-        return super::out::EXIT_NO_EXTENSION;
+    if let Some(code) = require_extension(deps) {
+        return code;
     }
     let title = match resolve_title(deps, ui, opts, &target).await {
         Ok(t) => t,
@@ -241,7 +266,8 @@ async fn play_command(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes: 
         Some(list) => {
             let numbers = list.resolve(title.last_episode());
             if numbers.is_empty() {
-                out::error(i18n::text(lang, "cli_no_tty"));
+                // Only `all` can come out empty, when the catalogue gave no episode count.
+                out::error(i18n::text(lang, "cli_all_unknown"));
                 return EXIT_USAGE;
             }
             (numbers, true)
@@ -279,6 +305,9 @@ async fn interactive(deps: &Deps, ui: &Ui, out: Out, query: Option<String>, opts
 
 async fn continue_command(deps: &Deps, ui: &Ui, out: Out, opts: &WatchOpts) -> i32 {
     let lang = i18n::current();
+    if let Some(code) = require_extension(deps) {
+        return code;
+    }
     let entry = match watch::continue_target(&deps.pool).await {
         Ok(Some(entry)) => entry,
         Ok(None) => {
@@ -300,8 +329,12 @@ async fn continue_command(deps: &Deps, ui: &Ui, out: Out, opts: &WatchOpts) -> i
         mal_id: None,
         released: None,
     });
+    let Some(episode) = watch::continue_episode(&entry, title.last_episode()) else {
+        out::error(&i18n::fill(lang, "cli_continue_end", &[("title", &title.title)]));
+        return EXIT_NOT_FOUND;
+    };
     let dub = opts.dub || entry.category == "dub";
-    Session { deps, ui, out, opts, title, dub, queue: Vec::new(), explicit: false }.run(entry.episode_number as u32).await
+    Session { deps, ui, out, opts, title, dub, queue: Vec::new(), explicit: false }.run(episode).await
 }
 
 fn list_command(out: Out, lang: &str, rows: Result<Vec<Value>, crate::error::AppError>, empty_key: &str, line: impl Fn(&Value) -> String) -> i32 {

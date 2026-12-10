@@ -147,6 +147,10 @@ fn restarted_apps(dir: &Path, binary: Option<&Path>) -> Vec<u32> {
             let args: Vec<String> = std::fs::read(format!("/proc/{}/cmdline", pid))
                 .map(|raw| raw.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
                 .unwrap_or_default();
+            // A command-line or background run of the same binary is not the app's window.
+            if args.iter().any(|a| a == "--cli" || a == "--background") {
+                return false;
+            }
             let runs_binary = std::fs::read_link(format!("/proc/{}/exe", pid)).is_ok_and(|e| e == exe)
                 || args.first().is_some_and(|a| Path::new(a) == binary);
             let dir = dir.to_string_lossy();

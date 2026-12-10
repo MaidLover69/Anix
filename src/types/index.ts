@@ -554,6 +554,10 @@ export interface AppSettings {
   contrast?: ContrastLevel;
   /** Settings › Appearance: the root font size every rem-based size follows. */
   ui_size?: UiSize;
+  /** Settings › Shortcuts: keys the user changed, by action id (null: no key); see lib/shortcuts.ts. */
+  shortcuts?: Record<string, string | null>;
+  /** UI zoom in percent, 80 to 150 (Ctrl+= / Ctrl+-, Settings › Appearance). */
+  ui_zoom?: number;
   /** Settings › Appearance: clock times in 12 or 24 hours, or as the system writes them. */
   time_format?: TimeFormat;
   /** Settings › Appearance: an anime's art behind the app (`null`: none). */

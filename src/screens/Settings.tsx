@@ -51,6 +51,7 @@ import { AccountAction, accountSummary } from '../components/AuthDialog';
 import { useUIStore } from '../stores/uiStore';
 import type { AppSettings, CatalogueSource, DohMode, DohProvider, ExternalPlayer, PluginInfo, PluginRepo, PluginUpdate } from '../types';
 import { PlaybackDefaults } from '../components/settings/PlaybackDefaults';
+import { ShortcutsSection } from '../components/settings/ShortcutsSection';
 import { PlayerEngineSettings } from '../components/settings/PlayerEngineSettings';
 import { locale, t } from '../i18n';
 import { Meme, MemeFrame, MemeImage, useHighModule } from '../components/meme/Meme';
@@ -857,6 +858,8 @@ export const Settings: React.FC = () => {
           <PlaybackDefaults settings={settings} onChange={updateSetting} />
           <PlayerEngineSettings settings={settings} onChange={updateSetting} />
         </Section>
+
+        <ShortcutsSection />
 
         <Section title={t('settingsLayout.sources')} id="sources">
           <Row

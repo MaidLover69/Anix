@@ -21,13 +21,14 @@ import { UpdateDialog } from './components/UpdateDialog';
 import { EngineConfirmDialog } from './components/player/EngineConfirmDialog';
 import { FastDrawingConfirmDialog } from './components/FastDrawingConfirmDialog';
 import { CommandPalette } from './components/CommandPalette';
-import { HotkeyCheatSheet } from './components/HotkeyCheatSheet';
 import { Button } from './components/ui/Button';
 import { EmptyState } from './components/ui/EmptyState';
-import { hasOpenModal } from './components/ui/Modal';
 import { usePluginEvents } from './hooks/usePlugins';
 import { usePartyFollow } from './hooks/useWatchParty';
 import { usePlayful } from './hooks/useSettings';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { useShortcutSync } from './hooks/useShortcuts';
+import { useNavTracker } from './hooks/useNavHistory';
 import { useUIStore } from './stores/uiStore';
 import { t } from './i18n';
 import { Home } from './screens/Home';
@@ -46,6 +47,10 @@ const Settings = React.lazy(() => import('./screens/Settings').then((m) => ({ de
 const Notifications = React.lazy(() =>
   import('./screens/Notifications').then((m) => ({ default: m.Notifications })),
 );
+// The shortcut list loads when it is first opened.
+const HotkeyCheatSheet = React.lazy(() =>
+  import('./components/HotkeyCheatSheet').then((m) => ({ default: m.HotkeyCheatSheet })),
+);
 const Downloads = React.lazy(() => import('./screens/Downloads').then((m) => ({ default: m.Downloads })));
 const BulkDownloadDialog = React.lazy(() =>
   import('./components/BulkDownloadDialog').then((m) => ({ default: m.BulkDownloadDialog })),
@@ -53,16 +58,6 @@ const BulkDownloadDialog = React.lazy(() =>
 
 // The URL the app was launched with is delivered once; later mounts must not replay it.
 let launchUrlHandled = false;
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return (
-    target.tagName === 'INPUT' ||
-    target.tagName === 'TEXTAREA' ||
-    target.tagName === 'SELECT' ||
-    target.isContentEditable
-  );
-}
 
 const AppLayout: React.FC = () => {
   const location = useLocation();
@@ -189,35 +184,9 @@ const AppLayout: React.FC = () => {
     };
   }, [navigate]);
 
-  // Global hotkeys: Ctrl/Cmd+K (palette, works while typing) and ? (shortcut list).
-  useEffect(() => {
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.isComposing) return;
-      const ui = useUIStore.getState();
-
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        // Another dialog is in front: do not stack the palette on top of it.
-        if (!ui.commandPaletteOpen && hasOpenModal()) return;
-        ui.setCommandPaletteOpen(!ui.commandPaletteOpen);
-        return;
-      }
-
-      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (isEditableTarget(e.target)) return;
-        if (ui.hotkeyCheatSheetOpen) {
-          e.preventDefault();
-          ui.setHotkeyCheatSheetOpen(false);
-        } else if (!hasOpenModal()) {
-          e.preventDefault();
-          ui.setHotkeyCheatSheetOpen(true);
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, []);
+  useGlobalShortcuts();
+  useShortcutSync();
+  useNavTracker();
 
   // Scroll: a new screen starts at the top; Back/Forward returns to where it was.
   const mainRef = useRef<HTMLElement>(null);
@@ -284,10 +253,11 @@ const AppLayout: React.FC = () => {
         isOpen={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
       />
-      <HotkeyCheatSheet
-        isOpen={hotkeyCheatSheetOpen}
-        onClose={() => setHotkeyCheatSheetOpen(false)}
-      />
+      {hotkeyCheatSheetOpen && (
+        <React.Suspense fallback={null}>
+          <HotkeyCheatSheet isOpen onClose={() => setHotkeyCheatSheetOpen(false)} />
+        </React.Suspense>
+      )}
     </div>
   );
 };

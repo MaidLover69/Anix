@@ -2,15 +2,14 @@
 // Tests for the shortcut registry, the history model behind back / forward, and the UI zoom steps.
 //   node --experimental-strip-types scripts/nav-test.mjs
 import assert from 'node:assert/strict';
-import {
-  ACTIONS, cleanOverrides, comboOf, conflictsFor, effectiveCombo, formatCombo, lookupAction, resetAll, resetBinding,
-  setBinding, validCombo,
-} from '../src/lib/shortcuts.ts';
+import { GLOBAL_ACTIONS, comboOf, effectiveCombo as effective, lookupAction } from '../src/lib/shortcuts.ts';
+import { ACTIONS, PLAYER_ACTIONS, cleanOverrides, conflictsFor, formatCombo, resetAll, resetBinding, rowsFor, setBinding, validCombo } from '../src/lib/shortcutsFull.ts';
 import { canGoBack, canGoForward, startHistory, visit } from '../src/lib/navHistory.ts';
 import { ZOOM_STEPS, parseZoom, stepZoom } from '../src/lib/zoom.ts';
 
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
-const act = (scope, e, overrides = {}) => lookupAction(scope, e, overrides)?.id ?? null;
+const act = (scope, e, overrides = {}) => lookupAction(scope === 'global' ? GLOBAL_ACTIONS : PLAYER_ACTIONS, e, overrides)?.id ?? null;
+const effectiveCombo = (id, o) => effective(ACTIONS, id, o);
 
 // Registry: ids are unique, every default is valid and no scope uses one combo twice.
 {
@@ -119,6 +118,16 @@ assert.ok(!validCombo('Shift', 'player'));
 assert.deepEqual(formatCombo('Ctrl+k'), ['Ctrl', 'K']);
 assert.deepEqual(formatCombo('Shift+ArrowLeft'), ['Shift', '←']);
 assert.deepEqual(formatCombo('Space'), ['Space']);
+
+// The cheat sheet rows: pairs share a row, the hold note follows the Space key, a rebound key shows.
+{
+  const rows = rowsFor('player', setBinding({}, 'player.mute', 'q'));
+  assert.deepEqual(rows.find((r) => r.label === 'hotkeyCheatSheet.playPause').combos, ['Space', 'k']);
+  assert.deepEqual(rows.find((r) => r.hold).combos, ['Space']);
+  assert.deepEqual(rows.find((r) => r.label === 'hotkeyCheatSheet.mute').combos, ['q']);
+  assert.deepEqual(rows.find((r) => r.label === 'hotkeyCheatSheet.seek5').combos, ['ArrowLeft', 'ArrowRight']);
+  assert.deepEqual(rowsFor('global', setBinding({}, 'zoom.in', null)).find((r) => r.label === 'zoom.in').combos, []);
+}
 
 // History: forward is possible only after going back; a new visit cuts the forward entries.
 {

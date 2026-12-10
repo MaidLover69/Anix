@@ -1419,6 +1419,21 @@ pub async fn remove_open_unowned_download(pool: &SqlitePool, id: &str) -> Result
     Ok(result.rows_affected() > 0)
 }
 
+/// Takes back rows a run just added: only those still `QUEUED` and owned by `owner`. Returns how
+/// many were removed.
+pub async fn remove_queued_owned_downloads(pool: &SqlitePool, ids: &[String], owner: &str) -> Result<u64, AppError> {
+    let mut removed = 0;
+    for id in ids {
+        let result = sqlx::query("DELETE FROM downloads WHERE id = ?1 AND status = 'QUEUED' AND owner = ?2")
+            .bind(id)
+            .bind(owner)
+            .execute(pool)
+            .await?;
+        removed += result.rows_affected();
+    }
+    Ok(removed)
+}
+
 /// The owner stops (or ends): its open rows become `FAILED` with `message`, so Try again in the
 /// app works, and every row it had is released.
 pub async fn release_owner_failing_open(pool: &SqlitePool, owner: &str, message: &str) -> Result<u64, AppError> {

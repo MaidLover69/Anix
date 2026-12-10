@@ -106,7 +106,13 @@ pub fn run() {
     init_logging();
     migrated.log();
     // Before the window is built, so a start that crashes while building it is counted too.
-    let unclean = db::get_app_dir().map(|dir| system::session_marker::begin(&dir)).unwrap_or(0);
+    // A second launch hands over and exits; it leaves the running Anix's marker alone (in a Flatpak
+    // both have the same pid, so the marker's pid check cannot tell them apart).
+    let unclean = if system::second_launch::this_start() {
+        0
+    } else {
+        db::get_app_dir().map(|dir| system::session_marker::begin(&dir)).unwrap_or(0)
+    };
 
     let mut builder = tauri::Builder::default();
     // Not with a profile: a test launch would hand its arguments to the owner's running Anix.

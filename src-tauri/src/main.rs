@@ -45,9 +45,7 @@ fn main() {
 
         // A second launch only hands its arguments to the running window (see lib.rs): the choices
         // below change files the first instance's open question depends on, so it leaves them be.
-        let second_launch = anix_lib::profile::single_instance(anix_lib::profile::active().as_deref())
-            && anix_lib::system::second_launch::detect();
-        if !second_launch {
+        if !anix_lib::system::second_launch::this_start() {
             // WebKit's DMA-BUF renderer blanks the window with some NVIDIA drivers; everywhere else it
             // stays on (off, scrolling drops to about 1 frame a second). Embedded mpv always needs it,
             // and on NVIDIA the user can turn it on for the web player too (Settings › System).

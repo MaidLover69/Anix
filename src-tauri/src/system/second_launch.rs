@@ -23,6 +23,13 @@ fn name_has_owner() -> Result<bool, String> {
     bus.name_has_owner(name).map_err(|e| e.to_string())
 }
 
+/// Whether this start hands over to a running Anix: never with a profile (it skips the
+/// single-instance plugin). Asked once per process; `main` and `run` share the answer.
+pub fn this_start() -> bool {
+    static ANSWER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ANSWER.get_or_init(|| crate::profile::single_instance(crate::profile::active().as_deref()) && detect())
+}
+
 /// Asks the session bus, giving up after a short while.
 pub fn detect() -> bool {
     let (send, receive) = mpsc::channel();

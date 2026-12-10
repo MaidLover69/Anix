@@ -29,25 +29,42 @@ fn a_lookup_that_never_answers_is_given_up_on_and_only_a_few_may_hang_at_once() 
     let failed = addresses_within(Duration::from_secs(5), || Err(std::io::Error::other("no such host")));
     assert_eq!(failed.unwrap(), Vec::<SocketAddr>::new());
 
-    // Only a few lookups may hang at once; past that a lookup fails without waiting at all.
+    // A burst of ordinary lookups queues for a slot instead of being refused.
+    let burst: Vec<_> = (0..40)
+        .map(|_| {
+            std::thread::spawn(move || {
+                addresses_within(Duration::from_secs(2), move || {
+                    std::thread::sleep(Duration::from_millis(20));
+                    Ok(vec![addr])
+                })
+            })
+        })
+        .collect();
+    for lookup in burst {
+        assert_eq!(lookup.join().unwrap().unwrap(), vec![addr], "an ordinary lookup in a burst was refused");
+    }
+
+    // Hung lookups fill the slots: a new one waits out its budget, not longer, and is refused as busy.
     let mut releases = Vec::new();
-    let mut busy = None;
-    for _ in 0..64 {
+    for _ in 0..8 {
         let (release, hold) = mpsc::channel::<()>();
         releases.push(release);
-        let started = Instant::now();
-        let outcome = addresses_within(Duration::from_millis(20), move || {
+        let _ = addresses_within(Duration::from_millis(20), move || {
             let _ = hold.recv();
             Ok(Vec::new())
         });
-        if started.elapsed() < Duration::from_millis(15) {
-            busy = Some(outcome.unwrap_err());
-            break;
-        }
     }
-    let reason = busy.expect("a lookup past the limit must fail at once");
+    let started = Instant::now();
+    let reason = addresses_within(Duration::from_millis(200), move || Ok(vec![addr])).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(1), "waited {:?}", started.elapsed());
     assert!(reason.contains("busy"), "{}", reason);
-    assert!(releases.len() <= 16, "{} lookups were let hang", releases.len());
+    // A slot that frees up within the budget is taken.
+    let first = releases.remove(0);
+    let waiter = std::thread::spawn(move || addresses_within(Duration::from_secs(2), move || Ok(vec![addr])));
+    std::thread::sleep(Duration::from_millis(50));
+    drop(first);
+    assert_eq!(waiter.join().unwrap().unwrap(), vec![addr]);
+    drop(releases);
 }
 
 #[tokio::test]

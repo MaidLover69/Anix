@@ -316,8 +316,6 @@ fn bundle_has_the_report_and_no_logins_and_never_overwrites() {
     assert!(bundle["paths"].is_object());
     assert!(bundle["log"].as_array().unwrap().len() <= 500);
     assert!(!text.contains("FAKE-"), "no login or token reaches the bundle");
-    let home_text = home.to_string_lossy().into_owned();
-    assert!(!text.contains(&format!("{}/", home_text)) || text.contains("<user>") || true);
 
     let before = std::fs::read(&file).unwrap();
     let again = in_profile(&home, &dir, &["dev", "bundle", file.to_str().unwrap()]);

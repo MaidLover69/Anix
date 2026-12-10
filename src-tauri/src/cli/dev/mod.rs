@@ -53,7 +53,7 @@ pub async fn run(dev: Dev, out: Out, scratch: Option<selftest::Scratch>) -> i32 
             Err(e) => fail(&e),
         },
         Dev::Db(command) => db::run(command, out).await,
-        Dev::ExtList => ext::list(&ext::read_only_registry(), out),
+        Dev::ExtList => ext::list_active(out),
         Dev::ExtTest { target, title, episode, dub, allow_local } => {
             ext::test(&target, &title, episode, dub, allow_local).await
         }

@@ -22,7 +22,20 @@ fn target() -> EpisodeTarget {
     }
 }
 
+/// Points HOME and every XDG folder at a scratch profile, once, before the first `AppState`
+/// reads them (the owner's real data is never opened). Left in the temp folder; the next run
+/// clears it first.
+fn profile_dir() -> &'static std::path::Path {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join("anix-progress-v15-profile");
+        let _ = std::fs::remove_dir_all(&dir);
+        anix_lib::profile::apply(&dir).expect("scratch profile")
+    })
+}
+
 async fn state() -> AppState {
+    profile_dir();
     AppState::new(db::init_db_in_memory().await.unwrap())
 }
 
@@ -71,21 +84,27 @@ async fn a_non_finite_episode_number_is_refused() {
 /// The headless path never creates or changes `settings.json` (the CLI only queues).
 #[tokio::test]
 async fn the_headless_save_does_not_touch_settings() {
-    // Arrange: an empty scratch config folder; the real one is never read.
-    let dir = scratch("cfg");
-    let previous = std::env::var_os("XDG_CONFIG_HOME");
-    std::env::set_var("XDG_CONFIG_HOME", &dir);
+    // Arrange
     let state = state().await;
     // Act
     save_progress(&state, &target(), EPISODE_MS, EPISODE_MS).await.unwrap();
-    // Assert
-    let entries = std::fs::read_dir(&dir).unwrap().count();
-    match previous {
-        Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-        None => std::env::remove_var("XDG_CONFIG_HOME"),
-    }
-    let _ = std::fs::remove_dir_all(&dir);
+    // Assert: the scratch profile's config folder stays empty (or is never made).
+    let config = profile_dir().join("config");
+    let entries = std::fs::read_dir(&config).map(|d| d.count()).unwrap_or(0);
     assert_eq!(entries, 0, "the headless save wrote into the config folder");
+}
+
+#[tokio::test]
+async fn a_save_never_lowers_the_progress_already_stored() {
+    // Arrange: episode 3 finished, and the tracker update queued.
+    let state = state().await;
+    save_progress(&state, &target(), EPISODE_MS, EPISODE_MS).await.unwrap();
+    // Act: a later, earlier-position save of the same episode (a replay from the start).
+    let queued = save_progress(&state, &target(), 5_000, EPISODE_MS).await.unwrap();
+    // Assert: still counted as watched, nothing new queued.
+    assert!(!queued);
+    assert_eq!(db::get_watched_episodes(&state.pool, 154587).await.unwrap(), vec![3.0]);
+    assert_eq!(sync::pending(&state.pool, Service::AniList).await.unwrap().len(), 1);
 }
 
 #[tokio::test]

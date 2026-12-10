@@ -23,9 +23,11 @@ impl Episodes {
 }
 
 fn number(word: &str) -> Result<u32, String> {
-    match word.trim().parse::<u32>() {
-        Ok(n) if (1..=MAX_EPISODE).contains(&n) => Ok(n),
-        _ => Err(format!("'{}' is not an episode number (1-{})", word.trim(), MAX_EPISODE)),
+    let word = word.trim();
+    // `u32::from_str` accepts a leading `+`; an episode list does not.
+    match word.parse::<u32>().ok().filter(|_| !word.starts_with('+')) {
+        Some(n) if (1..=MAX_EPISODE).contains(&n) => Ok(n),
+        _ => Err(format!("'{}' is not an episode number (1-{})", word, MAX_EPISODE)),
     }
 }
 
@@ -39,6 +41,7 @@ pub fn parse(spec: &str) -> Result<Episodes, String> {
         return Err("the episode list is empty".to_string());
     }
     let mut list: Vec<u32> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for part in spec.split(',') {
         let (first, last) = match part.split_once('-') {
             Some((a, b)) => (number(a)?, number(b)?),
@@ -51,7 +54,7 @@ pub fn parse(spec: &str) -> Result<Episodes, String> {
             return Err(format!("'{}' runs backwards", part.trim()));
         }
         for n in first..=last {
-            if !list.contains(&n) {
+            if seen.insert(n) {
                 list.push(n);
             }
         }

@@ -4,7 +4,7 @@
 // load the Meme mode level, and the High line catalogue.
 //   node --experimental-strip-types scripts/routes-test.mjs
 import assert from 'node:assert/strict';
-import { episodeExists, openAnimeId, parseAnimeId, parseDeepLink } from '../src/lib/routes.ts';
+import { episodeExists, openAnimeId, parseAnimeId, parseDeepLink, parseVerifyLink } from '../src/lib/routes.ts';
 import { detailScores } from '../src/lib/scores.ts';
 import { errorCode, isNotFoundError } from '../src/lib/errorCodes.ts';
 import fs from 'node:fs';
@@ -28,6 +28,27 @@ assert.equal(parseDeepLink('  anix://anime/21#x  '), 21);
 for (const bad of ['anix://anime/0', 'anix://anime/--1', 'anix://anime/-', 'anix://anime/21/extra', 'anix://anime/99999999999999999999', 'https://anime/21', 'anix://watch/21']) {
   assert.equal(parseDeepLink(bad), null, bad);
 }
+
+// anix://verify/<extension id>: only a plain extension id, never a URL or a path.
+assert.equal(parseVerifyLink('anix://verify/animepahe'), 'animepahe');
+assert.equal(parseVerifyLink('ANILILI://verify/My_ext-2/'), 'My_ext-2');
+assert.equal(parseVerifyLink('  anix://verify/abc?x=1  '), 'abc');
+assert.equal(parseVerifyLink(`anix://verify/${'a'.repeat(64)}`), 'a'.repeat(64));
+for (const bad of [
+  'anix://verify/',
+  'anix://verify',
+  `anix://verify/${'a'.repeat(65)}`,
+  'anix://verify/a.b',
+  'anix://verify/a%20b',
+  'anix://verify/a/b',
+  'anix://verify/https://evil.example',
+  'anix://verify/..%2f..',
+  'anix://anime/21',
+  'https://verify/abc',
+]) {
+  assert.equal(parseVerifyLink(bad), null, bad);
+}
+assert.equal(parseDeepLink('anix://verify/abc'), null, 'a verify link is not an anime link');
 
 // A clicked release alert or tray item opens stand-in anime too; 0 (the debug sample) does not.
 assert.equal(openAnimeId(21), 21);

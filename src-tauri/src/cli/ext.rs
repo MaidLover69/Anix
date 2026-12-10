@@ -114,6 +114,9 @@ pub fn verify(
 ) -> Result<Vec<String>, Failure> {
     let lang = i18n::current();
     let plugin = find(registry, id)?;
+    if !plugin.enabled {
+        return Err(Failure { code: EXIT_USAGE, message: i18n::fill(lang, "cli_ext_verify_off", &[("name", &plugin.name)]) });
+    }
     if !desktop {
         return Err(Failure { code: EXIT_NEEDS_VERIFY, message: i18n::fill(lang, "cli_ext_verify_desktop", &[("name", &plugin.name)]) });
     }
@@ -140,12 +143,6 @@ pub fn open_in_anix(url: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn restart_note(out: Out, lang: &str) {
-    if !out.json {
-        eprintln!("{}", i18n::text(lang, "cli_ext_restart"));
-    }
-}
-
 fn fail(failure: &Failure) -> i32 {
     if !failure.message.is_empty() {
         out::error(&failure.message);
@@ -153,8 +150,25 @@ fn fail(failure: &Failure) -> i32 {
     failure.code
 }
 
+/// The commands that change the extension list. A running Anix keeps the list in memory and writes
+/// it back, so a change made here would be lost.
+pub fn changes_the_list(command: &Ext) -> bool {
+    matches!(command, Ext::On(_) | Ext::Off(_) | Ext::Add(_) | Ext::Remove(_) | Ext::Refresh)
+}
+
+/// The refusal for a list-changing command while Anix runs.
+pub fn refuse_while_running(command: &Ext, anix_running: bool) -> Option<Failure> {
+    (changes_the_list(command) && anix_running).then(|| Failure { code: EXIT_FAILED, message: i18n::text(i18n::current(), "cli_ext_app_running").to_string() })
+}
+
 /// Runs one `ext` command; returns the exit code.
 pub async fn run(command: Ext, out: Out) -> i32 {
+    // The single-instance check is the app's own (never with a profile); asked only when it matters.
+    if changes_the_list(&command) {
+        if let Some(refusal) = refuse_while_running(&command, crate::system::second_launch::this_start()) {
+            return fail(&refusal);
+        }
+    }
     run_with(&PluginRegistry::open_default(), command, out, &open_in_anix).await
 }
 
@@ -185,7 +199,6 @@ pub async fn run_with(registry: &PluginRegistry, command: Ext, out: Out, hand_of
                 let line = i18n::fill(lang, "cli_ext_repo_line", &[("name", &repo.name), ("count", &count)]);
                 println!("{}{}", line, repo.error.as_ref().map(|e| format!(" ({})", e)).unwrap_or_default());
             }
-            restart_note(out, lang);
             EXIT_OK
         }
         Ext::Add(link) => match registry.add_repo(&link).await {
@@ -196,7 +209,6 @@ pub async fn run_with(registry: &PluginRegistry, command: Ext, out: Out, hand_of
                     let count = repo.plugin_count.to_string();
                     println!("{}", i18n::fill(lang, "cli_ext_added", &[("name", &repo.name), ("count", &count)]));
                 }
-                restart_note(out, lang);
                 EXIT_OK
             }
             Err(e) => {
@@ -239,7 +251,6 @@ async fn switch(registry: &PluginRegistry, id: &str, enabled: bool, out: Out) ->
     } else {
         println!("{}", i18n::fill(lang, "cli_ext_switched", &[("name", &now.name), ("state", state_word(lang, &now))]));
     }
-    restart_note(out, lang);
     EXIT_OK
 }
 
@@ -265,7 +276,6 @@ async fn remove(registry: &PluginRegistry, what: &str, out: Out) -> i32 {
     } else {
         println!("{}", i18n::fill(lang, "cli_ext_removed", &[("name", &gone.name)]));
     }
-    restart_note(out, lang);
     EXIT_OK
 }
 

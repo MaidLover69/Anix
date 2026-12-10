@@ -147,6 +147,8 @@ pub fn code_for_message(message: &str) -> String {
         AppError::Network(inner).code()
     } else if let Some(inner) = rest("Connection failed: ") {
         AppError::Unreachable(inner).code()
+    } else if let Some(word) = rest("Verify link: ") {
+        format!("VERIFY-{}", word.to_uppercase())
     } else if m.starts_with("Database error: ") {
         "DB-ERR".to_string()
     } else if let Some(inner) = rest("Parse error: ") {

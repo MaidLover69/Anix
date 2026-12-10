@@ -33,6 +33,7 @@ import { t } from './i18n';
 import { Home } from './screens/Home';
 import { openAnimeId, parseAnimeId, parseDeepLink, parseVerifyLink } from './lib/routes';
 import { errorMessage } from './components/ui/ErrorState';
+import { VerifyLinkDialog, type VerifyLinkTarget } from './components/VerifyLinkDialog';
 
 // Home is in the first file; the other screens (and the player's hls.js) load on their first visit,
 // which keeps the start-up file small. Once loaded, a screen renders at once on later visits.
@@ -83,6 +84,28 @@ const AppLayout: React.FC = () => {
   const bulkDownloadOpen = useUIStore((s) => s.bulkDownloadDialogOpen);
 
   const showToast = useUIStore((s) => s.showToast);
+  // A verify link is ignored while its confirm dialog is open or its check is being opened.
+  const [verifyTarget, setVerifyTarget] = React.useState<VerifyLinkTarget | null>(null);
+  const verifyBusy = useRef(false);
+  const failVerify = React.useCallback(
+    (err: unknown) => showToast({ type: 'error', title: t('useSiteVerification.openFailed'), message: errorMessage(err) }),
+    [showToast],
+  );
+  const finishVerify = React.useCallback(() => {
+    verifyBusy.current = false;
+    setVerifyTarget(null);
+  }, []);
+  const openVerify = React.useCallback(
+    (target: VerifyLinkTarget) => {
+      setVerifyTarget(null);
+      invoke('open_extension_verification', { id: target.id })
+        .catch(failVerify)
+        .finally(() => {
+          verifyBusy.current = false;
+        });
+    },
+    [failVerify],
+  );
 
   // Deep links: anix://anime/:id and anix://verify/:extension (and the older anilili://), at launch and while running (the single-instance
   // plugin forwards a second launch to this listener).
@@ -99,10 +122,15 @@ const AppLayout: React.FC = () => {
         }
         const extension = parseVerifyLink(url);
         if (extension !== null) {
-          // The backend checks the id against the installed extensions and opens the site's check window.
-          invoke('open_extension_verification', { id: extension }).catch((err) =>
-            showToast({ type: 'error', title: t('useSiteVerification.openFailed'), message: errorMessage(err) }),
-          );
+          // Only asks: the backend checks the id (no search, no window) and the user confirms first.
+          if (verifyBusy.current) return;
+          verifyBusy.current = true;
+          invoke<string>('prepare_extension_verification', { id: extension })
+            .then((name) => setVerifyTarget({ id: extension, name }))
+            .catch((err) => {
+              verifyBusy.current = false;
+              failVerify(err);
+            });
           return;
         }
         console.warn('[DeepLink] ignored unsupported URL:', url);
@@ -134,7 +162,7 @@ const AppLayout: React.FC = () => {
       cancelled = true;
       unlisten?.();
     };
-  }, [navigate, showToast]);
+  }, [navigate, failVerify]);
 
   // A clicked release alert or tray item: the backend sends the id of the anime to open
   // (negative for a stand-in while AniList does not list it).
@@ -251,6 +279,7 @@ const AppLayout: React.FC = () => {
       <UpdateDialog />
       <EngineConfirmDialog />
       <FastDrawingConfirmDialog />
+      <VerifyLinkDialog target={verifyTarget} onOpen={openVerify} onCancel={finishVerify} />
       <CommandPalette
         isOpen={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}

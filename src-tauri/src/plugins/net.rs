@@ -12,7 +12,7 @@ use crate::providers::common::{
     session_referrer,
 };
 use crate::web_session::{
-    self, detect_barrier, SessionChoice, SessionState, SessionUse, SiteSession, SiteSpec, WebRequest,
+    self, detect_barrier, SessionChoice, SessionState, SessionUse, SiteSession, WebRequest,
     MAX_REQUEST_BODY_BYTES, SESSION_METHODS,
 };
 use once_cell::sync::Lazy;
@@ -425,7 +425,7 @@ impl NetContext {
         headers: &HeaderMap,
         body: Option<&[u8]>,
         redirect: &str,
-    ) -> Option<(&'static SiteSpec, WebRequest)> {
+    ) -> Option<WebRequest> {
         if redirect != "follow" || !SESSION_METHODS.contains(&method.as_str()) {
             return None;
         }
@@ -433,7 +433,6 @@ impl NetContext {
             return None;
         }
         let body = body.filter(|_| !matches!(method.as_str(), "GET" | "HEAD"));
-        let site = web_session::origin_of(url).and_then(|origin| web_session::site_for_origin(&origin))?;
         let request = WebRequest {
             method: method.as_str().to_string(),
             path: path_and_query(url),
@@ -441,7 +440,7 @@ impl NetContext {
             body: body.map(<[u8]>::to_vec),
             referrer: session_referrer(headers, url),
         };
-        request.problem().is_none().then_some((site, request))
+        request.problem().is_none().then_some(request)
     }
 
     /// Makes one request for the plugin. `access` says whether an in-app browser session may be
@@ -479,7 +478,10 @@ impl NetContext {
 
         // A refused request is repeated inside the site's own page when a page could make it.
         let through_session = self.session_request(&url, &method, &headers, body, redirect);
-        let site = through_session.as_ref().map(|(site, _)| *site);
+        // A site is made only for a request that was refused: sites are limited in number, and a
+        // plain fetch to many hosts must not push out the ones the user has verified.
+        let origin = through_session.as_ref().and_then(|_| web_session::origin_of(&url));
+        let mut site = origin.as_deref().and_then(web_session::known_site_for_origin);
 
         let skip_plain = match site {
             Some(site) if plain_blocked_recently(site.key) => {
@@ -505,6 +507,9 @@ impl NetContext {
                 }
                 return Ok(response);
             }
+            if site.is_none() {
+                site = origin.as_deref().and_then(web_session::site_for_origin);
+            }
             match site {
                 Some(site) => note_plain_blocked(site.key),
                 None => {
@@ -515,7 +520,7 @@ impl NetContext {
             refused = Some(response);
         }
 
-        let Some((site, asked)) = through_session else {
+        let (Some(site), Some(asked)) = (site, through_session) else {
             return refused.ok_or_else(|| "blocked by anti-bot check".to_string());
         };
         {

@@ -44,7 +44,7 @@ pub async fn export_backup(
         .map_err(|e| e.to_string())?;
     let gzip = path.extension().is_some_and(|ext| ext == "gz");
     let bytes = backup::to_bytes(&made, gzip).map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {}", path.display(), e))?;
+    super::playlists::write_atomic(&path, &bytes).map_err(|e| format!("Could not write {}: {}", path.display(), e))?;
     Ok(Some(BackupResult {
         path: path.to_string_lossy().to_string(),
         summary: backup::summary(&made),

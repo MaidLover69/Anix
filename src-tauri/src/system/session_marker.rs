@@ -76,7 +76,12 @@ fn write(dir: &Path, pid: u32, unclean: u32) {
     }
 }
 
-/// Whether the marker's pid is another Anix that still runs.
+/// Whether the marker's pid is another Anix that still runs: this start is a second launch.
+/// Reads only.
+pub fn another_running(dir: &Path) -> bool {
+    owner_running(dir)
+}
+
 fn owner_running(dir: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(dir.join(FILE_NAME)) else { return false };
     let pid = text.split_whitespace().next().unwrap_or("");

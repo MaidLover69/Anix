@@ -74,13 +74,15 @@ pub async fn scan_local_anime_directory(dir_path: String) -> Result<Vec<LocalAni
     }
 
     tokio::task::spawn_blocking(move || {
+        // An unreadable top folder is an error, not an empty library (a rescan would drop rows).
+        fs::read_dir(&path).map_err(|e| format!("Directory cannot be read: {}: {}", dir_path, e))?;
         let mut files = Vec::new();
         scan_dir_recursive(&path, 0, 4, &mut files);
         files.sort_by(|a, b| a.file_name.cmp(&b.file_name));
-        files
+        Ok(files)
     })
     .await
-    .map_err(|e| format!("Directory scan failed: {}", e))
+    .map_err(|e| format!("Directory scan failed: {}", e))?
 }
 
 /// Resolves a path from the frontend to an absolute path of a regular file, so it reaches the

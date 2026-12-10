@@ -890,7 +890,7 @@ console.log('stall watchdog: ok');
 
 // Seek-bar thumbnails: tile math and placement.
 {
-  const { thumbFrame, thumbTile, tileCss, isLocalStream } = await import('../src/lib/seekThumbs.ts');
+  const { thumbFrame, thumbTile, tileCss, isLocalStream, localSource } = await import('../src/lib/seekThumbs.ts');
   const thumbs = { interval_s: 5, tile_width: 160, tile_height: 90, columns: 10, rows: 10, count: 230, sheets: ['a', 'b', 'c'] };
   assert.equal(thumbFrame(thumbs, 0), 0);
   assert.equal(thumbFrame(thumbs, 12), 2, 'rounds down to the frame');
@@ -908,4 +908,14 @@ console.log('stall watchdog: ok');
   assert.equal(isLocalStream('http://127.0.0.1:1234/tok/local/abc'), true);
   assert.equal(isLocalStream('http://127.0.0.1:1234/tok/stream/abc'), false);
   assert.equal(isLocalStream(''), false);
+  const { buildProxyUrl } = await import('../src/lib/streamProxy.ts');
+  const bare = 'http://127.0.0.1:4321/tok/local/abc123';
+  assert.equal(localSource(bare), bare, 'bare form');
+  assert.equal(localSource(buildProxyUrl('http://127.0.0.1:4321/tok', { url: bare })), bare, 'wrapped like the players do');
+  assert.equal(localSource(buildProxyUrl('http://127.0.0.1:4321/tok', { url: 'https://cdn.example/v.m3u8', referer: 'https://x' })), null, 'wrapped stream');
+  assert.equal(localSource('http://127.0.0.1:4321/tok/proxy'), null, 'no url param');
+  assert.equal(localSource('http://127.0.0.1:4321/tok/proxy?url=' + encodeURIComponent('not a url')), null);
+  assert.equal(localSource('not a url'), null);
+  assert.equal(localSource(''), null);
+  assert.equal(localSource('https://cdn.example/v.mp4'), null);
 }

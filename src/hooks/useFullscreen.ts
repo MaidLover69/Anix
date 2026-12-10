@@ -25,7 +25,10 @@ const windowIsFullscreen = () => invoke<boolean>('window_is_fullscreen').catch((
 
 function onKeyDown(e: KeyboardEvent): void {
   // Bubble phase: dialogs, drawers and menus handle their own Escape first and mark it handled.
-  if (e.key === 'Escape' && !e.defaultPrevented) void exitFullscreen();
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  // Marked handled, so the player's Esc ("leave for the anime page") does not also act on this press.
+  e.preventDefault();
+  void exitFullscreen();
 }
 
 function setCurrent(element: HTMLElement | null): void {

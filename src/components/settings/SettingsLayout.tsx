@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Bell, Cpu, Database, Download, Globe, Info, Languages, Palette, Play, Puzzle, Search, UserRound, X } from 'lucide-react';
+import { Bell, Cpu, Database, Download, Globe, Info, Keyboard, Languages, Palette, Play, Puzzle, Search, UserRound, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { markParts } from '../../lib/textMarks';
@@ -17,6 +17,7 @@ import '../../theme/settings.css';
 export const SETTINGS_SECTIONS = [
   { id: 'appearance', titleKey: 'settingsLayout.appearance', hintKey: 'settingsLayout.appearanceHint', icon: Palette },
   { id: 'playback', titleKey: 'settingsLayout.playback', hintKey: 'settingsLayout.playbackHint', icon: Play },
+  { id: 'shortcuts', titleKey: 'settingsLayout.shortcuts', hintKey: 'settingsLayout.shortcutsHint', icon: Keyboard },
   { id: 'sources', titleKey: 'settingsLayout.sources', hintKey: 'settingsLayout.sourcesHint', icon: Languages },
   { id: 'downloads', titleKey: 'settingsLayout.downloads', hintKey: 'settingsLayout.downloadsHint', icon: Download },
   { id: 'system', titleKey: 'settingsLayout.system', hintKey: 'settingsLayout.systemHint', icon: Cpu },
@@ -31,7 +32,7 @@ export const SETTINGS_SECTIONS = [
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
 /** Meme mode › High: each listed section's meme (nav item and heading). */
-const SECTION_MEME: Record<SettingsSectionId, MemeSpot> = {
+const SECTION_MEME: Partial<Record<SettingsSectionId, MemeSpot>> = {
   appearance: 'secAppearance',
   playback: 'secPlayback',
   sources: 'secSources',
@@ -182,7 +183,7 @@ export const SettingsShell: React.FC<{ children: React.ReactNode }> = ({ childre
                     <Icon aria-hidden="true" className={clsx('mt-0.5 h-4 w-4 flex-shrink-0', current && 'text-accent-300')} />
                     <span className="min-w-0">
                       <span className="block truncate text-[13px] font-semibold">
-                        <Meme spot={SECTION_MEME[section.id]} plain={t(section.titleKey)} />
+                        {SECTION_MEME[section.id] ? <Meme spot={SECTION_MEME[section.id]!} plain={t(section.titleKey)} /> : t(section.titleKey)}
                       </span>
                       <span className="block truncate text-xs text-text-muted">{t(section.hintKey)}</span>
                     </span>
@@ -255,7 +256,7 @@ export const Section: React.FC<{
       )}
     >
       <h2 id={titleId} className="mb-1 text-base font-semibold text-text-primary">
-        {high && listed && !view.query ? <Meme spot={SECTION_MEME[listed.id]} plain={title} /> : <Marked text={title} />}
+        {high && listed && SECTION_MEME[listed.id] && !view.query ? <Meme spot={SECTION_MEME[listed.id]!} plain={title} /> : <Marked text={title} />}
       </h2>
       <div
         ref={cardRef}

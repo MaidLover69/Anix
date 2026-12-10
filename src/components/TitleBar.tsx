@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minus, Square, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Minus, Square, X } from 'lucide-react';
 import clsx from 'clsx';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Window as TauriWindow } from '@tauri-apps/api/window';
@@ -8,6 +8,8 @@ import { DEFAULT_DESKTOP_APPEARANCE, useDesktopAppearance } from '../hooks/useDe
 import type { WindowButtonKind, WindowButtonsSetting } from '../types';
 import { t, type TKey } from '../i18n';
 import { useFullscreenElement } from '../hooks/useFullscreen';
+import { useNavState } from '../hooks/useNavHistory';
+import { useNavigate } from 'react-router-dom';
 import { useHighModule, type MemeSpot } from './meme/Meme';
 
 type WindowAction = 'minimize' | 'toggleMaximize' | 'close';
@@ -94,6 +96,26 @@ const ButtonGroup: React.FC<{ buttons: WindowButtonKind[] }> = ({ buttons }) => 
   );
 };
 
+const NAV_CLASS =
+  'flex h-8 w-8 items-center justify-center text-text-muted cursor-pointer transition-colors hover:bg-ink/10 hover:text-text-primary disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-text-muted';
+
+/** Back and forward through the pages visited; each is off at the end of the history. */
+const NavButtons: React.FC = () => {
+  const navigate = useNavigate();
+  const { back, forward } = useNavState();
+  const button = (label: string, enabled: boolean, step: -1 | 1, icon: React.ReactNode) => (
+    <button type="button" disabled={!enabled} onClick={() => navigate(step)} aria-label={label} title={label} className={NAV_CLASS}>
+      {icon}
+    </button>
+  );
+  return (
+    <div className="flex items-center">
+      {button(t('nav.back'), back, -1, <ChevronLeft aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />)}
+      {button(t('nav.forward'), forward, 1, <ChevronRight aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />)}
+    </div>
+  );
+};
+
 /** Custom title bar; the window is created without native decorations. */
 export const TitleBar: React.FC = () => {
   const isFullscreen = useFullscreenElement() !== null;
@@ -120,6 +142,7 @@ export const TitleBar: React.FC = () => {
       )}
     >
       <ButtonGroup buttons={left} />
+      <NavButtons />
       <span
         className={clsx(
           'ui-titlebar-name pointer-events-none text-xs font-medium text-text-muted',

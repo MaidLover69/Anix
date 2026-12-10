@@ -9,6 +9,7 @@ import { useDesktopAppearance } from '../../hooks/useDesktopAppearance';
 import { parseHexColor } from '../../theme/accent';
 import { t, type TKey } from '../../i18n';
 import { MemeImage, useMemeText } from '../meme/Meme';
+import { ZOOM_STEPS, parseZoom } from '../../lib/zoom';
 import { MEME_LEVELS, type MemeLevel } from '../../lib/memeLevel';
 import type { AppSettings, ContrastLevel, TimeFormat, UiSize, WindowButtonsSetting } from '../../types';
 
@@ -236,6 +237,16 @@ export const AppearanceExtras: React.FC<{
               { value: 'medium', label: t('appearanceExtras.medium') },
               { value: 'high', label: t('appearanceExtras.high') },
             ]}
+          />
+        )}
+      </Row>
+      <Row label={t('zoom.setting')} hint={t('zoom.hint')} keywords={t('zoom.keywords')}>
+        {() => (
+          <SegmentedControl<string>
+            aria-label={t('zoom.setting')}
+            value={String(parseZoom(settings.ui_zoom))}
+            onChange={(value) => onChange('ui_zoom', Number(value))}
+            options={ZOOM_STEPS.map((step) => ({ value: String(step), label: `${step}%` }))}
           />
         )}
       </Row>

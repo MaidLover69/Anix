@@ -2371,5 +2371,6 @@
   "zoom.keywords": "ज़ूम स्केल आकार बड़ा छोटा टेक्स्ट",
   "undo.undo": "पूर्ववत करें",
   "undo.removedFromList": "{title} आपकी सूची से हटाया गया",
-  "undo.removedDownload": "डाउनलोड हटाया गया: {name}"
+  "undo.removedDownload": "डाउनलोड हटाया गया: {name}",
+  "shortcuts.playAlt": "चलाएँ या रोकें (वैकल्पिक कुंजी)"
 }

@@ -1396,6 +1396,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   return (
     <div
       ref={rootRef}
+      data-player-root=""
       // Time, seek bar and the left/right seek zones read left to right in every language.
       dir="ltr"
       // Entering the mini-player, the web player shrinks in with a small spring (player.css). Not

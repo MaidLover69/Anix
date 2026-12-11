@@ -2371,5 +2371,6 @@
   "zoom.keywords": "zoom skalieren größe größer kleiner text",
   "undo.undo": "Rückgängig",
   "undo.removedFromList": "{title} aus deiner Liste entfernt",
-  "undo.removedDownload": "Download entfernt: {name}"
+  "undo.removedDownload": "Download entfernt: {name}",
+  "shortcuts.playAlt": "Wiedergabe/Pause (zweite Taste)"
 }

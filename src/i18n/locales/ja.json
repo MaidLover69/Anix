@@ -2283,5 +2283,6 @@
   "zoom.keywords": "ズーム 拡大 縮小 サイズ 大きく 小さく 文字",
   "undo.undo": "元に戻す",
   "undo.removedFromList": "{title} をリストから外しました",
-  "undo.removedDownload": "ダウンロードを削除しました: {name}"
+  "undo.removedDownload": "ダウンロードを削除しました: {name}",
+  "shortcuts.playAlt": "再生/一時停止（別のキー）"
 }

@@ -2278,7 +2278,7 @@
   "shortcuts.reset": "重置",
   "shortcuts.resetOne": "将“{action}”重置为默认按键",
   "shortcuts.resetAll": "重置所有快捷键",
-  "shortcuts.conflict": "也用于 {actions}。其中只有一个会生效。",
+  "shortcuts.conflict": "未更改：此按键已被 {actions} 使用。请先更改那一项。",
   "shortcuts.invalidPlayer": "播放器按键不能使用 Ctrl 或 Alt，0–9、Enter 和 Esc 已被占用。",
   "shortcuts.invalidGlobal": "应用按键需要按住 Ctrl 或 Alt。",
   "shortcuts.escPlayer": "取消跳过倒计时、关闭面板、退出全屏，然后前往该动画的页面",

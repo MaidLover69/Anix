@@ -2542,7 +2542,7 @@
   "shortcuts.reset": "Сбросить",
   "shortcuts.resetOne": "Вернуть клавишу по умолчанию для «{action}»",
   "shortcuts.resetAll": "Сбросить все горячие клавиши",
-  "shortcuts.conflict": "Также используется для: {actions}. Сработает только одно из действий.",
+  "shortcuts.conflict": "Не изменено: эта клавиша уже занята: {actions}. Сначала измените то действие.",
   "shortcuts.invalidPlayer": "Клавиши плеера не могут использовать Ctrl или Alt; 0–9, Enter и Esc заняты.",
   "shortcuts.invalidGlobal": "Клавиши приложения требуют зажатого Ctrl или Alt.",
   "shortcuts.escPlayer": "Отменить отсчёт пропуска, закрыть панель, выйти из полноэкранного режима, затем перейти на страницу аниме",

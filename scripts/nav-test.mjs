@@ -210,4 +210,21 @@ assert.ok(!leavesByGoingBack('/', 12));
 assert.ok(!leavesByGoingBack(undefined, 12));
 assert.ok(leavesByGoingBack('/detail/-100000042', -100000042), 'a stand-in id');
 
+// Round 2: what the screens show is what the handlers use; a clashing bind is refused, not stored.
+{
+  const stored = { 'player.mute': 'f', 'nav.back': 'Ctrl+k', 'player.skip': 'x' };
+  const working = workingOverrides(stored);
+  const shown = (scope) => rowsFor(scope, working);
+  assert.deepEqual(shown('player').find((r) => r.label === 'hotkeyCheatSheet.mute').combos, ['m'], 'Mute shows M, not F');
+  assert.deepEqual(shown('global').find((r) => r.label === 'nav.back').combos, ['Alt+ArrowLeft']);
+  assert.equal(act('player', key('f'), working), 'player.fullscreen');
+  assert.equal(act('player', key('m'), working), 'player.mute');
+  assert.equal(act('player', key('x'), working), 'player.skip');
+  assert.deepEqual(shown('player').find((r) => r.label === 'hotkeyCheatSheet.skip').combos, ['x']);
+  // Settings: a key another action has is refused (nothing to store); once that one is freed it can be taken.
+  assert.equal(conflictsFor('player.mute', 'f', working).length, 1);
+  assert.equal(conflictsFor('player.mute', 'f', { ...working, 'player.fullscreen': null }).length, 0);
+  assert.equal(conflictsFor('nav.back', 'Ctrl+k', working).length, 1);
+}
+
 console.log('nav-test: ok');

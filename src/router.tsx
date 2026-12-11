@@ -27,6 +27,7 @@ import { usePluginEvents } from './hooks/usePlugins';
 import { usePartyFollow } from './hooks/useWatchParty';
 import { usePlayful } from './hooks/useSettings';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { useSessionRestore } from './hooks/useSessionRestore';
 import { useShortcutSync } from './hooks/useShortcuts';
 import { useTabSync } from './hooks/useNavHistory';
 import { savedScroll, setScroll } from './stores/tabsStore';
@@ -186,6 +187,7 @@ const AppLayout: React.FC = () => {
   }, [navigate]);
 
   useGlobalShortcuts();
+  useSessionRestore();
   useShortcutSync();
 
   // Scroll: a new screen starts at the top; Back/Forward returns to where it was.

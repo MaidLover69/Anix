@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   image_cache_mb: 200,
   shortcuts: {},
   ui_zoom: 100,
+  start_page: 'home',
 };
 
 /** Stands for "no specific provider" wherever a provider key (a plugin id) is expected. */

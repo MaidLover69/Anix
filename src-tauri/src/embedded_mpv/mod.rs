@@ -1247,6 +1247,8 @@ pub struct EngineStatus {
     pub selftest: Option<SelfTest>,
     /// Engine changes apply after a restart; this is the engine of the running app.
     pub running_engine: &'static str,
+    /// This run started in safe mode (the page then reopens no earlier screen).
+    pub safe_mode: bool,
 }
 
 #[tauri::command]
@@ -1268,6 +1270,7 @@ pub async fn embedded_mpv_status() -> EngineStatus {
         hwdec: HWDEC.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         selftest: state.selftest,
         running_engine: if available { "mpv" } else { "web" },
+        safe_mode: crate::system::safe_mode::active(),
     }
 }
 

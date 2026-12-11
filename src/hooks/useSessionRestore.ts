@@ -3,7 +3,8 @@ import { getCurrent } from '@tauri-apps/plugin-deep-link';
 import { useSettings } from './useSettings';
 import { useEmbeddedMpvStatus } from './useEmbeddedMpv';
 import { getSnapshot, restore, subscribe } from '../stores/tabsStore';
-import { parseSession, parseStartPage, SESSION_KEY, shouldRestore } from '../lib/session';
+import { parseSession, parseStartPage, SESSION_KEY, sessionWrite, shouldRestore } from '../lib/session';
+import { isAppRoute, takeStartRoute } from '../lib/startRoute';
 
 const SAVE_DELAY_MS = 1000;
 
@@ -22,11 +23,11 @@ export function useSessionRestore(): void {
     restoredRef.current = true;
     const decide = async () => {
       if (startPage !== 'last_session') return;
-      const urls = await getCurrent().catch(() => null);
+      const [urls, route] = await Promise.all([getCurrent().catch(() => null), takeStartRoute()]);
       // A route the engine restart asked for, or a deep link, already moved the first tab off Home.
       const snap = getSnapshot();
       const movedAway = snap.tabs.length !== 1 || snap.tabs[0].path !== '/';
-      if (shouldRestore({ startPage, safeMode: safeMode === true, movedAway, deepLink: (urls?.length ?? 0) > 0 })) {
+      if (shouldRestore({ startPage, safeMode: safeMode === true, movedAway, restartRoute: isAppRoute(route), deepLink: (urls?.length ?? 0) > 0 })) {
         restore(parseSession(localStorage.getItem(SESSION_KEY)));
       }
     };
@@ -38,14 +39,15 @@ export function useSessionRestore(): void {
   // Saving: only for "Last session", debounced, flushed when the window goes away. Home keeps nothing.
   useEffect(() => {
     if (startPage === undefined) return;
-    if (startPage !== 'last_session') {
+    if ('remove' in (sessionWrite(startPage, false, null) ?? {})) {
       localStorage.removeItem(SESSION_KEY);
       return;
     }
     let timer: number | undefined;
     const save = () => {
       window.clearTimeout(timer);
-      if (saving.current) localStorage.setItem(SESSION_KEY, JSON.stringify(getSnapshot()));
+      const w = sessionWrite(startPage, saving.current, getSnapshot());
+      if (w && 'save' in w) localStorage.setItem(SESSION_KEY, w.save);
     };
     const unsubscribe = subscribe(() => {
       window.clearTimeout(timer);

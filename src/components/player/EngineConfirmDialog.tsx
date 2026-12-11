@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { isAppRoute, takeStartRoute } from '../../lib/startRoute';
+import { isAppRoute, routeHandledBySession, takeStartRoute } from '../../lib/startRoute';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
@@ -51,8 +51,9 @@ export const EngineConfirmDialog: React.FC = () => {
   const open = status?.ask_confirm === true && !answered;
 
   useEffect(() => {
-    void takeStartRoute().then((route) => {
-      if (isAppRoute(route)) navigate(route, { replace: true });
+    void takeStartRoute().then(async (route) => {
+      // With "Last session" the restore opens it in a tab of its own, after the saved tabs are back.
+      if (isAppRoute(route) && !(await routeHandledBySession())) navigate(route, { replace: true });
     });
   }, [navigate]);
 

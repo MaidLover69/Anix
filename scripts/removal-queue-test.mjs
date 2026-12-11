@@ -48,6 +48,21 @@ assert.deepEqual(failures, ['disk']);
 assert.equal(calls.at(-1), 'y');
 assert.equal(q2.has('x'), false);
 
+// A stale toast (older token) never acts on a newer removal of the same item.
+{
+  const log = [];
+  const q3 = createRemovalQueue(() => {});
+  const first = q3.schedule('z', async () => { log.push('first'); });
+  assert.equal(q3.cancel('z', first), true, 'undo of the first');
+  const second = q3.schedule('z', async () => { log.push('second'); });
+  assert.notEqual(first, second);
+  assert.equal(q3.cancel('z', first), false, 'stale undo does nothing');
+  assert.equal(await q3.commitNow('z', first), false, 'the first toast closing does not commit the second');
+  assert.equal(q3.has('z'), true);
+  assert.equal(await q3.commitNow('z', second), true);
+  assert.deepEqual(log, ['second']);
+}
+
 assert.ok(seen.length >= 6, 'listeners hear every change');
 assert.deepEqual(seen.at(-1), [], 'ends empty');
 console.log('removal-queue-test ok');

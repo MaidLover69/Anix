@@ -40,7 +40,7 @@ interface RemoveWithUndo {
 /** The item disappears from the UI at once; the backend removal waits for the toast to close, and Undo cancels it. */
 export function removeWithUndo({ key, title, errorTitle, commit, onCommitted }: RemoveWithUndo) {
   const { showToast } = useUIStore.getState();
-  queue.schedule(
+  const token = queue.schedule(
     key,
     async () => {
       await commit();
@@ -58,9 +58,9 @@ export function removeWithUndo({ key, title, errorTitle, commit, onCommitted }: 
     action: {
       label: t('undo.undo'),
       onSelect: () => {
-        queue.cancel(key);
+        queue.cancel(key, token);
       },
     },
-    onClose: () => void queue.commitNow(key),
+    onClose: () => void queue.commitNow(key, token),
   });
 }

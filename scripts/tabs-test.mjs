@@ -3,7 +3,7 @@
 //   node --experimental-strip-types scripts/tabs-test.mjs
 import assert from 'node:assert/strict';
 import * as T from '../src/lib/tabs.ts';
-import { GLOBAL_ACTIONS, lookupAction, tabNumberOf } from '../src/lib/shortcuts.ts';
+import { GLOBAL_ACTIONS, lookupAction, resolveGlobalKey } from '../src/lib/shortcuts.ts';
 import { ACTIONS, conflictsFor, validCombo, workingOverrides } from '../src/lib/shortcutsFull.ts';
 
 const paths = (s) => s.tabs.map((t) => t.stack[t.index].path);
@@ -102,58 +102,77 @@ const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey:
   assert.ok(ACTIONS.some((a) => a.id === 'tabs.jump' && a.fixed));
 }
 
-// Ctrl+1…9 by physical key: AZERTY needs Shift for digits; a rebound key cannot take Ctrl+N.
+// Ctrl+1…9: the digit typed, else the key's position when nothing is bound to what it types; a bound key wins.
 {
-  const e = (code, mods = {}) => ({ ...key('&', { ctrlKey: true, ...mods }), code });
-  assert.equal(tabNumberOf(e('Digit1')), 1);
-  assert.equal(tabNumberOf(e('Digit9', { shiftKey: true })), 9, 'Shift is ignored');
-  assert.equal(tabNumberOf(e('Digit0')), null);
-  assert.equal(tabNumberOf(e('Digit3', { altKey: true })), null);
-  assert.equal(tabNumberOf({ ...key('3'), code: 'Digit3' }), null, 'needs Ctrl');
+  const e = (k, code, mods = {}) => ({ ...key(k, { ctrlKey: true, ...mods }), code });
+  const r = (ev) => {
+    const hit = resolveGlobalKey(ev, {});
+    return hit === null ? null : 'tab' in hit ? `tab${hit.tab}` : hit.action.id;
+  };
+  assert.equal(r(e('1', 'Digit1')), 'tab1');
+  assert.equal(r(e('1', 'Digit1', { shiftKey: true })), 'tab1', 'Shift is ignored');
+  assert.equal(r(e('&', 'Digit1')), 'tab1', 'AZERTY');
+  assert.equal(r(e('!', 'Digit1', { shiftKey: true })), 'tab1', 'QWERTY Ctrl+Shift+1');
+  assert.equal(r(e('1', 'Numpad1')), 'tab1');
+  assert.equal(r(e('9', 'Numpad9')), 'tab9');
+  assert.equal(r(e('-', 'Digit6')), 'zoom.out', 'AZERTY Ctrl+-');
+  assert.equal(r(e('+', 'Digit7')), 'zoom.in', 'BÉPO Ctrl++');
+  assert.equal(r(e('=', 'Digit8')), 'zoom.in');
+  assert.equal(r(e('0', 'Digit0')), 'zoom.reset');
+  assert.equal(r(e('3', 'Digit3', { altKey: true })), null);
+  assert.equal(r({ ...key('3'), code: 'Digit3' }), null, 'needs Ctrl');
+  assert.equal(r(e('t', 'KeyT')), 'tabs.new');
   assert.deepEqual(conflictsFor('zoom.in', 'Ctrl+5', {}).map((a) => a.id), ['tabs.jump']);
   assert.deepEqual(conflictsFor('zoom.in', 'Ctrl+0', {}).map((a) => a.id), ['zoom.reset']);
   assert.equal('zoom.in' in workingOverrides({ 'zoom.in': 'Ctrl+5' }), false, 'Ctrl+5 stays the tab key');
   assert.equal(workingOverrides({ 'zoom.in': 'Ctrl+q' })['zoom.in'], 'Ctrl+q');
 }
 
-// The router glue, with a fake router: same-page entries of different tabs still move the router.
+// The router glue, with a fake router that answers at once: same-page entries of different tabs still move the router.
 {
-  let tabs = T.startTabs();
-  let glue = T.startGlue(tabs);
+  let shown;
+  const c = T.createTabsController((t) => (shown = t));
   const log = [];
-  const moved = (path, type) => {
-    const r = T.applyRouterMove(tabs, glue, path, type);
-    tabs = r.tabs;
-    glue = r.glue;
-    return r.restored;
-  };
-  const show = () => {
-    const plan = T.planShow(tabs, glue);
-    glue = plan.glue;
-    if (plan.to !== null) log.push(`${plan.to} restored=${moved(plan.to, 'REPLACE')}`); // the fake router answers at once
-  };
   const scroll = new Map();
-  const here = () => T.currentEntry(tabs).id;
+  const here = () => T.currentEntry(c.get()).id;
+  c.setNavigator((path) => log.push(`${path} restored=${c.routerMoved(path, 'REPLACE')}`));
   scroll.set(here(), 900);
-  tabs = T.openTab(tabs, '/', true); // Ctrl+T on Home
-  show();
+  c.act((s) => T.openTab(s, '/', true)); // Ctrl+T on Home
   assert.deepEqual(log, ['/ restored=true'], 'a new tab on the same page still moves the router');
+  assert.equal(shown, c.get());
   assert.equal(scroll.get(here()) ?? 0, 0, 'the new tab starts at the top');
   scroll.set(here(), 100);
-  tabs = T.switchTab(tabs, 0);
-  show();
+  c.act((s) => T.switchTab(s, 0));
   assert.equal(log.length, 2);
   assert.equal(scroll.get(here()), 900, 'switching back restores the first tab\'s scroll');
-  show();
+  c.act((s) => s);
   assert.equal(log.length, 2, 'nothing to show: no second move');
-  // A link click is the tab's own push; back goes through the tab, not the router.
-  assert.equal(moved('/discover', 'PUSH'), false);
-  assert.equal(T.canBack(tabs), true);
-  tabs = T.goBack(tabs);
-  show();
-  assert.deepEqual([T.currentPath(tabs), log.length], ['/', 3]);
-  assert.equal(moved('/library', 'REPLACE'), false, 'a replace by the app changes the entry in place');
-  assert.equal(T.currentEntry(tabs).id, here());
+  assert.equal(c.routerMoved('/discover', 'PUSH'), false, 'a link click is the tab\'s own push');
+  assert.equal(T.canBack(c.get()), true);
+  c.act(T.goBack);
+  assert.deepEqual([T.currentPath(c.get()), log.length], ['/', 3]);
+  const id = here();
+  assert.equal(c.routerMoved('/library', 'REPLACE'), false, 'a replace by the app changes the entry in place');
+  assert.equal(here(), id);
+}
+
+// Tab keys in the strip, mirrored in right to left; mouse back / forward.
+{
+  assert.equal(T.tabKeyTarget('ArrowRight', false, 1, 3), 2);
+  assert.equal(T.tabKeyTarget('ArrowLeft', false, 1, 3), 0);
+  assert.equal(T.tabKeyTarget('ArrowLeft', true, 1, 3), 2, 'RTL: left is next');
+  assert.equal(T.tabKeyTarget('ArrowRight', true, 1, 3), 0);
+  assert.equal(T.tabKeyTarget('ArrowRight', false, 2, 3), -1, 'no wrap');
+  assert.equal(T.tabKeyTarget('Home', true, 2, 3), 0);
+  assert.equal(T.tabKeyTarget('End', false, 0, 3), 2);
+  assert.equal(T.tabKeyTarget('a', false, 0, 3), -1);
+  const up = (button) => ({ button, type: 'mouseup' });
+  assert.deepEqual(T.mouseNavDecision(up(3), false, false), { prevent: true, go: 'back' });
+  assert.deepEqual(T.mouseNavDecision(up(4), false, false), { prevent: true, go: 'forward' });
+  assert.deepEqual(T.mouseNavDecision(up(3), true, false), { prevent: true, go: null }, 'in the player: nothing, never the webview');
+  assert.deepEqual(T.mouseNavDecision(up(3), false, true), { prevent: true, go: null }, 'dialog open');
+  assert.deepEqual(T.mouseNavDecision({ button: 3, type: 'mousedown' }, false, false), { prevent: true, go: null });
+  assert.deepEqual(T.mouseNavDecision(up(0), false, false), { prevent: false, go: null });
 }
 
 // Restore: new entry ids never reuse old ones (their saved scroll would come back).

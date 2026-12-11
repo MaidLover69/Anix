@@ -15,34 +15,29 @@ const update = (fn: (s: T.Tabs) => T.Tabs): void => useTabsStore.setState((cur) 
 });
 const get = (): T.Tabs => useTabsStore.getState().state;
 
-// The router's navigate, and the path the router last showed (set by `useTabSync`).
-let navigator: ((path: string, options: { replace: true }) => void) | null = null;
-let shown = T.HOME;
-let pending: string | null = null;
+// The router's navigate, and where the router and the tabs stand (lib/tabs.ts › Glue).
+let navigator: ((path: string, options: { replace: true; state: { tab: number } }) => void) | null = null;
+let glue = T.startGlue(T.startTabs());
 const scrolls = new Map<number, number>();
 
 export const registerNavigator = (fn: typeof navigator): void => {
   navigator = fn;
 };
 
-/** Shows the active tab's current entry in the router (nothing to do when it is there already). */
+/** Shows the active tab's current entry in the router. A new location key makes the scroll restore run even on the same page. */
 function show(): void {
-  const path = T.currentPath(get());
-  if (path === shown || !navigator) return;
-  pending = path;
-  navigator(path, { replace: true });
+  if (!navigator) return;
+  const plan = T.planShow(get(), glue);
+  glue = plan.glue;
+  if (plan.to !== null) navigator(plan.to, { replace: true, state: { tab: T.currentEntry(get()).id } });
 }
 
-/** The router moved to `path` by itself. Returns true when it was our own `show` (the scroll is then restored). */
-export function routerMoved(path: string, type: 'PUSH' | 'POP' | 'REPLACE'): boolean {
-  shown = path;
-  if (pending !== null) {
-    const ours = pending === path;
-    pending = null;
-    if (ours) return true;
-  }
-  update((s) => (type === 'PUSH' ? T.pushPath(s, path) : T.replacePath(s, path)));
-  return false;
+/** The router moved to `path`. Returns true when it was our own `show` (the scroll is then restored). */
+export function routerMoved(path: string, type: T.RouterMove): boolean {
+  const moved = T.applyRouterMove(get(), glue, path, type);
+  glue = moved.glue;
+  update(() => moved.tabs);
+  return moved.restored;
 }
 
 export const setScroll = (top: number): void => void scrolls.set(T.currentEntry(get()).id, top);
@@ -75,7 +70,8 @@ export const subscribe = useTabsStore.subscribe;
 
 /** Replaces the tabs by a saved snapshot (fresh history per tab); false when nothing in it was usable. */
 export function restore(snapshot: unknown): boolean {
-  const next = T.restoreSnapshot(snapshot);
-  act(() => next ?? T.startTabs());
+  const first = get().next;
+  const next = T.restoreSnapshot(snapshot, first);
+  act(() => next ?? T.startTabs([T.HOME], 0, first));
   return next !== null;
 }

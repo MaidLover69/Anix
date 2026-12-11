@@ -3,8 +3,8 @@
 //   node --experimental-strip-types scripts/tabs-test.mjs
 import assert from 'node:assert/strict';
 import * as T from '../src/lib/tabs.ts';
-import { GLOBAL_ACTIONS, lookupAction } from '../src/lib/shortcuts.ts';
-import { ACTIONS, validCombo } from '../src/lib/shortcutsFull.ts';
+import { GLOBAL_ACTIONS, lookupAction, tabNumberOf } from '../src/lib/shortcuts.ts';
+import { ACTIONS, conflictsFor, validCombo, workingOverrides } from '../src/lib/shortcutsFull.ts';
 
 const paths = (s) => s.tabs.map((t) => t.stack[t.index].path);
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
@@ -101,5 +101,89 @@ const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey:
   assert.equal(validCombo('Ctrl+Tab', 'global'), true);
   assert.ok(ACTIONS.some((a) => a.id === 'tabs.jump' && a.fixed));
 }
+
+// Ctrl+1…9 by physical key: AZERTY needs Shift for digits; a rebound key cannot take Ctrl+N.
+{
+  const e = (code, mods = {}) => ({ ...key('&', { ctrlKey: true, ...mods }), code });
+  assert.equal(tabNumberOf(e('Digit1')), 1);
+  assert.equal(tabNumberOf(e('Digit9', { shiftKey: true })), 9, 'Shift is ignored');
+  assert.equal(tabNumberOf(e('Digit0')), null);
+  assert.equal(tabNumberOf(e('Digit3', { altKey: true })), null);
+  assert.equal(tabNumberOf({ ...key('3'), code: 'Digit3' }), null, 'needs Ctrl');
+  assert.deepEqual(conflictsFor('zoom.in', 'Ctrl+5', {}).map((a) => a.id), ['tabs.jump']);
+  assert.deepEqual(conflictsFor('zoom.in', 'Ctrl+0', {}).map((a) => a.id), ['zoom.reset']);
+  assert.equal('zoom.in' in workingOverrides({ 'zoom.in': 'Ctrl+5' }), false, 'Ctrl+5 stays the tab key');
+  assert.equal(workingOverrides({ 'zoom.in': 'Ctrl+q' })['zoom.in'], 'Ctrl+q');
+}
+
+// The router glue, with a fake router: same-page entries of different tabs still move the router.
+{
+  let tabs = T.startTabs();
+  let glue = T.startGlue(tabs);
+  const log = [];
+  const moved = (path, type) => {
+    const r = T.applyRouterMove(tabs, glue, path, type);
+    tabs = r.tabs;
+    glue = r.glue;
+    return r.restored;
+  };
+  const show = () => {
+    const plan = T.planShow(tabs, glue);
+    glue = plan.glue;
+    if (plan.to !== null) log.push(`${plan.to} restored=${moved(plan.to, 'REPLACE')}`); // the fake router answers at once
+  };
+  const scroll = new Map();
+  const here = () => T.currentEntry(tabs).id;
+  scroll.set(here(), 900);
+  tabs = T.openTab(tabs, '/', true); // Ctrl+T on Home
+  show();
+  assert.deepEqual(log, ['/ restored=true'], 'a new tab on the same page still moves the router');
+  assert.equal(scroll.get(here()) ?? 0, 0, 'the new tab starts at the top');
+  scroll.set(here(), 100);
+  tabs = T.switchTab(tabs, 0);
+  show();
+  assert.equal(log.length, 2);
+  assert.equal(scroll.get(here()), 900, 'switching back restores the first tab\'s scroll');
+  show();
+  assert.equal(log.length, 2, 'nothing to show: no second move');
+  // A link click is the tab's own push; back goes through the tab, not the router.
+  assert.equal(moved('/discover', 'PUSH'), false);
+  assert.equal(T.canBack(tabs), true);
+  tabs = T.goBack(tabs);
+  show();
+  assert.deepEqual([T.currentPath(tabs), log.length], ['/', 3]);
+  assert.equal(moved('/library', 'REPLACE'), false, 'a replace by the app changes the entry in place');
+  assert.equal(T.currentEntry(tabs).id, here());
+}
+
+// Restore: new entry ids never reuse old ones (their saved scroll would come back).
+{
+  const old = T.startTabs(['/', '/library']);
+  const fresh = T.restoreSnapshot({ tabs: [{ path: '/' }] }, old.next);
+  const ids = new Set(old.tabs.flatMap((t) => t.stack.map((e) => e.id)));
+  assert.ok(fresh.tabs.every((t) => t.stack.every((e) => !ids.has(e.id))));
+  assert.ok(T.startTabs(['/'], 0, 7).tabs[0].stack[0].id === 7);
+}
+
+// Which clicks open a background tab.
+{
+  const ev = (type, button, mods = {}) => ({ type, button, ctrlKey: false, metaKey: false, ...mods });
+  assert.equal(T.linkTabTarget(ev('auxclick', 1), '#/detail/12'), '/detail/12');
+  assert.equal(T.linkTabTarget(ev('click', 0, { ctrlKey: true }), '#/watch/12/3'), '/watch/12/3');
+  assert.equal(T.linkTabTarget(ev('click', 0, { metaKey: true }), '#/library'), '/library');
+  assert.equal(T.linkTabTarget(ev('click', 0), '#/library'), null, 'a plain click navigates');
+  assert.equal(T.linkTabTarget(ev('auxclick', 2), '#/library'), null, 'right button');
+  assert.equal(T.linkTabTarget(ev('click', 1, { ctrlKey: true }), '#/library'), null);
+  assert.equal(T.linkTabTarget(ev('auxclick', 1), 'https://example.com/'), null, 'external link');
+  assert.equal(T.linkTabTarget(ev('auxclick', 1), '#/nope'), null);
+  assert.equal(T.linkTabTarget(ev('auxclick', 1), null), null);
+}
+
+// Esc in the player goes back only when the entry before is that anime's page.
+assert.ok(T.leavesByGoingBack('/detail/12', 12));
+assert.ok(!T.leavesByGoingBack('/detail/13', 12));
+assert.ok(!T.leavesByGoingBack('/', 12));
+assert.ok(!T.leavesByGoingBack(undefined, 12));
+assert.ok(T.leavesByGoingBack('/detail/-100000042', -100000042), 'a stand-in id');
 
 console.log('tabs-test: ok');

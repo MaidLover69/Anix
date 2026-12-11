@@ -94,10 +94,13 @@ export function cleanOverrides(raw: unknown): Overrides {
 
 
 
+/** The keys the fixed `tabs.jump` row (Ctrl+1-9) answers to. */
+const JUMP_COMBOS = new Set(Array.from({ length: 9 }, (_, i) => `Ctrl+${i + 1}`));
+
 /** The other actions of the same scope that already use `combo` (fixed ones included). */
 export function conflictsFor(id: string, combo: string, overrides: Overrides) {
   // Across scopes too: a player key bound to the app's `?` would open the cheat sheet instead.
-  return ACTIONS.filter((a) => a.id !== id && combosOf(a, overrides).includes(combo));
+  return ACTIONS.filter((a) => a.id !== id && (combosOf(a, overrides).includes(combo) || (a.id === 'tabs.jump' && JUMP_COMBOS.has(combo))));
 }
 
 /** `overrides` with `id` bound to `combo` (null: no key); binding the default again drops the override. */
@@ -163,7 +166,7 @@ export function formatCombo(combo: string): string[] {
  */
 export function workingOverrides(raw: unknown): Overrides {
   const clean = cleanOverrides(raw);
-  const taken = new Set(ACTIONS.filter((a) => !(a.id in clean) || a.fixed).flatMap((a) => combosOf(a, clean)));
+  const taken = new Set([...JUMP_COMBOS, ...ACTIONS.filter((a) => !(a.id in clean) || a.fixed).flatMap((a) => combosOf(a, clean))]);
   const out: Overrides = {};
   for (const a of ACTIONS) {
     if (!(a.id in clean)) continue;

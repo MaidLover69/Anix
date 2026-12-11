@@ -2454,7 +2454,7 @@
   "shortcuts.reset": "Repor",
   "shortcuts.resetOne": "Repor «{action}» para a tecla predefinida",
   "shortcuts.resetAll": "Repor todos os atalhos",
-  "shortcuts.conflict": "Também usada em {actions}. Só uma das ações funcionará.",
+  "shortcuts.conflict": "Não alterado: {actions} já usa esta tecla. Altere primeiro essa ação.",
   "shortcuts.invalidPlayer": "As teclas do player não podem usar Ctrl nem Alt, e 0–9, Enter e Esc estão ocupadas.",
   "shortcuts.invalidGlobal": "As teclas da app precisam de Ctrl ou Alt premido.",
   "shortcuts.escPlayer": "Cancelar a contagem para saltar, fechar um painel, sair do ecrã inteiro e depois ir à página do anime",

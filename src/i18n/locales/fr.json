@@ -2454,7 +2454,7 @@
   "shortcuts.reset": "Réinitialiser",
   "shortcuts.resetOne": "Réinitialiser « {action} » à sa touche par défaut",
   "shortcuts.resetAll": "Réinitialiser tous les raccourcis",
-  "shortcuts.conflict": "Aussi utilisée pour {actions}. Une seule des actions fonctionnera.",
+  "shortcuts.conflict": "Non modifié : {actions} utilise déjà cette touche. Changez d’abord celle-ci.",
   "shortcuts.invalidPlayer": "Les touches du lecteur ne peuvent pas utiliser Ctrl ni Alt, et 0–9, Entrée et Échap sont prises.",
   "shortcuts.invalidGlobal": "Les touches de l’appli nécessitent Ctrl ou Alt maintenu.",
   "shortcuts.escPlayer": "Annuler le compte à rebours, fermer un panneau, quitter le plein écran, puis aller à la page de l’anime",

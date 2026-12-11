@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { hasOpenModal } from '../components/ui/Modal';
 import { useSaveSettings, useSettings } from './useSettings';
 import { useUIStore } from '../stores/uiStore';
 import { GLOBAL_ACTIONS, activeOverrides, lookupAction } from '../lib/shortcuts';
+import { closeTab, cycleTab, goBack, goForward, openTab, tabByKey, useTabsStore } from '../stores/tabsStore';
+import { knownPath } from '../lib/tabs';
 import { parseZoom, stepZoom, DEFAULT_ZOOM } from '../lib/zoom';
 import { applyZoom } from '../lib/zoomApply';
 
@@ -14,13 +15,12 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 /** The app's own keys (palette, cheat sheet, back / forward, zoom) and the mouse's back / forward buttons. */
 export function useGlobalShortcuts(): void {
-  const navigate = useNavigate();
   const settings = useSettings().data;
   const zoom = parseZoom(settings?.ui_zoom);
   const loaded = settings !== undefined;
   const save = useSaveSettings();
-  const latest = useRef({ navigate, zoom, save });
-  latest.current = { navigate, zoom, save };
+  const latest = useRef({ zoom, save });
+  latest.current = { zoom, save };
 
   // The saved zoom is the one in force (the bootstrap applied the remembered copy before the first paint).
   useEffect(() => {
@@ -45,7 +45,17 @@ export function useGlobalShortcuts(): void {
           return true;
         case 'nav.back':
         case 'nav.forward':
-          if (!hasOpenModal()) latest.current.navigate(id === 'nav.back' ? -1 : 1);
+          if (!hasOpenModal()) (id === 'nav.back' ? goBack : goForward)();
+          return true;
+        case 'tabs.new':
+          if (!hasOpenModal()) openTab();
+          return true;
+        case 'tabs.close':
+          if (!hasOpenModal()) closeTab(useTabsStore.getState().state.active);
+          return true;
+        case 'tabs.next':
+        case 'tabs.prev':
+          if (!hasOpenModal()) cycleTab(id === 'tabs.next' ? 1 : -1);
           return true;
         case 'zoom.in':
         case 'zoom.out':
@@ -62,6 +72,12 @@ export function useGlobalShortcuts(): void {
       if (e.repeat && !e.ctrlKey) return;
       if (e.isComposing) return;
       const action = lookupAction(GLOBAL_ACTIONS, e, activeOverrides());
+      // Ctrl+1…9 (shown as one fixed row) when no rebound action took the key.
+      if (!action && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        if (!hasOpenModal()) tabByKey(Number(e.key));
+        e.preventDefault();
+        return;
+      }
       if (!action) return;
       // Plain keys (the cheat sheet's ?) leave typing alone; keys with Ctrl or Alt work anywhere.
       if (!e.ctrlKey && !e.metaKey && !e.altKey && isEditableTarget(e.target)) return;
@@ -72,11 +88,33 @@ export function useGlobalShortcuts(): void {
     const onMouse = (e: MouseEvent) => {
       if ((e.button !== 3 && e.button !== 4) || (e.target instanceof Element && e.target.closest('[data-player-root]'))) return;
       e.preventDefault();
-      if (e.type === 'mouseup' && !hasOpenModal()) latest.current.navigate(e.button === 3 ? -1 : 1);
+      if (e.type === 'mouseup' && !hasOpenModal()) (e.button === 3 ? goBack : goForward)();
     };
+    // Middle-click or Ctrl+click on an in-app link opens it in a new background tab.
+    const onLinkClick = (e: MouseEvent) => {
+      const middle = e.type === 'auxclick' && e.button === 1;
+      if (!middle && !(e.type === 'click' && e.button === 0 && (e.ctrlKey || e.metaKey))) return;
+      const href = e.target instanceof Element ? e.target.closest('a')?.getAttribute('href') : null;
+      if (!href?.startsWith('#/')) return;
+      const path = knownPath(href.slice(1), true);
+      if (path === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openTab(path, false);
+    };
+    // The middle button would start autoscroll on mousedown.
+    const onMiddleDown = (e: MouseEvent) => {
+      if (e.button === 1 && e.target instanceof Element && e.target.closest('a[href^="#/"]')) e.preventDefault();
+    };
+    document.addEventListener('click', onLinkClick, true);
+    document.addEventListener('auxclick', onLinkClick, true);
+    document.addEventListener('mousedown', onMiddleDown, true);
     window.addEventListener('keydown', onKeyDown);
     for (const type of ['mousedown', 'mouseup', 'auxclick'] as const) window.addEventListener(type, onMouse);
     return () => {
+      document.removeEventListener('click', onLinkClick, true);
+      document.removeEventListener('auxclick', onLinkClick, true);
+      document.removeEventListener('mousedown', onMiddleDown, true);
       window.removeEventListener('keydown', onKeyDown);
       for (const type of ['mousedown', 'mouseup', 'auxclick'] as const) window.removeEventListener(type, onMouse);
     };

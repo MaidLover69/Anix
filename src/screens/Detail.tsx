@@ -48,6 +48,8 @@ import { detailScores } from '../lib/scores';
 import type { AnimeDetails, EpisodeItem as EpisodeItemType, FuzzyDate, Media } from '../types';
 import { formatNumber, locale, t, type TKey } from '../i18n';
 import { playsFromFile } from '../lib/playSource';
+import { canBack } from '../lib/tabs';
+import { goBack, useTabsStore } from '../stores/tabsStore';
 
 function sentenceCase(value: string): string {
   const lower = value.replace(/_/g, ' ').toLowerCase();
@@ -217,7 +219,7 @@ const BackButton: React.FC = () => {
       className="-ms-3 self-start"
       onClick={() => {
         // Opened directly (deep link): there is nothing to go back to.
-        if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+        if (canBack(useTabsStore.getState().state)) goBack();
         else navigate('/');
       }}
     >

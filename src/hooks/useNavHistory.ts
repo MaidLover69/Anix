@@ -1,34 +1,34 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import { useLocation, useNavigationType } from 'react-router-dom';
-import { canGoBack, canGoForward, previousKey, startHistory, visit, type NavHistory } from '../lib/navHistory';
+import { useLayoutEffect, useRef } from 'react';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { canBack, canForward, previousPathOf } from '../lib/tabs';
+import { registerNavigator, routerMoved, useTabsStore } from '../stores/tabsStore';
 
-let history: NavHistory | null = null;
-const paths = new Map<string, string>();
-const listeners = new Set<() => void>();
-const snapshot = () => (history && `${canGoBack(history) ? 1 : 0}${canGoForward(history) ? 1 : 0}`) ?? '00';
-
-/** Follows the router's entries so the title bar knows whether back and forward lead anywhere; mounted once. */
-export function useNavTracker(): void {
-  const { key, pathname } = useLocation();
+/**
+ * Follows the router into the active tab's own history, and lets the tab store drive the router
+ * (tab switches, back, forward). Mounted once; runs in the layout phase so the scroll can follow.
+ * `onMoved(true)` tells the move was the store's (back, forward, a tab switch): its scroll is restored.
+ */
+export function useTabSync(onMoved: (restored: boolean) => void): void {
+  const navigate = useNavigate();
+  const { key, pathname, search } = useLocation();
   const type = useNavigationType();
-  useEffect(() => {
-    paths.set(key, pathname);
-    history = history ? visit(history, key, type) : startHistory(key);
-    listeners.forEach((l) => l());
-  }, [key, pathname, type]);
+  const moved = useRef(onMoved);
+  moved.current = onMoved;
+  useLayoutEffect(() => {
+    registerNavigator(navigate);
+    return () => registerNavigator(null);
+  }, [navigate]);
+  useLayoutEffect(() => {
+    moved.current(routerMoved(pathname + search, type));
+  }, [key, pathname, search, type]);
 }
 
-/** The page of the entry before this one. */
-export const previousPath = (): string | undefined => (history ? paths.get(previousKey(history) ?? '') : undefined);
+/** The page of the entry before this one in the active tab. */
+export const previousPath = (): string | undefined => previousPathOf(useTabsStore.getState().state);
 
-/** Whether there is an entry before and after the current one. */
+/** Whether there is an entry before and after the current one in the active tab. */
 export function useNavState(): { back: boolean; forward: boolean } {
-  const s = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    snapshot
-  );
-  return { back: s[0] === '1', forward: s[1] === '1' };
+  const back = useTabsStore((s) => canBack(s.state));
+  const forward = useTabsStore((s) => canForward(s.state));
+  return { back, forward };
 }

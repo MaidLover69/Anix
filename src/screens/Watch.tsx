@@ -56,6 +56,8 @@ import { fallbackSecondsFor, resolveSkipModes } from '../lib/skipMode';
 import { sequelEntry } from '../lib/upNext';
 import type { OrderDetails } from '../lib/watchOrder';
 import type { AnimeDetails, CustomPlaylistItem, EpisodeItem } from '../types';
+import { canBack } from '../lib/tabs';
+import { goBack, useTabsStore } from '../stores/tabsStore';
 
 type Category = 'sub' | 'dub';
 
@@ -522,15 +524,14 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   );
 
   const handleBack = useCallback(() => {
-    const historyIndex: unknown = window.history.state?.idx;
-    if (typeof historyIndex === 'number' && historyIndex > 0) navigate(-1);
+    if (canBack(useTabsStore.getState().state)) goBack();
     else navigate(`/detail/${anilistId}`, { replace: true });
   }, [anilistId, navigate]);
 
   // Esc with nothing left to close: the anime's page (the same unmount as Back, so the resume point is saved).
   const handleLeave = useCallback(() => {
     // Back to the anime's page when it is the entry before, so it is not in the history twice.
-    if (leavesByGoingBack(previousPath(), anilistId)) navigate(-1);
+    if (leavesByGoingBack(previousPath(), anilistId)) goBack();
     else navigate(`/detail/${anilistId}`, { replace: true });
   }, [anilistId, navigate]);
 

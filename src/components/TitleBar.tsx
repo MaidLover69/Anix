@@ -9,7 +9,8 @@ import type { WindowButtonKind, WindowButtonsSetting } from '../types';
 import { t, type TKey } from '../i18n';
 import { useFullscreenElement } from '../hooks/useFullscreen';
 import { useNavState } from '../hooks/useNavHistory';
-import { useNavigate } from 'react-router-dom';
+import { goBack, goForward } from '../stores/tabsStore';
+import { TabStrip } from './TabStrip';
 import { useHighModule, type MemeSpot } from './meme/Meme';
 
 type WindowAction = 'minimize' | 'toggleMaximize' | 'close';
@@ -101,17 +102,16 @@ const NAV_CLASS =
 
 /** Back and forward through the pages visited; each is off at the end of the history. */
 const NavButtons: React.FC = () => {
-  const navigate = useNavigate();
   const { back, forward } = useNavState();
-  const button = (label: string, enabled: boolean, step: -1 | 1, icon: React.ReactNode) => (
-    <button type="button" disabled={!enabled} onClick={() => navigate(step)} aria-label={label} title={label} className={NAV_CLASS}>
+  const button = (label: string, enabled: boolean, go: () => void, icon: React.ReactNode) => (
+    <button type="button" disabled={!enabled} onClick={go} aria-label={label} title={label} className={NAV_CLASS}>
       {icon}
     </button>
   );
   return (
     <div className="flex items-center">
-      {button(t('nav.back'), back, -1, <ChevronLeft aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />)}
-      {button(t('nav.forward'), forward, 1, <ChevronRight aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />)}
+      {button(t('nav.back'), back, goBack, <ChevronLeft aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />)}
+      {button(t('nav.forward'), forward, goForward, <ChevronRight aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />)}
     </div>
   );
 };
@@ -143,6 +143,7 @@ export const TitleBar: React.FC = () => {
     >
       <ButtonGroup buttons={left} />
       <NavButtons />
+      <TabStrip />
       <span
         className={clsx(
           'ui-titlebar-name pointer-events-none text-xs font-medium text-text-muted',

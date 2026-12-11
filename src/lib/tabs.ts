@@ -176,3 +176,53 @@ export function linkTabTarget(e: { type: string; button: number; ctrlKey: boolea
   if ((!middle && !modified) || !href?.startsWith('#/')) return null;
   return knownPath(href.slice(1), true);
 }
+
+/** The tabs plus their glue to the router; the store wraps one of these, tests drive it with a fake router. */
+export function createTabsController(onChange: (s: Tabs) => void, start: Tabs = startTabs()) {
+  let tabs = start;
+  let glue = startGlue(tabs);
+  let navigator: ((path: string, state: { tab: number }) => void) | null = null;
+  const set = (next: Tabs) => {
+    if (next === tabs) return;
+    tabs = next;
+    onChange(next);
+  };
+  const show = () => {
+    if (!navigator) return;
+    const plan = planShow(tabs, glue);
+    glue = plan.glue;
+    if (plan.to !== null) navigator(plan.to, { tab: currentEntry(tabs).id });
+  };
+  return {
+    get: () => tabs,
+    setNavigator: (fn: typeof navigator) => {
+      navigator = fn;
+    },
+    /** A tab operation, then the router shows the result. */
+    act(fn: (s: Tabs) => Tabs) {
+      set(fn(tabs));
+      show();
+    },
+    /** The router moved by itself; true when it was a move `act` asked for (restore the scroll). */
+    routerMoved(path: string, type: RouterMove): boolean {
+      const moved = applyRouterMove(tabs, glue, path, type);
+      glue = moved.glue;
+      set(moved.tabs);
+      return moved.restored;
+    },
+  };
+}
+
+/** The tab an arrow / Home / End key moves to from `index` (arrows swap in right to left), or -1. */
+export function tabKeyTarget(key: string, rtl: boolean, index: number, count: number): number {
+  const arrow = rtl && key === 'ArrowLeft' ? 'ArrowRight' : rtl && key === 'ArrowRight' ? 'ArrowLeft' : key;
+  const to = arrow === 'ArrowRight' ? index + 1 : arrow === 'ArrowLeft' ? index - 1 : key === 'Home' ? 0 : key === 'End' ? count - 1 : -1;
+  return to < 0 || to >= count ? -1 : to;
+}
+
+/** Mouse back / forward (buttons 3 / 4): always kept from the webview's own history; the app navigates only outside the player's areas and with no dialog open. */
+export function mouseNavDecision(e: { button: number; type: string }, inPlayerArea: boolean, modalOpen: boolean): { prevent: boolean; go: 'back' | 'forward' | null } {
+  if (e.button !== 3 && e.button !== 4) return { prevent: false, go: null };
+  const go = e.type === 'mouseup' && !inPlayerArea && !modalOpen ? (e.button === 3 ? 'back' : 'forward') : null;
+  return { prevent: true, go };
+}

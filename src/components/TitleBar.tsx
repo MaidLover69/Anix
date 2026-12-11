@@ -144,7 +144,7 @@ export const TitleBar: React.FC = () => {
     >
       <ButtonGroup buttons={left} />
       {/* The page's direction: in right to left, back points right and the tabs flow from the right. */}
-      <div dir={document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr'} className="flex min-w-0 flex-1 items-center">
+      <div data-tauri-drag-region dir={document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr'} className="flex min-w-0 flex-1 items-center">
         <NavButtons />
         <TabStrip />
       </div>

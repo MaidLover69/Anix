@@ -1,6 +1,6 @@
 use anix_lib::local_media::{register_playable, PlayableKind};
 use anix_lib::thumbnails::{
-    cache_key, evict, ffmpeg_args, find_in_path, frame_count, frame_position, generate, interval_for, lookup,
+    cache_key, evict, ffmpeg_args, find_in_path, frame_count, frame_position, generate, generate_within, interval_for, settle_count, temp_folder, lookup,
     parse_probe, ready_set, sheet_count, tile_height, ThumbIndex,
 };
 use std::ffi::OsString;
@@ -183,6 +183,7 @@ fn a_failed_generation_is_logged_and_not_retried_in_this_run() {
     }
     assert!(failed, "the failure is remembered");
     assert!(anix_lib::thumbnails::ensure(&cache, &video, Some("/nonexistent/ffmpeg")).is_none());
+    assert!(anix_lib::thumbnails::failed(&video), "a failed file stays failed");
     assert!(ready_set(&cache, &video).is_none());
     assert!(!cache.join(format!(".tmp-{}", anix_lib::thumbnails::key_for(&video).unwrap())).exists());
     let _ = std::fs::remove_dir_all(&root);
@@ -243,5 +244,74 @@ fn a_real_clip_gets_sprite_sheets_and_an_index() {
     assert_eq!(&bytes[..2], &[0xff, 0xd8], "a JPEG");
     assert!(bytes.len() < 400_000, "a sheet stays small: {}", bytes.len());
     assert!(std::fs::read_dir(&cache).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".tmp-")));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_missing_last_sheet_does_not_fail_the_set() {
+    assert_eq!(settle_count(201, 2), Some((200, 2)));
+    assert_eq!(settle_count(201, 3), Some((201, 3)));
+    assert_eq!(settle_count(150, 2), Some((150, 2)));
+    assert_eq!(settle_count(50, 1), Some((50, 1)));
+    assert_eq!(settle_count(201, 9), Some((201, 3)));
+    assert_eq!(settle_count(150, 0), None);
+}
+
+#[test]
+fn every_run_gets_a_temp_folder_of_its_own_and_clear_cache_leaves_it() {
+    let root = scratch("temp");
+    let (a, b) = (temp_folder(&root, "abc"), temp_folder(&root, "abc"));
+    assert_ne!(a, b);
+    assert!(a.file_name().unwrap().to_string_lossy().starts_with(".tmp-abc-"));
+    std::fs::create_dir_all(&a).unwrap();
+    fake_set(&root, "done", 1, 100);
+    anix_lib::thumbnails::clear(&root);
+    assert!(a.exists(), "a run in progress is not cleared");
+    assert!(!root.join("done").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_hanging_ffmpeg_is_stopped_at_the_limit_and_leaves_nothing_behind() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("hang");
+    let video = root.join("clip.mkv");
+    std::fs::write(&video, b"x").unwrap();
+    let fake = root.join("fake-ffmpeg");
+    std::fs::write(&fake, "#!/bin/sh\ncase \"$*\" in\n*-vf*) sleep 30;;\n*) echo '  Duration: 00:01:00.00, start: 0' >&2; echo '  Stream #0:0: Video: h264, yuv420p, 640x360' >&2;;\nesac\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cache = root.join("cache");
+    let started = std::time::Instant::now();
+    let error = generate_within(&cache, &video, &fake.to_string_lossy(), Some(std::time::Duration::from_secs(1))).unwrap_err();
+    assert!(error.contains("longer than"), "{}", error);
+    assert!(started.elapsed() < std::time::Duration::from_secs(15), "the sleep was not waited for");
+    assert!(ready_set(&cache, &video).is_none());
+    assert!(std::fs::read_dir(&cache).unwrap().next().is_none(), "no temp folder is left");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Needs ffmpeg: skips with a note when it is not installed.
+#[test]
+fn a_clip_whose_audio_outlasts_the_video_still_gets_a_set_of_several_sheets() {
+    let Some(ffmpeg) = find_in_path("ffmpeg", &std::env::var_os("PATH").unwrap_or_default()) else {
+        println!("skipped: ffmpeg is not installed");
+        return;
+    };
+    let root = scratch("overhang");
+    let clip = root.join("long.mp4");
+    let made = std::process::Command::new(&ffmpeg)
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=1:duration=1000", "-f", "lavfi", "-i", "sine=duration=1001", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "30", "-c:a", "aac"])
+        .arg(&clip)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !made {
+        println!("skipped: the test clip could not be made");
+        return;
+    }
+    let cache = root.join("cache");
+    generate(&cache, &clip, &ffmpeg.to_string_lossy()).expect("generation");
+    let set = ready_set(&cache, &clip).expect("ready");
+    assert!(set.sheet_count >= 2, "{:?}", set);
+    assert!(set.count > (set.sheet_count - 1) * 100 && set.count <= set.sheet_count * 100, "{:?}", set);
     let _ = std::fs::remove_dir_all(&root);
 }

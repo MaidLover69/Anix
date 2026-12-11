@@ -907,6 +907,8 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   return (
     <div
       ref={setContainer}
+      // Also the side panels and drawers, which are drawn inside this box: mouse back / forward stay the player's there.
+      data-player-root=""
       className={playerContainerClass({ mpvPlaying: useMpv && playable, mini: !!miniPlayer, fullscreen: isFullscreen })}
     >
       {playable && sources && proxyQuery.data ? (

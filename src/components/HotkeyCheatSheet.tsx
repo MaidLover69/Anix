@@ -4,7 +4,7 @@ import { t, type TKey } from '../i18n';
 import { useMemeLevel } from '../hooks/useSettings';
 import { Meme, type MemeSpot } from './meme/Meme';
 import type { Scope } from '../lib/shortcuts';
-import { cleanOverrides, formatCombo, rowsFor } from '../lib/shortcutsFull';
+import { workingOverrides, formatCombo, rowsFor } from '../lib/shortcutsFull';
 import { useShortcutOverrides } from '../hooks/useShortcuts';
 
 interface HotkeyCheatSheetProps {
@@ -37,7 +37,7 @@ const Key: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 export const HotkeyCheatSheet: React.FC<HotkeyCheatSheetProps> = ({ isOpen, onClose }) => {
   const memeLevel = useMemeLevel();
   const stored = useShortcutOverrides();
-  const overrides = React.useMemo(() => cleanOverrides(stored), [stored]);
+  const overrides = React.useMemo(() => workingOverrides(stored), [stored]);
   return (
     <Modal
       isOpen={isOpen}

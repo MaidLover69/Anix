@@ -2366,7 +2366,7 @@
   "shortcuts.reset": "Reset",
   "shortcuts.resetOne": "Reset {action} to its default key",
   "shortcuts.resetAll": "Reset all shortcuts",
-  "shortcuts.conflict": "Also used by {actions}. Only one of them will work.",
+  "shortcuts.conflict": "Not changed: {actions} already uses this key. Change that one first.",
   "shortcuts.invalidPlayer": "Player keys cannot use Ctrl or Alt, and 0–9, Enter and Esc are taken.",
   "shortcuts.invalidGlobal": "App keys need Ctrl or Alt held down.",
   "shortcuts.escPlayer": "Cancel the skip countdown, close a panel, leave fullscreen, then go to the anime’s page",

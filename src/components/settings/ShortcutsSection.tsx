@@ -4,7 +4,7 @@ import { Button } from '../ui/Button';
 import { useSaveSettings } from '../../hooks/useSettings';
 import { useShortcutOverrides } from '../../hooks/useShortcuts';
 import { comboOf, effectiveCombo, type Scope, type ShortcutAction } from '../../lib/shortcuts';
-import { ACTIONS, cleanOverrides, conflictsFor, formatCombo, validCombo, resetAll, resetBinding, setBinding } from '../../lib/shortcutsFull';
+import { ACTIONS, workingOverrides, conflictsFor, formatCombo, validCombo, resetAll, resetBinding, setBinding } from '../../lib/shortcutsFull';
 import { t, type TKey } from '../../i18n';
 
 const GROUPS: { scope: Scope; title: TKey }[] = [
@@ -20,10 +20,11 @@ const KEYCAP_CLASS =
 /** Settings › Shortcuts: every action with its key; pick one and press the new key. */
 export const ShortcutsSection: React.FC = () => {
   const stored = useShortcutOverrides();
-  const overrides = useMemo(() => cleanOverrides(stored), [stored]);
+  const overrides = useMemo(() => workingOverrides(stored), [stored]);
   const save = useSaveSettings();
   const [recording, setRecording] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState<{ id: string; scope: Scope } | null>(null);
+  // Why the last key was not taken: it cannot be used here, or another action has it.
+  const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
   // Space is bound on key down; its key up must not press the button again.
   const swallowKeyUp = useRef(false);
   const change = (next: typeof overrides) => save.mutate({ shortcuts: next });
@@ -40,22 +41,27 @@ export const ShortcutsSection: React.FC = () => {
     }
     const combo = comboOf(e.nativeEvent);
     if (!combo) return;
-    if (!validCombo(combo, action.scope)) return setInvalid({ id: action.id, scope: action.scope });
+    if (!validCombo(combo, action.scope)) {
+      return setProblem({ id: action.id, text: t(action.scope === 'player' ? 'shortcuts.invalidPlayer' : 'shortcuts.invalidGlobal') });
+    }
+    // Not stored while another action has the key: it would not work, and this list shows what works.
+    const clashes = conflictsFor(action.id, combo, overrides);
     swallowKeyUp.current = e.key === ' ';
-    change(setBinding(overrides, action.id, combo));
-    setInvalid(null);
+    if (clashes.length) setProblem({ id: action.id, text: t('shortcuts.conflict', { actions: clashes.map(nameOf).join(', ') }) });
+    else {
+      change(setBinding(overrides, action.id, combo));
+      setProblem(null);
+    }
     setRecording(null);
   };
 
   const row = (action: ShortcutAction) => {
     const combo = effectiveCombo(ACTIONS, action.id, overrides);
-    const clashes = combo && !action.fixed ? conflictsFor(action.id, combo, overrides) : [];
-    const warning = clashes.length ? t('shortcuts.conflict', { actions: clashes.map(nameOf).join(', ') }) : undefined;
-    const bad = invalid?.id === action.id ? t(invalid.scope === 'player' ? 'shortcuts.invalidPlayer' : 'shortcuts.invalidGlobal') : undefined;
+    const bad = problem?.id === action.id ? problem.text : undefined;
     const isRecording = recording === action.id;
     const name = nameOf(action);
     return (
-      <Row key={action.id} label={name} hint={bad ?? warning} keywords={combo ? formatCombo(combo).join(' ') : undefined}>
+      <Row key={action.id} label={name} hint={bad} keywords={combo ? formatCombo(combo).join(' ') : undefined}>
         {({ hintId }) => (
           <div className="flex items-center gap-1">
             {action.fixed ? (
@@ -69,7 +75,7 @@ export const ShortcutsSection: React.FC = () => {
                 aria-label={t(isRecording ? 'shortcuts.pressKey' : 'shortcuts.change', { action: name })}
                 aria-describedby={hintId}
                 onClick={() => {
-                  setInvalid(null);
+                  setProblem(null);
                   setRecording(isRecording ? null : action.id);
                 }}
                 onKeyDown={(e) => onRecordKey(e, action)}

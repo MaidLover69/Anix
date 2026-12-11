@@ -9,44 +9,23 @@ interface TabsState {
 
 export const useTabsStore = create<TabsState>(() => ({ state: T.startTabs() }));
 
-const update = (fn: (s: T.Tabs) => T.Tabs): void => useTabsStore.setState((cur) => {
-  const state = fn(cur.state);
-  return state === cur.state ? cur : { state };
-});
-const get = (): T.Tabs => useTabsStore.getState().state;
-
-// The router's navigate, and where the router and the tabs stand (lib/tabs.ts › Glue).
-let navigator: ((path: string, options: { replace: true; state: { tab: number } }) => void) | null = null;
-let glue = T.startGlue(T.startTabs());
+// The router's navigate and where the router and the tabs stand live in the controller (lib/tabs.ts).
+const controller = T.createTabsController((state) => useTabsStore.setState({ state }));
+const get = (): T.Tabs => controller.get();
 const scrolls = new Map<number, number>();
 
-export const registerNavigator = (fn: typeof navigator): void => {
-  navigator = fn;
-};
-
-/** Shows the active tab's current entry in the router. A new location key makes the scroll restore run even on the same page. */
-function show(): void {
-  if (!navigator) return;
-  const plan = T.planShow(get(), glue);
-  glue = plan.glue;
-  if (plan.to !== null) navigator(plan.to, { replace: true, state: { tab: T.currentEntry(get()).id } });
-}
+type Navigate = (path: string, options: { replace: true; state: { tab: number } }) => void;
+/** A new location key (replace with the entry id in state) makes the scroll restore run even on the same page. */
+export const registerNavigator = (fn: Navigate | null): void =>
+  controller.setNavigator(fn && ((path, state) => fn(path, { replace: true, state })));
 
 /** The router moved to `path`. Returns true when it was our own `show` (the scroll is then restored). */
-export function routerMoved(path: string, type: T.RouterMove): boolean {
-  const moved = T.applyRouterMove(get(), glue, path, type);
-  glue = moved.glue;
-  update(() => moved.tabs);
-  return moved.restored;
-}
+export const routerMoved = (path: string, type: T.RouterMove): boolean => controller.routerMoved(path, type);
 
 export const setScroll = (top: number): void => void scrolls.set(T.currentEntry(get()).id, top);
 export const savedScroll = (): number => scrolls.get(T.currentEntry(get()).id) ?? 0;
 
-const act = (fn: (s: T.Tabs) => T.Tabs): void => {
-  update(fn);
-  show();
-};
+const act = controller.act;
 
 export const switchTab = (i: number): void => act((s) => T.switchTab(s, i));
 export const cycleTab = (step: 1 | -1): void => act((s) => T.cycleTab(s, step));

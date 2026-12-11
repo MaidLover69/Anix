@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { Cpu, FileText, FolderOpen } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Switch } from '../ui/Switch';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { parseStartPage, type StartPage } from '../../lib/session';
 import { Spinner } from '../ui/Spinner';
 import { errorMessage } from '../ui/ErrorState';
 import { Row, Section } from './SettingsLayout';
@@ -314,6 +316,19 @@ export const SystemSection: React.FC = () => {
             checked={(settings?.start_with_desktop ?? false) && trayOn && !status?.flatpak}
             disabled={!settings || !trayOn || status?.flatpak === true}
             onChange={(checked) => update({ start_with_desktop: checked })}
+          />
+        )}
+      </Row>
+      <Row label={t('startPage.setting')} hint={t('startPage.hint')} keywords={t('startPage.keywords')}>
+        {() => (
+          <SegmentedControl<StartPage>
+            aria-label={t('startPage.setting')}
+            value={parseStartPage(settings?.start_page)}
+            onChange={(start_page) => save.mutate({ start_page })}
+            options={[
+              { value: 'home', label: t('startPage.home') },
+              { value: 'last_session', label: t('startPage.lastSession') },
+            ]}
           />
         )}
       </Row>

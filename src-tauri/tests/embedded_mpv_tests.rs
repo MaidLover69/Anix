@@ -567,3 +567,10 @@ fn black_sampler_switches_the_session_after_three_seconds_of_black() {
     let at = fired_at.expect("a black picture for 3 s must switch the session");
     assert!((3.0..=3.6).contains(&at), "fired at {at}");
 }
+
+#[tokio::test]
+async fn status_tells_the_page_whether_safe_mode_is_on() {
+    // Not started through `main`, so safe mode is off; the field is the one the page reads to skip reopening screens.
+    let status = serde_json::to_value(anix_lib::embedded_mpv::embedded_mpv_status().await).unwrap();
+    assert_eq!(status["safe_mode"], false);
+}

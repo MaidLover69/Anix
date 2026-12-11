@@ -46,6 +46,8 @@ export interface EmbeddedMpvStatus {
   hwdec: string;
   selftest: HwdecSelfTest | null;
   running_engine: 'mpv' | 'web';
+  /** This run started in safe mode. */
+  safe_mode: boolean;
 }
 
 export const MPV_STATUS_KEY = ['embeddedMpvStatus'] as const;

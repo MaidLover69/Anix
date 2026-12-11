@@ -290,9 +290,11 @@ fn a_hanging_ffmpeg_is_stopped_at_the_limit_and_leaves_nothing_behind() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Needs ffmpeg: skips with a note when it is not installed.
+/// Needs ffmpeg: skips with a note when it is not installed. 1440.0 s of video with 1440.3 s of
+/// audio: the container says 1440.3 s, the planned count lands one frame over a sheet boundary
+/// and ffmpeg stops with the video, one sheet short.
 #[test]
-fn a_clip_whose_audio_outlasts_the_video_still_gets_a_set_of_several_sheets() {
+fn a_clip_whose_audio_outlasts_the_video_still_gets_a_set() {
     let Some(ffmpeg) = find_in_path("ffmpeg", &std::env::var_os("PATH").unwrap_or_default()) else {
         println!("skipped: ffmpeg is not installed");
         return;
@@ -300,7 +302,7 @@ fn a_clip_whose_audio_outlasts_the_video_still_gets_a_set_of_several_sheets() {
     let root = scratch("overhang");
     let clip = root.join("long.mp4");
     let made = std::process::Command::new(&ffmpeg)
-        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=1:duration=1000", "-f", "lavfi", "-i", "sine=duration=1001", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "30", "-c:a", "aac"])
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=1:duration=1440", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono", "-t", "1440.3", "-map", "0:v", "-map", "1:a", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "60", "-c:a", "aac", "-b:a", "8k"])
         .arg(&clip)
         .status()
         .is_ok_and(|s| s.success());
@@ -308,10 +310,15 @@ fn a_clip_whose_audio_outlasts_the_video_still_gets_a_set_of_several_sheets() {
         println!("skipped: the test clip could not be made");
         return;
     }
+    let text = std::process::Command::new(&ffmpeg).args(["-hide_banner", "-i"]).arg(&clip).output().unwrap();
+    let probe = parse_probe(&String::from_utf8_lossy(&text.stderr)).expect("probe");
+    let planned = frame_count(probe.duration_s, interval_for(probe.duration_s));
+    println!("planned {} frames, {} sheets", planned, sheet_count(planned));
     let cache = root.join("cache");
-    generate(&cache, &clip, &ffmpeg.to_string_lossy()).expect("generation");
+    generate(&cache, &clip, &ffmpeg.to_string_lossy()).expect("generation does not fail");
     let set = ready_set(&cache, &clip).expect("ready");
-    assert!(set.sheet_count >= 2, "{:?}", set);
-    assert!(set.count > (set.sheet_count - 1) * 100 && set.count <= set.sheet_count * 100, "{:?}", set);
+    println!("written {:?}", set);
+    assert!(sheet_count(planned) > set.sheet_count, "the clip must overshoot a sheet boundary: planned {}", planned);
+    assert!(set.count <= set.sheet_count * 100 && set.count > (set.sheet_count - 1) * 100, "{:?}", set);
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { getCurrent } from '@tauri-apps/plugin-deep-link';
 import { useSettings } from './useSettings';
 import { useEmbeddedMpvStatus } from './useEmbeddedMpv';
-import { getSnapshot, restore, subscribe } from '../stores/tabsStore';
-import { parseSession, parseStartPage, SESSION_KEY, sessionWrite, shouldRestore } from '../lib/session';
-import { isAppRoute, takeStartRoute } from '../lib/startRoute';
+import { getSnapshot, openTab, restore, subscribe } from '../stores/tabsStore';
+import { mayOverwrite, parseSession, parseStartPage, planStart, SESSION_KEY, sessionWrite } from '../lib/session';
+import { isAppRoute, settleRoute, takeStartRoute } from '../lib/startRoute';
+import { parseDeepLink } from '../lib/routes';
 
 const SAVE_DELAY_MS = 1000;
 
@@ -12,29 +14,45 @@ const SAVE_DELAY_MS = 1000;
 export function useSessionRestore(): void {
   const settings = useSettings().data;
   const safeMode = useEmbeddedMpvStatus().data?.safe_mode;
+  const navigate = useNavigate();
   const startPage = settings ? parseStartPage(settings.start_page) : undefined;
   const ready = startPage !== undefined && safeMode !== undefined;
   const restoredRef = useRef(false);
+  // Saving starts after the restore decision; in safe mode only once the user has changed tabs.
   const saving = useRef(false);
+  const decided = useRef(false);
+  const baseline = useRef(getSnapshot());
 
-  // Once, as soon as the setting and safe mode are known.
+  // Once, as soon as the setting and safe mode are known. It waits for the engine-restart route first.
   useEffect(() => {
     if (!ready || restoredRef.current) return;
     restoredRef.current = true;
     const decide = async () => {
       if (startPage !== 'last_session') return;
       const [urls, route] = await Promise.all([getCurrent().catch(() => null), takeStartRoute()]);
-      // A route the engine restart asked for, or a deep link, already moved the first tab off Home.
-      const snap = getSnapshot();
-      const movedAway = snap.tabs.length !== 1 || snap.tabs[0].path !== '/';
-      if (shouldRestore({ startPage, safeMode: safeMode === true, movedAway, restartRoute: isAppRoute(route), deepLink: (urls?.length ?? 0) > 0 })) {
-        restore(parseSession(localStorage.getItem(SESSION_KEY)));
+      const id = (urls ?? []).map(parseDeepLink).find((n) => n !== null) ?? null;
+      const current = getSnapshot();
+      const plan = planStart({
+        startPage,
+        safeMode: safeMode === true,
+        saved: parseSession(localStorage.getItem(SESSION_KEY)),
+        currentPath: current.tabs[current.active].path,
+        route: isAppRoute(route) ? route : null,
+        deepLinkPath: id === null ? null : `/detail/${id}`,
+      });
+      if (plan.restore && restore(parseSession(localStorage.getItem(SESSION_KEY)))) {
+        if (plan.extra.kind === 'open') openTab(plan.extra.path, true);
+        else if (plan.extra.kind === 'replace') navigate(plan.extra.path, { replace: true });
       }
+      settleRoute(plan.routeHandled);
     };
     void decide().finally(() => {
-      saving.current = true;
+      settleRoute(false);
+      baseline.current = getSnapshot();
+      decided.current = true;
+      saving.current = mayOverwrite(true, safeMode === true, baseline.current, baseline.current);
     });
-  }, [ready, startPage, safeMode, restoredRef]);
+  }, [ready, startPage, safeMode, navigate]);
 
   // Saving: only for "Last session", debounced, flushed when the window goes away. Home keeps nothing.
   useEffect(() => {
@@ -50,6 +68,7 @@ export function useSessionRestore(): void {
       if (w && 'save' in w) localStorage.setItem(SESSION_KEY, w.save);
     };
     const unsubscribe = subscribe(() => {
+      saving.current = saving.current || mayOverwrite(decided.current, safeMode === true, baseline.current, getSnapshot());
       window.clearTimeout(timer);
       timer = window.setTimeout(save, SAVE_DELAY_MS);
     });
@@ -61,5 +80,5 @@ export function useSessionRestore(): void {
       window.removeEventListener('pagehide', save);
       window.removeEventListener('beforeunload', save);
     };
-  }, [startPage]);
+  }, [startPage, safeMode]);
 }

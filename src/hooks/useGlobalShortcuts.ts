@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react';
 import { hasOpenModal } from '../components/ui/Modal';
 import { useSaveSettings, useSettings } from './useSettings';
 import { useUIStore } from '../stores/uiStore';
-import { GLOBAL_ACTIONS, activeOverrides, lookupAction, tabNumberOf } from '../lib/shortcuts';
+import { activeOverrides, resolveGlobalKey } from '../lib/shortcuts';
 import { closeTab, cycleTab, goBack, goForward, openTab, tabByKey, useTabsStore } from '../stores/tabsStore';
-import { linkTabTarget } from '../lib/tabs';
+import { linkTabTarget, mouseNavDecision } from '../lib/tabs';
 import { parseZoom, stepZoom, DEFAULT_ZOOM } from '../lib/zoom';
 import { applyZoom } from '../lib/zoomApply';
 
@@ -71,14 +71,14 @@ export function useGlobalShortcuts(): void {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat && !e.ctrlKey) return;
       if (e.isComposing) return;
-      const number = tabNumberOf(e);
-      if (number !== null) {
-        if (!hasOpenModal()) tabByKey(number);
+      const hit = resolveGlobalKey(e, activeOverrides());
+      if (!hit) return;
+      if ('tab' in hit) {
+        if (!hasOpenModal()) tabByKey(hit.tab);
         e.preventDefault();
         return;
       }
-      const action = lookupAction(GLOBAL_ACTIONS, e, activeOverrides());
-      if (!action) return;
+      const action = hit.action;
       // Plain keys (the cheat sheet's ?) leave typing alone; keys with Ctrl or Alt work anywhere.
       if (!e.ctrlKey && !e.metaKey && !e.altKey && isEditableTarget(e.target)) return;
       if (e.repeat && !action.id.startsWith('zoom.')) return;
@@ -86,11 +86,9 @@ export function useGlobalShortcuts(): void {
     };
     // Mouse back / forward; on the video they stay previous / next episode (the player handles them there).
     const onMouse = (e: MouseEvent) => {
-      if (e.button !== 3 && e.button !== 4) return;
-      // Never left to the webview's own history (it would desync the tabs); in the player and its panels they navigate nothing here.
-      e.preventDefault();
-      if (e.target instanceof Element && e.target.closest('[data-player-root]')) return;
-      if (e.type === 'mouseup' && !hasOpenModal()) (e.button === 3 ? goBack : goForward)();
+      const { prevent, go } = mouseNavDecision(e, e.target instanceof Element && e.target.closest('[data-player-root]') !== null, hasOpenModal());
+      if (prevent) e.preventDefault(); // never left to the webview's own history: it would desync the tabs
+      if (go) (go === 'back' ? goBack : goForward)();
     };
     // Middle-click or Ctrl+click on an in-app link opens it in a new background tab.
     const onLinkClick = (e: MouseEvent) => {

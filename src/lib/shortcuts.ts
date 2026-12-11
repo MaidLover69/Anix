@@ -97,11 +97,19 @@ export function lookupAction(actions: readonly ShortcutAction[], e: KeyLike, ove
   return actions.find((a) => a.anyShift && combosOf(a, overrides).includes(plain));
 }
 
-/** Ctrl+1…9 (`tabs.jump`): the number of the digit key, by its position so AZERTY (digits need Shift) works; Shift is ignored. */
-export function tabNumberOf(e: KeyLike): number | null {
+/** The tab (1–9) a Ctrl+digit press jumps to, or null: the digit typed (any layout, Shift or numpad), else the digit key's position when nothing is bound to what it types (AZERTY `&é"`). */
+function tabNumberOf(e: KeyLike, bound: boolean): number | null {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-  const m = /^Digit([1-9])$/.exec(e.code ?? '');
+  if (/^[1-9]$/.test(e.key)) return Number(e.key);
+  const m = /^Numpad([1-9])$/.exec(e.code ?? '') ?? (bound ? null : /^Digit([1-9])$/.exec(e.code ?? ''));
   return m ? Number(m[1]) : null;
+}
+
+/** What a key press means for the app: an action, a tab jump (Ctrl+1…9, the fixed `tabs.jump` row), or nothing. A bound key wins unless it types a digit. */
+export function resolveGlobalKey(e: KeyLike, overrides: Overrides): { action: ShortcutAction } | { tab: number } | null {
+  const action = lookupAction(GLOBAL_ACTIONS, e, overrides);
+  const tab = tabNumberOf(e, action !== undefined);
+  return tab !== null ? { tab } : action ? { action } : null;
 }
 
 // The overrides in force, for the key handlers (they run outside React); `useShortcuts` keeps them current.

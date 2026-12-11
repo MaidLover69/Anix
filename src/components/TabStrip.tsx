@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useAnimeDetails } from '../hooks/useAniList';
 import { parseAnimeId } from '../lib/routes';
+import { tabKeyTarget } from '../lib/tabs';
 import { t, type TKey } from '../i18n';
 import { closeTab, openTab, switchTab, useTabsStore } from '../stores/tabsStore';
 
@@ -44,11 +45,8 @@ const Tab: React.FC<{ index: number; path: string; active: boolean; count: numbe
     if (active) ref.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }, [active]);
   const onKeyDown = (e: React.KeyboardEvent) => {
-    // Right to left, the next tab is drawn on the left: swap the two arrows.
-    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
-    const arrow = rtl && e.key === 'ArrowLeft' ? 'ArrowRight' : rtl && e.key === 'ArrowRight' ? 'ArrowLeft' : e.key;
-    const to = arrow === 'ArrowRight' ? index + 1 : arrow === 'ArrowLeft' ? index - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : -1;
-    if (to < 0 || to >= count) return;
+    const to = tabKeyTarget(e.key, getComputedStyle(e.currentTarget).direction === 'rtl', index, count);
+    if (to < 0) return;
     e.preventDefault();
     onKeyMove(to);
   };

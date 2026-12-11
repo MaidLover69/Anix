@@ -3,8 +3,9 @@
 //   node --experimental-strip-types scripts/nav-test.mjs
 import assert from 'node:assert/strict';
 import { GLOBAL_ACTIONS, comboOf, effectiveCombo as effective, lookupAction } from '../src/lib/shortcuts.ts';
-import { ACTIONS, PLAYER_ACTIONS, cleanOverrides, conflictsFor, formatCombo, resetAll, resetBinding, rowsFor, setBinding, validCombo } from '../src/lib/shortcutsFull.ts';
-import { canGoBack, canGoForward, startHistory, visit } from '../src/lib/navHistory.ts';
+import { ACTIONS, PLAYER_ACTIONS, cleanOverrides, conflictsFor, workingOverrides, formatCombo, resetAll, resetBinding, rowsFor, setBinding, validCombo } from '../src/lib/shortcutsFull.ts';
+import { releasesHeldKey } from '../src/lib/playerKeys.ts';
+import { canGoBack, leavesByGoingBack, canGoForward, startHistory, visit } from '../src/lib/navHistory.ts';
 import { ZOOM_STEPS, parseZoom, stepZoom } from '../src/lib/zoom.ts';
 
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
@@ -79,7 +80,8 @@ assert.equal(act('player', key('k', { ctrlKey: true }), {}), null);
 {
   assert.deepEqual(conflictsFor('player.mute', 'f', {}).map((a) => a.id), ['player.fullscreen']);
   assert.deepEqual(conflictsFor('player.mute', 'm', {}), [], 'its own key is no conflict');
-  assert.deepEqual(conflictsFor('player.mute', 'Ctrl+k', {}), [], 'another scope is no conflict');
+  assert.deepEqual(conflictsFor('player.mute', 'Ctrl+k', {}).map((a) => a.id), ['app.palette'], 'the app\'s key counts too');
+  assert.deepEqual(conflictsFor('player.mute', '?', {}).map((a) => a.id), ['app.cheatSheet']);
   const o = setBinding({}, 'player.mute', 'x');
   assert.deepEqual(conflictsFor('player.skip', 'x', o).map((a) => a.id), ['player.mute']);
   assert.deepEqual(conflictsFor('player.skip', 'm', o), [], 'the freed key is free');
@@ -170,5 +172,42 @@ assert.deepEqual(formatCombo('Space'), ['Space']);
   assert.equal(parseZoom('abc'), 100);
   assert.equal(parseZoom(NaN), 100);
 }
+
+// 5: keys that always ignored Shift still do; an explicit Shift combo wins.
+assert.equal(act('player', key('J', { shiftKey: true })), 'player.seekBack10');
+assert.equal(act('player', key('ArrowUp', { shiftKey: true })), 'player.volUp');
+assert.equal(act('player', key('Backspace', { shiftKey: true })), 'player.resetSpeed');
+assert.equal(act('player', key('Home', { shiftKey: true })), 'player.start');
+assert.equal(act('player', key('End', { shiftKey: true })), 'player.end');
+assert.equal(act('player', key('m', { shiftKey: true })), null, 'M never worked with Shift');
+assert.equal(act('player', key('.', { shiftKey: true })), 'player.frameNext');
+assert.equal(act('player', key('J', { shiftKey: true }), { 'player.mute': 'Shift+j' }), 'player.mute');
+
+// 6: a release matches the held key by name in any case, or by its place.
+assert.ok(releasesHeldKey({ key: ' ', code: 'Space' }, { key: ' ', code: 'Space' }));
+assert.ok(releasesHeldKey({ key: 'K', code: 'KeyK' }, { key: 'k', code: 'KeyK' }));
+assert.ok(releasesHeldKey({ key: 'Q', code: 'Quote' }, { key: 'q', code: 'KeyP' }));
+assert.ok(!releasesHeldKey({ key: 'j', code: 'KeyJ' }, { key: 'k', code: 'KeyK' }));
+
+// 7: the keys in force are the valid ones; one that another action already has falls back to its default.
+{
+  const w = workingOverrides({ 'player.mute': 'f', 'player.skip': 'x', 'player.mini': 'Ctrl+q', 'nobody': 'z', 'player.mini2': 1 });
+  assert.deepEqual(w, { 'player.skip': 'x' });
+  assert.deepEqual(workingOverrides({ 'player.mute': '?' }), {}, 'the app owns ?');
+  assert.deepEqual(workingOverrides({ 'player.fullscreen': null, 'player.mute': 'f' }), { 'player.fullscreen': null, 'player.mute': 'f' }, 'a freed key can be taken');
+  assert.deepEqual(workingOverrides({ 'player.mute': 'x', 'player.skip': 'x' }), { 'player.mute': 'x' }, 'two on one key: the first keeps it');
+  assert.deepEqual(workingOverrides('junk'), {});
+}
+
+// 8: text-editing combos cannot be bound.
+for (const c of ['Ctrl+c', 'Ctrl+v', 'Ctrl+x', 'Ctrl+a', 'Ctrl+z', 'Ctrl+y']) assert.ok(!validCombo(c, 'global'), c);
+assert.ok(validCombo('Ctrl+Shift+q', 'global'));
+
+// 9: Esc goes back only when the entry before is that anime's page.
+assert.ok(leavesByGoingBack('/detail/12', 12));
+assert.ok(!leavesByGoingBack('/detail/13', 12));
+assert.ok(!leavesByGoingBack('/', 12));
+assert.ok(!leavesByGoingBack(undefined, 12));
+assert.ok(leavesByGoingBack('/detail/-100000042', -100000042), 'a stand-in id');
 
 console.log('nav-test: ok');

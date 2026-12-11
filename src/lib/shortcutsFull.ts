@@ -9,25 +9,25 @@ const hi = '+';
 
 export const PLAYER_ACTIONS: readonly ShortcutAction[] = [
   p('holdPlay', 'Space', 'hotkeyCheatSheet.playPause'),
-  p('play', 'k', 'hotkeyCheatSheet.playPause'),
+  p('play', 'k', 'hotkeyCheatSheet.playPause', { settingsLabel: 'shortcuts.playAlt' }),
   p('speedDown', '[', 'hotkeyCheatSheet.speedStep', { sign: lo }),
   p('speedUp', ']', 'hotkeyCheatSheet.speedStep', { sign: hi }),
   p('seekBack5', 'ArrowLeft', 'hotkeyCheatSheet.seek5', { sign: lo }),
   p('seekFwd5', 'ArrowRight', 'hotkeyCheatSheet.seek5', { sign: hi }),
   p('seekBack30', 'Shift+ArrowLeft', 'hotkeyCheatSheet.seek30', { sign: lo }),
   p('seekFwd30', 'Shift+ArrowRight', 'hotkeyCheatSheet.seek30', { sign: hi }),
-  p('seekBack10', 'j', 'hotkeyCheatSheet.seek10', { sign: lo }),
-  p('seekFwd10', 'l', 'hotkeyCheatSheet.seek10', { sign: hi }),
-  p('volUp', 'ArrowUp', 'hotkeyCheatSheet.volume', { sign: hi }),
-  p('volDown', 'ArrowDown', 'hotkeyCheatSheet.volume', { sign: lo }),
+  p('seekBack10', 'j', 'hotkeyCheatSheet.seek10', { sign: lo, anyShift: true as const }),
+  p('seekFwd10', 'l', 'hotkeyCheatSheet.seek10', { sign: hi, anyShift: true as const }),
+  p('volUp', 'ArrowUp', 'hotkeyCheatSheet.volume', { sign: hi, anyShift: true as const }),
+  p('volDown', 'ArrowDown', 'hotkeyCheatSheet.volume', { sign: lo, anyShift: true as const }),
   p('mute', 'm', 'hotkeyCheatSheet.mute'),
   p('fullscreen', 'f', 'hotkeyCheatSheet.fullscreen'),
   p('mini', 'i', 'hotkeyCheatSheet.miniPlayer'),
   p('skip', 's', 'hotkeyCheatSheet.skip'),
   p('jump', '0-9', 'playerInput.keyJump', { fixed: true }),
-  p('start', 'Home', 'playerInput.keyHomeEnd', { sign: lo }),
-  p('end', 'End', 'playerInput.keyHomeEnd', { sign: hi }),
-  p('resetSpeed', 'Backspace', 'playerInput.keyBackspace'),
+  p('start', 'Home', 'playerInput.keyHomeEnd', { sign: lo, anyShift: true as const }),
+  p('end', 'End', 'playerInput.keyHomeEnd', { sign: hi, anyShift: true as const }),
+  p('resetSpeed', 'Backspace', 'playerInput.keyBackspace', { anyShift: true as const }),
   p('captions', 'c', 'playerInput.keyCaptions'),
   p('subEarlier', 'z', 'playerInput.keySubDelay', { sign: lo }),
   p('subLater', 'Shift+z', 'playerInput.keySubDelay', { sign: hi }),
@@ -69,6 +69,7 @@ export function validCombo(combo: string, scope: Scope): boolean {
   const c = parseCombo(combo);
   if (!c || MODIFIER_KEYS.has(c.key) || c.key === 'Escape' || c.key === 'Tab') return false;
   if (comboOf({ key: c.key === 'Space' ? ' ' : c.key, ctrlKey: c.ctrl, metaKey: false, altKey: c.alt, shiftKey: c.shift }) !== combo) return false;
+  if (c.ctrl && !c.alt && /^[acvxyz]$/.test(c.key)) return false; // select all, copy, paste, cut, undo, redo
   if (scope === 'player') return !c.ctrl && !c.alt && !/^[0-9]$/.test(c.key) && c.key !== 'Enter';
   // Without a modifier the key would act while typing; the cheat sheet's `?` is the one exception.
   return c.ctrl || c.alt || c.key === '?';
@@ -95,8 +96,8 @@ export function cleanOverrides(raw: unknown): Overrides {
 
 /** The other actions of the same scope that already use `combo` (fixed ones included). */
 export function conflictsFor(id: string, combo: string, overrides: Overrides) {
-  const scope = actionById(id)?.scope;
-  return ACTIONS.filter((a) => a.id !== id && a.scope === scope && combosOf(a, overrides).includes(combo));
+  // Across scopes too: a player key bound to the app's `?` would open the cheat sheet instead.
+  return ACTIONS.filter((a) => a.id !== id && combosOf(a, overrides).includes(combo));
 }
 
 /** `overrides` with `id` bound to `combo` (null: no key); binding the default again drops the override. */
@@ -154,4 +155,22 @@ export function formatCombo(combo: string): string[] {
   const c = parseCombo(combo);
   if (!c) return [combo];
   return [...(c.ctrl ? ['Ctrl'] : []), ...(c.alt ? ['Alt'] : []), ...(c.shift ? ['Shift'] : []), KEY_LABELS[c.key] ?? (isLetter(c.key) ? c.key.toUpperCase() : c.key)];
+}
+
+/**
+ * What the key handlers use: the valid overrides, minus any whose key another action already
+ * has (that action keeps it, the other falls back to its default).
+ */
+export function workingOverrides(raw: unknown): Overrides {
+  const clean = cleanOverrides(raw);
+  const taken = new Set(ACTIONS.filter((a) => !(a.id in clean) || a.fixed).flatMap((a) => combosOf(a, clean)));
+  const out: Overrides = {};
+  for (const a of ACTIONS) {
+    if (!(a.id in clean)) continue;
+    const combo = clean[a.id];
+    if (combo !== null && taken.has(combo)) continue;
+    if (combo !== null) taken.add(combo);
+    out[a.id] = combo;
+  }
+  return out;
 }

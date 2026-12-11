@@ -2459,5 +2459,6 @@
   "zoom.keywords": "zoom escala tamaño más grande más pequeño texto",
   "undo.undo": "Deshacer",
   "undo.removedFromList": "{title} quitado de tu lista",
-  "undo.removedDownload": "Descarga quitada: {name}"
+  "undo.removedDownload": "Descarga quitada: {name}",
+  "shortcuts.playAlt": "Reproducir o pausar (tecla alternativa)"
 }

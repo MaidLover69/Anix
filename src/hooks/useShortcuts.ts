@@ -12,5 +12,16 @@ const NONE: Overrides = {};
 /** Hands the saved keys to the key handlers; mounted once, in the app layout. */
 export function useShortcutSync(): void {
   const raw = useSettings().data?.shortcuts;
-  useEffect(() => setActiveOverrides(raw), [raw]);
+  useEffect(() => {
+    setActiveOverrides({});
+    if (raw === undefined || Object.keys(raw).length === 0) return;
+    // The checking code loads only when there are changed keys; until then the defaults apply.
+    let stale = false;
+    import('../lib/shortcutsFull').then((m) => {
+      if (!stale) setActiveOverrides(m.workingOverrides(raw));
+    });
+    return () => {
+      stale = true;
+    };
+  }, [raw]);
 }

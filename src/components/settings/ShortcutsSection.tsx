@@ -12,7 +12,7 @@ const GROUPS: { scope: Scope; title: TKey }[] = [
   { scope: 'player', title: 'hotkeyCheatSheet.player' },
 ];
 
-const nameOf = (a: ShortcutAction) => `${t(a.label)}${a.sign ? ` (${a.sign})` : ''}`;
+const nameOf = (a: ShortcutAction) => `${t(a.settingsLabel ?? a.label)}${a.sign ? ` (${a.sign})` : ''}`;
 
 const KEYCAP_CLASS =
   'flex h-8 min-w-24 items-center justify-center gap-1 rounded-md border border-border-strong bg-bg-input px-2 text-xs text-text-primary cursor-pointer transition-colors hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500';

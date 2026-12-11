@@ -107,6 +107,8 @@ export const PlayerSidePanel: React.FC<PlayerSidePanelProps> = ({ isOpen, contai
     // Left to right like the player, so the panel sits on its right in every language.
     <div
       dir="ltr"
+      // Mouse back / forward are not the app's here (useGlobalShortcuts): they never leave the page from a panel.
+      data-player-root=""
       className={SIDE_PANEL_BACKDROP_CLASS}
       onClick={panelProps.onClose}
     >

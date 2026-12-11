@@ -47,6 +47,8 @@ export const GLOBAL_ACTIONS: readonly ShortcutAction[] = [
 
 export interface KeyLike {
   key: string;
+  /** The physical key (`Digit1`), for keys whose character depends on the layout. */
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
@@ -93,6 +95,13 @@ export function lookupAction(actions: readonly ShortcutAction[], e: KeyLike, ove
   // A key that always ignored Shift still works with it, unless a Shift combo was bound on purpose.
   const plain = combo.replace('Shift+', '');
   return actions.find((a) => a.anyShift && combosOf(a, overrides).includes(plain));
+}
+
+/** Ctrl+1…9 (`tabs.jump`): the number of the digit key, by its position so AZERTY (digits need Shift) works; Shift is ignored. */
+export function tabNumberOf(e: KeyLike): number | null {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+  const m = /^Digit([1-9])$/.exec(e.code ?? '');
+  return m ? Number(m[1]) : null;
 }
 
 // The overrides in force, for the key handlers (they run outside React); `useShortcuts` keeps them current.

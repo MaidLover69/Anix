@@ -18,3 +18,8 @@ export function signedSeconds(ms: number): string {
 export function nudge(value: number, step: number, min: number, max: number): number {
   return Math.round(Math.min(max, Math.max(min, value + step)));
 }
+
+/** A key release ends the hold of the key pressed earlier, whatever Shift or Caps Lock did to its name. */
+export function releasesHeldKey(up: { key: string; code: string }, held: { key: string; code: string }): boolean {
+  return up.key.toLowerCase() === held.key.toLowerCase() || up.code === held.code;
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { hasOpenModal } from '../components/ui/Modal';
 import { useUIStore } from '../stores/uiStore';
 import { HOLD_MS } from '../components/player/playerLogic';
-import { keyJumpFraction } from '../lib/playerKeys';
+import { keyJumpFraction, releasesHeldKey } from '../lib/playerKeys';
 import { activeOverrides, lookupAction } from '../lib/shortcuts';
 import { PLAYER_ACTIONS } from '../lib/shortcutsFull';
 import { getFullscreenElement } from './useFullscreen';
@@ -141,6 +141,7 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
     // The key of the Space-style action is pressed since, its hold timer, and whether it plays fast right now.
     let spaceDownAt: number | null = null;
     let heldKey = '';
+    let heldCode = '';
     let holdTimer: number | null = null;
     let holding = false;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -166,7 +167,8 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
           if (isActivatable(e.target)) handled = false;
           else if (!e.repeat && spaceDownAt === null) {
             spaceDownAt = Date.now();
-            heldKey = e.key;
+            heldKey = e.key.toLowerCase();
+            heldCode = e.code;
             holdTimer = window.setTimeout(() => {
               holding = true;
               actionsRef.current.holdStart();
@@ -195,7 +197,8 @@ export function usePlayerShortcuts(actions: PlayerShortcutActions) {
       else if (pressed && toggle) actionsRef.current.togglePlay();
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key !== heldKey || spaceDownAt === null) return;
+      // Shift or Caps Lock can change what the key reports on release; the key's place does not change.
+      if (spaceDownAt === null || !releasesHeldKey(e, { key: heldKey, code: heldCode })) return;
       e.preventDefault();
       endSpace(true);
     };

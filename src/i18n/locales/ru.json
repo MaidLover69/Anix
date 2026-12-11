@@ -2547,5 +2547,6 @@
   "zoom.keywords": "масштаб зум размер больше меньше текст",
   "undo.undo": "Отменить",
   "undo.removedFromList": "{title} удалено из вашего списка",
-  "undo.removedDownload": "Загрузка удалена: {name}"
+  "undo.removedDownload": "Загрузка удалена: {name}",
+  "shortcuts.playAlt": "Воспроизведение или пауза (запасная клавиша)"
 }

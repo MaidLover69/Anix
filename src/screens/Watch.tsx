@@ -17,6 +17,8 @@ import { sameEpisode } from '../components/player/format';
 import { errorMessage, localizeError, rawErrorMessage } from '../components/ui/ErrorState';
 import { useAnimeDetails } from '../hooks/useAniList';
 import { useFullscreen } from '../hooks/useFullscreen';
+import { previousPath } from '../hooks/useNavHistory';
+import { leavesByGoingBack } from '../lib/navHistory';
 import { playerContainerClass } from '../lib/playerContainer';
 import { isFinaleEpisode } from '../lib/finale';
 import { useMiniPlayerSession } from '../hooks/useMiniPlayer';
@@ -526,7 +528,11 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   }, [anilistId, navigate]);
 
   // Esc with nothing left to close: the anime's page (the same unmount as Back, so the resume point is saved).
-  const handleLeave = useCallback(() => navigate(`/detail/${anilistId}`, { replace: true }), [anilistId, navigate]);
+  const handleLeave = useCallback(() => {
+    // Back to the anime's page when it is the entry before, so it is not in the history twice.
+    if (leavesByGoingBack(previousPath(), anilistId)) navigate(-1);
+    else navigate(`/detail/${anilistId}`, { replace: true });
+  }, [anilistId, navigate]);
 
   const setRouteChoice = useCallback(
     (nextCategory: Category, provider: string) => {

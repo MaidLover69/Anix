@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { isAppRoute, takeStartRoute } from '../../lib/startRoute';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
@@ -50,11 +51,9 @@ export const EngineConfirmDialog: React.FC = () => {
   const open = status?.ask_confirm === true && !answered;
 
   useEffect(() => {
-    invoke<string | null>('embedded_mpv_take_route')
-      .then((route) => {
-        if (route && route.startsWith('/') && !route.startsWith('//')) navigate(route, { replace: true });
-      })
-      .catch(() => {});
+    void takeStartRoute().then((route) => {
+      if (isAppRoute(route)) navigate(route, { replace: true });
+    });
   }, [navigate]);
 
   const answer = useCallback(

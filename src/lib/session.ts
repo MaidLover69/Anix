@@ -20,12 +20,20 @@ export function parseSession(raw: string | null): unknown {
 export interface StartFacts {
   startPage: unknown;
   safeMode: boolean;
-  /** Something already moved off Home: a route mpv asked for, or a deep link. */
+  /** Something already moved the first tab off Home. */
   movedAway: boolean;
+  /** An engine restart asked to reopen this screen (it wins). */
+  restartRoute: boolean;
   /** The launch carries an anix:// link. */
   deepLink: boolean;
 }
 
 /** Restore only when asked, not in safe mode, and when nothing else (a restart route, a deep link) chose the first screen. */
 export const shouldRestore = (f: StartFacts): boolean =>
-  parseStartPage(f.startPage) === 'last_session' && !f.safeMode && !f.movedAway && !f.deepLink;
+  parseStartPage(f.startPage) === 'last_session' && !f.safeMode && !f.movedAway && !f.restartRoute && !f.deepLink;
+
+/** What to do with the stored session now: nothing before the restore decision, drop it for Home, else save the tabs. */
+export function sessionWrite(startPage: unknown, decided: boolean, snapshot: unknown): { remove: true } | { save: string } | null {
+  if (parseStartPage(startPage) !== 'last_session') return { remove: true };
+  return decided ? { save: JSON.stringify(snapshot) } : null;
+}

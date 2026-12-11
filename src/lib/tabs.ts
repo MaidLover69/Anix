@@ -26,9 +26,10 @@ export interface Tabs {
 const entry = (s: Tabs, path: string): [Entry, number] => [{ path, id: s.next }, s.next + 1];
 const withTab = (s: Tabs, i: number, tab: Tab): Tabs => ({ ...s, tabs: s.tabs.map((t, j) => (j === i ? tab : t)) });
 
-export function startTabs(paths: readonly string[] = [HOME], active = 0): Tabs {
+/** `first` is the first entry id: a restore passes the current `next`, so saved scroll positions of old entries are never reused. */
+export function startTabs(paths: readonly string[] = [HOME], active = 0, first = 1): Tabs {
   const list = paths.length > 0 ? paths : [HOME];
-  let next = 1;
+  let next = first;
   const tabs = list.map((path) => ({ stack: [{ path, id: next++ }], index: 0 }));
   return { tabs, active: Math.min(Math.max(active, 0), tabs.length - 1), next };
 }
@@ -122,7 +123,7 @@ export const snapshotOf = (s: Tabs): TabsSnapshot => ({
 });
 
 /** A saved snapshot as far as it is usable (bad entries dropped, at most MAX_TABS), or null when nothing is. */
-export function restoreSnapshot(raw: unknown): Tabs | null {
+export function restoreSnapshot(raw: unknown, first = 1): Tabs | null {
   if (typeof raw !== 'object' || raw === null || !Array.isArray((raw as TabsSnapshot).tabs)) return null;
   const { tabs, active } = raw as { tabs: unknown[]; active?: unknown };
   const paths: string[] = [];
@@ -133,5 +134,45 @@ export function restoreSnapshot(raw: unknown): Tabs | null {
     if (i === active) activeAt = paths.length;
     paths.push(path);
   });
-  return paths.length === 0 ? null : startTabs(paths, activeAt);
+  return paths.length === 0 ? null : startTabs(paths, activeAt, first);
+}
+
+/** Esc in the player: back when the entry before is that anime's page (no second copy of it), else replace. */
+export const leavesByGoingBack = (previousPath: string | undefined, animeId: number): boolean => previousPath === `/detail/${animeId}`;
+
+/**
+ * Where the router and the tabs stand: the entry the router shows (path and id), and the path of a
+ * move the tabs asked for that has not arrived yet.
+ */
+export interface Glue {
+  shownPath: string;
+  shownId: number;
+  pending: string | null;
+}
+
+export const startGlue = (s: Tabs): Glue => ({ shownPath: currentPath(s), shownId: currentEntry(s).id, pending: null });
+
+/** The path the router must be sent to so it shows the active tab's entry, or null when it does already. A same-page entry of another tab counts: its scroll must come back. */
+export function planShow(s: Tabs, g: Glue): { to: string | null; glue: Glue } {
+  const e = currentEntry(s);
+  if (e.path === g.shownPath && e.id === g.shownId) return { to: null, glue: g };
+  return { to: e.path, glue: { ...g, pending: e.path } };
+}
+
+export type RouterMove = 'PUSH' | 'POP' | 'REPLACE';
+
+/** The router arrived at `path`. `restored` is true for a move the tabs asked for (the scroll comes back); any other move is the active tab's own navigation. */
+export function applyRouterMove(s: Tabs, g: Glue, path: string, type: RouterMove): { tabs: Tabs; glue: Glue; restored: boolean } {
+  const ours = g.pending !== null && g.pending === path;
+  const tabs = ours ? s : type === 'PUSH' ? pushPath(s, path) : replacePath(s, path);
+  const e = currentEntry(tabs);
+  return { tabs, glue: { shownPath: path, shownId: e.id, pending: null }, restored: ours };
+}
+
+/** The in-app path a click opens in a new background tab (middle button, or Ctrl / Meta + primary button on a `#/…` link), or null. */
+export function linkTabTarget(e: { type: string; button: number; ctrlKey: boolean; metaKey: boolean }, href: string | null | undefined): string | null {
+  const middle = e.type === 'auxclick' && e.button === 1;
+  const modified = e.type === 'click' && e.button === 0 && (e.ctrlKey || e.metaKey);
+  if ((!middle && !modified) || !href?.startsWith('#/')) return null;
+  return knownPath(href.slice(1), true);
 }

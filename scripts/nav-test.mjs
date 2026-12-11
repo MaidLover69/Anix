@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { GLOBAL_ACTIONS, comboOf, effectiveCombo as effective, lookupAction } from '../src/lib/shortcuts.ts';
 import { ACTIONS, PLAYER_ACTIONS, cleanOverrides, conflictsFor, workingOverrides, formatCombo, resetAll, resetBinding, rowsFor, setBinding, validCombo } from '../src/lib/shortcutsFull.ts';
 import { releasesHeldKey } from '../src/lib/playerKeys.ts';
-import { canGoBack, leavesByGoingBack, canGoForward, startHistory, visit } from '../src/lib/navHistory.ts';
+import { leavesByGoingBack } from '../src/lib/tabs.ts';
 import { ZOOM_STEPS, parseZoom, stepZoom } from '../src/lib/zoom.ts';
 
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
@@ -129,28 +129,6 @@ assert.deepEqual(formatCombo('Space'), ['Space']);
   assert.deepEqual(rows.find((r) => r.label === 'hotkeyCheatSheet.mute').combos, ['q']);
   assert.deepEqual(rows.find((r) => r.label === 'hotkeyCheatSheet.seek5').combos, ['ArrowLeft', 'ArrowRight']);
   assert.deepEqual(rowsFor('global', setBinding({}, 'zoom.in', null)).find((r) => r.label === 'zoom.in').combos, []);
-}
-
-// History: forward is possible only after going back; a new visit cuts the forward entries.
-{
-  let h = startHistory('a');
-  assert.ok(!canGoBack(h) && !canGoForward(h));
-  h = visit(h, 'b', 'PUSH');
-  h = visit(h, 'c', 'PUSH');
-  assert.ok(canGoBack(h) && !canGoForward(h));
-  h = visit(h, 'b', 'POP');
-  assert.ok(canGoBack(h) && canGoForward(h));
-  h = visit(h, 'a', 'POP');
-  assert.ok(!canGoBack(h) && canGoForward(h));
-  h = visit(h, 'd', 'PUSH');
-  assert.ok(!canGoForward(h), 'a new page cuts the forward entries');
-  assert.deepEqual(h.keys, ['a', 'd']);
-  h = visit(h, 'e', 'REPLACE');
-  assert.deepEqual(h.keys, ['a', 'e']);
-  assert.equal(h.index, 1);
-  assert.equal(visit(h, 'e', 'PUSH'), h, 'the same entry again changes nothing');
-  const lost = visit(h, 'zzz', 'POP');
-  assert.deepEqual(lost.keys, ['zzz'], 'an unknown entry starts over');
 }
 
 // Zoom: steps 80 to 150, the next one up or down, never past the ends; stored junk falls back to 100.

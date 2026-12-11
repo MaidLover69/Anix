@@ -18,7 +18,6 @@ import { errorMessage, localizeError, rawErrorMessage } from '../components/ui/E
 import { useAnimeDetails } from '../hooks/useAniList';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { previousPath } from '../hooks/useNavHistory';
-import { leavesByGoingBack } from '../lib/navHistory';
 import { playerContainerClass } from '../lib/playerContainer';
 import { isFinaleEpisode } from '../lib/finale';
 import { useMiniPlayerSession } from '../hooks/useMiniPlayer';
@@ -56,7 +55,7 @@ import { fallbackSecondsFor, resolveSkipModes } from '../lib/skipMode';
 import { sequelEntry } from '../lib/upNext';
 import type { OrderDetails } from '../lib/watchOrder';
 import type { AnimeDetails, CustomPlaylistItem, EpisodeItem } from '../types';
-import { canBack } from '../lib/tabs';
+import { canBack, leavesByGoingBack } from '../lib/tabs';
 import { goBack, useTabsStore } from '../stores/tabsStore';
 
 type Category = 'sub' | 'dub';
@@ -907,8 +906,6 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
   return (
     <div
       ref={setContainer}
-      // Also the side panels and drawers, which are drawn inside this box: mouse back / forward stay the player's there.
-      data-player-root=""
       className={playerContainerClass({ mpvPlaying: useMpv && playable, mini: !!miniPlayer, fullscreen: isFullscreen })}
     >
       {playable && sources && proxyQuery.data ? (

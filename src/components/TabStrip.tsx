@@ -44,7 +44,10 @@ const Tab: React.FC<{ index: number; path: string; active: boolean; count: numbe
     if (active) ref.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }, [active]);
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const to = e.key === 'ArrowRight' ? index + 1 : e.key === 'ArrowLeft' ? index - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : -1;
+    // Right to left, the next tab is drawn on the left: swap the two arrows.
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    const arrow = rtl && e.key === 'ArrowLeft' ? 'ArrowRight' : rtl && e.key === 'ArrowRight' ? 'ArrowLeft' : e.key;
+    const to = arrow === 'ArrowRight' ? index + 1 : arrow === 'ArrowLeft' ? index - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : -1;
     if (to < 0 || to >= count) return;
     e.preventDefault();
     onKeyMove(to);

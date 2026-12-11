@@ -6,7 +6,7 @@ import type { Window as TauriWindow } from '@tauri-apps/api/window';
 import { useSettings } from '../hooks/useSettings';
 import { DEFAULT_DESKTOP_APPEARANCE, useDesktopAppearance } from '../hooks/useDesktopAppearance';
 import type { WindowButtonKind, WindowButtonsSetting } from '../types';
-import { t, type TKey } from '../i18n';
+import { t, useLocale, type TKey } from '../i18n';
 import { useFullscreenElement } from '../hooks/useFullscreen';
 import { useNavState } from '../hooks/useNavHistory';
 import { goBack, goForward } from '../stores/tabsStore';
@@ -118,6 +118,7 @@ const NavButtons: React.FC = () => {
 
 /** Custom title bar; the window is created without native decorations. */
 export const TitleBar: React.FC = () => {
+  useLocale(); // re-read the page's direction when the language changes
   const isFullscreen = useFullscreenElement() !== null;
   const { data: settings } = useSettings();
   const { data: desktop = DEFAULT_DESKTOP_APPEARANCE } = useDesktopAppearance();
@@ -142,8 +143,11 @@ export const TitleBar: React.FC = () => {
       )}
     >
       <ButtonGroup buttons={left} />
-      <NavButtons />
-      <TabStrip />
+      {/* The page's direction: in right to left, back points right and the tabs flow from the right. */}
+      <div dir={document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr'} className="flex min-w-0 flex-1 items-center">
+        <NavButtons />
+        <TabStrip />
+      </div>
       <span
         className={clsx(
           'ui-titlebar-name pointer-events-none text-xs font-medium text-text-muted',

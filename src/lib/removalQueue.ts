@@ -5,17 +5,20 @@
  * nothing is lost. Pure (no timers, no React) so node can test it.
  */
 interface Pending {
+  token: number;
   commit: () => Promise<unknown> | void;
   onError?: (error: Error) => void;
 }
 
 export function createRemovalQueue(onChange: (keys: string[]) => void) {
   const pending = new Map<string, Pending>();
+  let counter = 0;
   const changed = () => onChange([...pending.keys()]);
 
-  const commitNow = async (key: string): Promise<boolean> => {
+  // A token ties a toast to its own schedule: a stale toast never acts on a newer removal of the same item.
+  const commitNow = async (key: string, token?: number): Promise<boolean> => {
     const item = pending.get(key);
-    if (!item) return false;
+    if (!item || (token !== undefined && item.token !== token)) return false;
     pending.delete(key);
     changed();
     try {
@@ -27,19 +30,23 @@ export function createRemovalQueue(onChange: (keys: string[]) => void) {
   };
 
   return {
-    /** Replaces a removal already waiting under the same key. */
-    schedule(key: string, commit: Pending['commit'], onError?: Pending['onError']) {
-      pending.set(key, { commit, onError });
+    /** Replaces a removal already waiting under the same key; returns its token. */
+    schedule(key: string, commit: Pending['commit'], onError?: Pending['onError']): number {
+      const token = ++counter;
+      pending.set(key, { token, commit, onError });
       changed();
+      return token;
     },
-    cancel(key: string): boolean {
-      const had = pending.delete(key);
-      if (had) changed();
-      return had;
+    cancel(key: string, token?: number): boolean {
+      const item = pending.get(key);
+      if (!item || (token !== undefined && item.token !== token)) return false;
+      pending.delete(key);
+      changed();
+      return true;
     },
     commitNow,
     async flush() {
-      await Promise.all([...pending.keys()].map(commitNow));
+      await Promise.all([...pending.keys()].map((key) => commitNow(key)));
     },
     has: (key: string) => pending.has(key),
     keys: () => [...pending.keys()],

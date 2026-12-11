@@ -67,7 +67,7 @@ export function normalizeCombo(raw: string): string | null {
 /** Whether `combo` can be bound in `scope`: the player stands down for Ctrl and Alt, the app needs one of them. */
 export function validCombo(combo: string, scope: Scope): boolean {
   const c = parseCombo(combo);
-  if (!c || MODIFIER_KEYS.has(c.key) || c.key === 'Escape' || c.key === 'Tab') return false;
+  if (!c || MODIFIER_KEYS.has(c.key) || c.key === 'Escape' || (c.key === 'Tab' && !c.ctrl)) return false;
   if (comboOf({ key: c.key === 'Space' ? ' ' : c.key, ctrlKey: c.ctrl, metaKey: false, altKey: c.alt, shiftKey: c.shift }) !== combo) return false;
   if (c.ctrl && !c.alt && /^[acvxyz]$/.test(c.key)) return false; // select all, copy, paste, cut, undo, redo
   if (scope === 'player') return !c.ctrl && !c.alt && !/^[0-9]$/.test(c.key) && c.key !== 'Enter';
@@ -148,7 +148,7 @@ function parseCombo(combo: string): Parsed | null {
 }
 
 
-const KEY_LABELS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', '0-9': '0–9' };
+const KEY_LABELS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', '0-9': '0–9', '1-9': '1–9' };
 
 /** The parts of a combo as shown on key caps. */
 export function formatCombo(combo: string): string[] {

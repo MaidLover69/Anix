@@ -28,7 +28,8 @@ import { usePartyFollow } from './hooks/useWatchParty';
 import { usePlayful } from './hooks/useSettings';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useShortcutSync } from './hooks/useShortcuts';
-import { useNavTracker } from './hooks/useNavHistory';
+import { useTabSync } from './hooks/useNavHistory';
+import { savedScroll, setScroll } from './stores/tabsStore';
 import { useUIStore } from './stores/uiStore';
 import { t } from './i18n';
 import { Home } from './screens/Home';
@@ -186,23 +187,18 @@ const AppLayout: React.FC = () => {
 
   useGlobalShortcuts();
   useShortcutSync();
-  useNavTracker();
 
   // Scroll: a new screen starts at the top; Back/Forward returns to where it was.
   const mainRef = useRef<HTMLElement>(null);
-  const scrollPositions = useRef(new Map<string, number>());
-  const locationKeyRef = useRef(location.key);
-
-  useLayoutEffect(() => {
+  // A move the tab store made (back, forward, a tab switch) restores the scroll; a replace keeps it; a new page starts at the top.
+  const replaced = useRef(false);
+  replaced.current = navigationType === 'REPLACE';
+  useTabSync((restored) => {
     const main = mainRef.current;
-    locationKeyRef.current = location.key;
     if (!main) return;
-    if (navigationType === 'REPLACE') {
-      scrollPositions.current.set(location.key, main.scrollTop);
-    } else {
-      main.scrollTop = navigationType === 'POP' ? scrollPositions.current.get(location.key) ?? 0 : 0;
-    }
-  }, [location.key, navigationType]);
+    if (restored) main.scrollTop = savedScroll();
+    else if (!replaced.current) main.scrollTop = 0;
+  });
 
   return (
     <div className="ui-app flex h-screen w-screen flex-col overflow-hidden bg-bg-page text-text-primary select-none">
@@ -214,7 +210,7 @@ const AppLayout: React.FC = () => {
 
         <main
           ref={mainRef}
-          onScroll={(e) => scrollPositions.current.set(locationKeyRef.current, e.currentTarget.scrollTop)}
+          onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
           // The 6px scrollbar gutter is always reserved, so content keeps its width whether or
           // not a screen is long enough to scroll; the right padding is 6px less to balance it.
           className={`h-full min-w-0 flex-1 ${

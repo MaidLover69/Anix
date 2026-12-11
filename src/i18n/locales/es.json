@@ -2454,7 +2454,7 @@
   "shortcuts.reset": "Restablecer",
   "shortcuts.resetOne": "Restablecer «{action}» a su tecla predeterminada",
   "shortcuts.resetAll": "Restablecer todos los atajos",
-  "shortcuts.conflict": "También se usa en {actions}. Solo funcionará una de ellas.",
+  "shortcuts.conflict": "Sin cambios: {actions} ya usa esta tecla. Cambia primero esa acción.",
   "shortcuts.invalidPlayer": "Las teclas del reproductor no pueden usar Ctrl ni Alt, y 0–9, Intro y Esc están ocupadas.",
   "shortcuts.invalidGlobal": "Las teclas de la app necesitan Ctrl o Alt pulsado.",
   "shortcuts.escPlayer": "Cancelar la cuenta atrás de omitir, cerrar un panel, salir de pantalla completa y luego ir a la página del anime",

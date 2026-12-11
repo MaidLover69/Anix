@@ -2366,7 +2366,7 @@
   "shortcuts.reset": "Zurücksetzen",
   "shortcuts.resetOne": "„{action}“ auf die Standardtaste zurücksetzen",
   "shortcuts.resetAll": "Alle Tastenkürzel zurücksetzen",
-  "shortcuts.conflict": "Wird auch für {actions} verwendet. Nur eine der Aktionen funktioniert.",
+  "shortcuts.conflict": "Nicht geändert: {actions} verwendet diese Taste bereits. Ändere zuerst diese Aktion.",
   "shortcuts.invalidPlayer": "Player-Tasten können Strg oder Alt nicht verwenden; 0–9, Enter und Esc sind belegt.",
   "shortcuts.invalidGlobal": "App-Tasten brauchen gedrücktes Strg oder Alt.",
   "shortcuts.escPlayer": "Überspringen-Countdown abbrechen, Bereich schließen, Vollbild verlassen, dann zur Seite des Animes",

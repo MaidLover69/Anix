@@ -2718,7 +2718,7 @@
   "shortcuts.reset": "إعادة ضبط",
   "shortcuts.resetOne": "إعادة «{action}» إلى مفتاحه الافتراضي",
   "shortcuts.resetAll": "إعادة ضبط كل الاختصارات",
-  "shortcuts.conflict": "يُستخدم أيضًا لـ {actions}. سيعمل واحد منها فقط.",
+  "shortcuts.conflict": "لم يتغيّر: هذا المفتاح مستخدم بالفعل في {actions}. غيّر ذلك أولًا.",
   "shortcuts.invalidPlayer": "لا يمكن لمفاتيح المشغّل استخدام Ctrl أو Alt، والمفاتيح 0–9 وEnter وEsc محجوزة.",
   "shortcuts.invalidGlobal": "مفاتيح التطبيق تتطلب الضغط على Ctrl أو Alt.",
   "shortcuts.escPlayer": "إلغاء العدّ التنازلي للتخطي، وإغلاق اللوحة، والخروج من ملء الشاشة، ثم الانتقال إلى صفحة الأنمي",

@@ -204,8 +204,10 @@ pub fn clear(root: &Path) -> u64 {
     let mut freed = 0;
     for entry in entries.flatten() {
         let path = entry.path();
-        // Only folders of this cache; a link is removed, never followed.
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+        // Only real folders of this cache (a link is skipped, never followed); the folder of
+        // a run in progress stays, so Clear cache does not make that file fail.
+        let running = entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX);
+        if !running && entry.file_type().is_ok_and(|t| t.is_dir()) {
             let size = dir_size(&path);
             if std::fs::remove_dir_all(&path).is_ok() {
                 freed += size;
@@ -215,54 +217,111 @@ pub fn clear(root: &Path) -> u64 {
     freed
 }
 
+/// A folder of its own for each run, so a stray ffmpeg of an earlier run never writes into it.
+pub fn temp_folder(root: &Path, key: &str) -> PathBuf {
+    let run = crate::system::random::hex(8).unwrap_or_else(|_| std::process::id().to_string());
+    root.join(format!("{}{}-{}", TEMP_PREFIX, key, run))
+}
+
+/// Sheets and frames a finished run really has: `expected_count` frames were planned, `present`
+/// complete-looking sheets were written. ffmpeg stops at the end of the video stream, which can
+/// come a little before the container's duration, so the last planned sheet may be missing.
+/// shortcut: frames after the real end on the last written sheet stay black, an overhang of
+/// more than one interval is not measured.
+pub fn settle_count(expected_count: u32, present: u32) -> Option<(u32, u32)> {
+    let planned = sheet_count(expected_count);
+    let sheets = present.min(planned);
+    (sheets > 0).then_some((expected_count.min(sheets * COLUMNS * ROWS), sheets))
+}
+
+fn run_limit(duration_s: f64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64((duration_s / 4.0).max(120.0))
+}
+
 /// Makes the set for `video` (blocking). `ffmpeg` is the program to run.
 pub fn generate(root: &Path, video: &Path, ffmpeg: &str) -> Result<(), String> {
+    generate_within(root, video, ffmpeg, None)
+}
+
+/// `generate` with the time limit of the sheet run given (default `max(120 s, duration / 4)`).
+pub fn generate_within(root: &Path, video: &Path, ffmpeg: &str, limit: Option<std::time::Duration>) -> Result<(), String> {
     let video = std::fs::canonicalize(video).map_err(|e| format!("{}: {}", video.display(), e))?;
     let key = key_for(&video).ok_or("the file could not be read")?;
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    let output = crate::commands::player::sanitized_command(ffmpeg)
-        .args(["-hide_banner", "-nostdin", "-i"])
-        .arg(&video)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("ffmpeg could not be started: {}", e))?;
-    let probe = parse_probe(&String::from_utf8_lossy(&output.stderr)).ok_or("the duration could not be read")?;
-    let interval = interval_for(probe.duration_s);
-    let count = frame_count(probe.duration_s, interval);
-    let tile_h = tile_height(probe.width, probe.height);
-
-    let temp = root.join(format!("{}{}", TEMP_PREFIX, key));
-    let _ = std::fs::remove_dir_all(&temp);
+    let temp = temp_folder(root, &key);
     std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
-    let made = run_ffmpeg(ffmpeg, &video, interval, tile_h, &temp).and_then(|()| {
-        let index = ThumbIndex { interval_s: interval, tile_width: TILE_WIDTH, tile_height: tile_h, columns: COLUMNS, rows: ROWS, count, sheet_count: sheet_count(count) };
-        let complete = (0..index.sheet_count).all(|n| temp.join(format!("{}.jpg", n)).metadata().is_ok_and(|m| m.len() > 0));
-        if !complete || count == 0 {
-            return Err("ffmpeg made fewer sheets than expected".to_string());
-        }
-        std::fs::write(temp.join(INDEX_FILE), serde_json::to_vec(&index).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        let dest = root.join(&key);
-        let _ = std::fs::remove_dir_all(&dest);
-        std::fs::rename(&temp, &dest).map_err(|e| e.to_string())
-    });
-    if made.is_err() {
-        let _ = std::fs::remove_dir_all(&temp);
-    } else {
+    let made = make_set(root, &key, &video, ffmpeg, &temp, limit);
+    let _ = std::fs::remove_dir_all(&temp);
+    if made.is_ok() {
         evict(root, CAP_BYTES, &key);
     }
     made
 }
 
-/// ffmpeg at the lowest priority (`nice`), so playback is not slowed down.
-fn run_ffmpeg(ffmpeg: &str, video: &Path, interval: f64, tile_h: u32, temp: &Path) -> Result<(), String> {
-    let args = ffmpeg_args(video, interval, tile_h, temp);
+fn make_set(root: &Path, key: &str, video: &Path, ffmpeg: &str, temp: &Path, limit: Option<std::time::Duration>) -> Result<(), String> {
+    let mut probe_command = crate::commands::player::sanitized_command(ffmpeg);
+    probe_command.args(["-hide_banner", "-nostdin", "-i"]).arg(video);
+    let probe_log = temp.join("probe.log");
+    run_limited(probe_command, std::time::Duration::from_secs(30), &probe_log)?;
+    let probe = parse_probe(&std::fs::read_to_string(&probe_log).unwrap_or_default()).ok_or("the duration could not be read")?;
+    let interval = interval_for(probe.duration_s);
+    let expected = frame_count(probe.duration_s, interval);
+    let tile_h = tile_height(probe.width, probe.height);
+
+    // ffmpeg at the lowest priority (`nice`), so playback is not slowed down.
+    let sheets_dir = temp.join("sheets");
+    std::fs::create_dir_all(&sheets_dir).map_err(|e| e.to_string())?;
     let mut command = crate::commands::player::sanitized_command("nice");
-    command.args(["-n", "19", ffmpeg]).args(args).stdin(std::process::Stdio::null());
-    let output = command.output().map_err(|e| format!("ffmpeg could not be started: {}", e))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(format!("ffmpeg failed: {}", String::from_utf8_lossy(&output.stderr).lines().last().unwrap_or("")))
+    command.args(["-n", "19", ffmpeg]).args(ffmpeg_args(video, interval, tile_h, &sheets_dir));
+    let log = temp.join("ffmpeg.log");
+    let status = run_limited(command, limit.unwrap_or_else(|| run_limit(probe.duration_s)), &log)?;
+    if !status.success() {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        return Err(format!("ffmpeg failed: {}", text.lines().last().unwrap_or("")));
+    }
+    let present = (0..sheet_count(expected))
+        .take_while(|n| sheets_dir.join(format!("{}.jpg", n)).metadata().is_ok_and(|m| m.len() > 0))
+        .count() as u32;
+    let (count, sheets) = settle_count(expected, present).ok_or("ffmpeg made no sheets")?;
+    let index = ThumbIndex { interval_s: interval, tile_width: TILE_WIDTH, tile_height: tile_h, columns: COLUMNS, rows: ROWS, count, sheet_count: sheets };
+    std::fs::write(sheets_dir.join(INDEX_FILE), serde_json::to_vec(&index).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let dest = root.join(key);
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::rename(&sheets_dir, &dest).map_err(|e| e.to_string())
+}
+
+/// Runs `command` with its stderr in `log`, in a process group of its own that the kernel ends
+/// when Anix exits, and kills the whole group when `limit` passes.
+fn run_limited(mut command: std::process::Command, limit: std::time::Duration, log: &Path) -> Result<std::process::ExitStatus, String> {
+    use std::os::unix::process::CommandExt;
+    let log_file = std::fs::File::create(log).map_err(|e| e.to_string())?;
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(log_file).process_group(0);
+    // SAFETY: only async-signal-safe prctl between fork and exec.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        command.pre_exec(|| {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().map_err(|e| format!("ffmpeg could not be started: {}", e))?;
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if started.elapsed() >= limit => {
+                // The group, so a helper of ffmpeg dies with it.
+                // SAFETY: plain kill(2) on the group this function created.
+                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("ffmpeg took longer than {} s and was stopped", limit.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(e) => return Err(e.to_string()),
+        }
     }
 }
 
@@ -279,6 +338,15 @@ fn jobs() -> std::sync::MutexGuard<'static, HashMap<String, Job>> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Folders of runs that never finished (the app was closed); only called while no run is going.
+fn remove_stale_temp_folders(root: &Path) {
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// True when generation for `video` failed in this run (it is not tried again).
 pub fn failed(video: &Path) -> bool {
     key_for(video).is_some_and(|key| matches!(jobs().get(&key), Some(Job::Failed)))
@@ -292,13 +360,18 @@ pub fn ensure(root: &Path, video: &Path, ffmpeg: Option<&str>) -> Option<ThumbIn
         return Some(index);
     }
     let ffmpeg = ffmpeg?.to_string();
-    if jobs().insert(key.clone(), Job::Running).is_some() {
-        // Running or failed already: put it back as it was.
-        return None;
+    {
+        // Running or failed already: a failed file stays failed for this session.
+        let mut all = jobs();
+        if all.contains_key(&key) {
+            return None;
+        }
+        all.insert(key.clone(), Job::Running);
     }
     let (root, video) = (root.to_path_buf(), video.to_path_buf());
     let spawned = std::thread::Builder::new().name("seek-thumbnails".into()).spawn(move || {
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        remove_stale_temp_folders(&root);
         match generate(&root, &video, &ffmpeg) {
             Ok(()) => {
                 jobs().remove(&key);

@@ -2283,5 +2283,6 @@
   "zoom.keywords": "줌 확대 축소 크기 더 크게 더 작게 글자",
   "undo.undo": "실행 취소",
   "undo.removedFromList": "{title}을(를) 목록에서 제거했습니다",
-  "undo.removedDownload": "다운로드를 제거했습니다: {name}"
+  "undo.removedDownload": "다운로드를 제거했습니다: {name}",
+  "shortcuts.playAlt": "재생 또는 일시정지(보조 키)"
 }

@@ -15,6 +15,12 @@ export const startHistory = (key: string): NavHistory => ({ keys: [key], index: 
 export const canGoBack = (h: NavHistory): boolean => h.index > 0;
 export const canGoForward = (h: NavHistory): boolean => h.index < h.keys.length - 1;
 
+/** Esc in the player: back when the entry before is that anime's page (no second copy of it), else replace. */
+export const leavesByGoingBack = (previousPath: string | undefined, animeId: number): boolean => previousPath === `/detail/${animeId}`;
+
+/** The key of the entry before the current one. */
+export const previousKey = (h: NavHistory): string | undefined => h.keys[h.index - 1];
+
 /** The stack after the router moved to the entry `key`. */
 export function visit(h: NavHistory, key: string, type: NavType): NavHistory {
   if (h.keys[h.index] === key) return h;

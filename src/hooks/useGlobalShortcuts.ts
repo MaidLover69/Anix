@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { hasOpenModal } from '../components/ui/Modal';
 import { useSaveSettings, useSettings } from './useSettings';
 import { useUIStore } from '../stores/uiStore';
@@ -15,13 +15,12 @@ function isEditableTarget(target: EventTarget | null): boolean {
 /** The app's own keys (palette, cheat sheet, back / forward, zoom) and the mouse's back / forward buttons. */
 export function useGlobalShortcuts(): void {
   const navigate = useNavigate();
-  const inPlayer = useLocation().pathname.startsWith('/watch/');
   const settings = useSettings().data;
   const zoom = parseZoom(settings?.ui_zoom);
   const loaded = settings !== undefined;
   const save = useSaveSettings();
-  const latest = useRef({ navigate, inPlayer, zoom, save });
-  latest.current = { navigate, inPlayer, zoom, save };
+  const latest = useRef({ navigate, zoom, save });
+  latest.current = { navigate, zoom, save };
 
   // The saved zoom is the one in force (the bootstrap applied the remembered copy before the first paint).
   useEffect(() => {
@@ -69,9 +68,9 @@ export function useGlobalShortcuts(): void {
       if (e.repeat && !action.id.startsWith('zoom.')) return;
       if (run(action.id)) e.preventDefault();
     };
-    // Mouse back / forward: in the player they stay previous / next episode (the player handles them).
+    // Mouse back / forward; on the video they stay previous / next episode (the player handles them there).
     const onMouse = (e: MouseEvent) => {
-      if ((e.button !== 3 && e.button !== 4) || latest.current.inPlayer) return;
+      if ((e.button !== 3 && e.button !== 4) || (e.target instanceof Element && e.target.closest('[data-player-root]'))) return;
       e.preventDefault();
       if (e.type === 'mouseup' && !hasOpenModal()) latest.current.navigate(e.button === 3 ? -1 : 1);
     };

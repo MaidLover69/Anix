@@ -2723,5 +2723,6 @@
   "zoom.keywords": "تكبير تصغير حجم أكبر أصغر نص",
   "undo.undo": "تراجع",
   "undo.removedFromList": "تمت إزالة {title} من قائمتك",
-  "undo.removedDownload": "تمت إزالة التنزيل: {name}"
+  "undo.removedDownload": "تمت إزالة التنزيل: {name}",
+  "shortcuts.playAlt": "تشغيل أو إيقاف مؤقت (مفتاح بديل)"
 }

@@ -1,5 +1,4 @@
 import React, { Suspense } from 'react';
-import { useNotificationBells } from '../hooks/useSchedule';
 import { HeroBanner } from '../components/HeroBanner';
 import { HorizontalRail } from '../components/HorizontalRail';
 import { Recommendations } from '../components/Recommendations';
@@ -28,7 +27,6 @@ export const Home: React.FC = () => {
   const { data: localHistory } = useContinueWatching();
   const { data: settings } = useSettings();
   const playful = usePlayful();
-  const { data: bells } = useNotificationBells();
   const high = useHighModule();
 
   const continueWatching = localHistory ?? data?.continue_watching ?? [];
@@ -125,11 +123,10 @@ export const Home: React.FC = () => {
         </p>
       )}
 
-      {bells?.some((b) => b.enabled) && (
-        <Suspense fallback={null}>
-          <NewEpisodesRow />
-        </Suspense>
-      )}
+      {/* Empty (renders nothing) unless a switched-on bell has an unwatched aired episode. */}
+      <Suspense fallback={null}>
+        <NewEpisodesRow />
+      </Suspense>
       {order.map(row)}
     </div>
   );

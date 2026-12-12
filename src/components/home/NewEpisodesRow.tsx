@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { CoverThumb } from '../library/CoverThumb';
 import { episodeLabel } from '../library/format';
 import { watchPath } from '../../hooks/watchProgress';
-import { newEpisodeItems, type BellProgress } from '../../lib/homeRows';
+import { newEpisodeItems, type BellProgress } from '../../lib/newEpisodes';
 import { t } from '../../i18n';
 
 const NewEpisodesRow: React.FC = () => {

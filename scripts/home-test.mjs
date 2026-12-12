@@ -6,13 +6,13 @@ import {
   isHomeRowId,
   livePlaylistRow,
   moveHomeRow,
-  newEpisodeItems,
   orderHomeRows,
   removeHomeRow,
   rowKind,
   toggleHiddenRow,
   visibleHomeRows,
 } from '../src/lib/homeRows.ts';
+import { newEpisodeItems } from '../src/lib/newEpisodes.ts';
 import { discoverLink, ruleFromSearch, searchFromRule } from '../src/lib/smartRule.ts';
 
 const FIVE = ['continue', 'because', 'trending', 'popular', 'top_rated'];

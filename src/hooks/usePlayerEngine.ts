@@ -19,6 +19,9 @@ export interface QualityLevel {
 export interface MediaTrackOption {
   id: number;
   label: string;
+  /** The track's language tag and own title, for the menus' names (`lib/tracks.ts`). */
+  lang?: string | null;
+  title?: string | null;
 }
 
 export interface PlayerEngineOptions {
@@ -98,6 +101,8 @@ function toTrackOptions(tracks: MediaPlaylist[]): MediaTrackOption[] {
   return tracks.map((track) => ({
     id: track.id,
     label: track.name || track.lang || t('usePlayerEngine.trackNumber', { number: track.id + 1 }),
+    lang: track.lang,
+    title: track.name,
   }));
 }
 

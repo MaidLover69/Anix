@@ -1868,6 +1868,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         qualityOptions={qualityOptions}
         quality={String(engine.selectedLevel)}
         onQualityChange={(value) => engine.selectLevel(Number(value))}
+        videoRef={videoRef}
         soundMode={extras.soundMode}
         onSoundModeChange={(mode) => {
           extras.setSoundMode(mode);

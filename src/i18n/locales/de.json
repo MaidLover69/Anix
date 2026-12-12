@@ -2389,7 +2389,7 @@
   "undo.removedFromList": "{title} aus deiner Liste entfernt",
   "undo.removedDownload": "Download entfernt: {name}",
   "shortcuts.playAlt": "Wiedergabe/Pause (zweite Taste)",
-  "cornerFrame.label": "Eck-Player",
+  "cornerFrame.label": "Eck-Player: {title}",
   "cornerFrame.play": "Wiedergabe",
   "cornerFrame.pause": "Pause",
   "cornerFrame.expand": "Zurück zum großen Player",

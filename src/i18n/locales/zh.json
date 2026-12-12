@@ -2301,7 +2301,7 @@
   "undo.removedFromList": "已从列表中移除 {title}",
   "undo.removedDownload": "已移除下载：{name}",
   "shortcuts.playAlt": "播放或暂停（备用按键）",
-  "cornerFrame.label": "角落播放器",
+  "cornerFrame.label": "角落播放器: {title}",
   "cornerFrame.play": "播放",
   "cornerFrame.pause": "暂停",
   "cornerFrame.expand": "返回完整播放器",

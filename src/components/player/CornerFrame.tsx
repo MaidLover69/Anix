@@ -173,7 +173,7 @@ export const CornerFrame: React.FC<CornerFrameProps> = ({ children, playing, tit
       ref={rootRef}
       data-corner-frame=""
       role="region"
-      aria-label={`${t('cornerFrame.label')}: ${title}`}
+      aria-label={t('cornerFrame.label', { title })}
       onFocus={onFocusIn}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
@@ -186,12 +186,13 @@ export const CornerFrame: React.FC<CornerFrameProps> = ({ children, playing, tit
         top: box.y,
         width: box.width,
         height: box.height,
+        // Under a dialog: out of sight, clicks and focus, but still mounted so playback goes on.
+        visibility: covered ? 'hidden' : 'visible',
         transition: animate ? 'left 150ms ease-out, top 150ms ease-out, width 150ms ease-out, height 150ms ease-out' : 'none',
       }}
       className={clsx(
         'group z-50 touch-none overflow-hidden rounded-lg border border-border-strong shadow-lg',
-        dragBox ? 'cursor-grabbing' : 'cursor-grab',
-        covered && 'bg-bg-deepest'
+        dragBox ? 'cursor-grabbing' : 'cursor-grab'
       )}
     >
       <div data-player-root="" className="absolute inset-0">

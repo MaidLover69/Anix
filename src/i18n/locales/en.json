@@ -2389,7 +2389,7 @@
   "undo.removedFromList": "Removed {title} from your list",
   "undo.removedDownload": "Removed download: {name}",
   "shortcuts.playAlt": "Play or pause (alternative key)",
-  "cornerFrame.label": "Corner player",
+  "cornerFrame.label": "Corner player: {title}",
   "cornerFrame.play": "Play",
   "cornerFrame.pause": "Pause",
   "cornerFrame.expand": "Back to the full player",

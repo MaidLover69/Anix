@@ -2741,7 +2741,7 @@
   "undo.removedFromList": "تمت إزالة {title} من قائمتك",
   "undo.removedDownload": "تمت إزالة التنزيل: {name}",
   "shortcuts.playAlt": "تشغيل أو إيقاف مؤقت (مفتاح بديل)",
-  "cornerFrame.label": "مشغّل الزاوية",
+  "cornerFrame.label": "مشغّل الزاوية: {title}",
   "cornerFrame.play": "تشغيل",
   "cornerFrame.pause": "إيقاف مؤقت",
   "cornerFrame.expand": "العودة إلى المشغّل الكامل",

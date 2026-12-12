@@ -2301,7 +2301,7 @@
   "undo.removedFromList": "{title}을(를) 목록에서 제거했습니다",
   "undo.removedDownload": "다운로드를 제거했습니다: {name}",
   "shortcuts.playAlt": "재생 또는 일시정지(보조 키)",
-  "cornerFrame.label": "모서리 플레이어",
+  "cornerFrame.label": "모서리 플레이어: {title}",
   "cornerFrame.play": "재생",
   "cornerFrame.pause": "일시정지",
   "cornerFrame.expand": "전체 플레이어로 돌아가기",

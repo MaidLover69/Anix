@@ -2477,7 +2477,7 @@
   "undo.removedFromList": "{title} retiré de ta liste",
   "undo.removedDownload": "Téléchargement retiré : {name}",
   "shortcuts.playAlt": "Lecture ou pause (touche alternative)",
-  "cornerFrame.label": "Lecteur en coin",
+  "cornerFrame.label": "Lecteur en coin: {title}",
   "cornerFrame.play": "Lecture",
   "cornerFrame.pause": "Pause",
   "cornerFrame.expand": "Retour au lecteur complet",

@@ -11,6 +11,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { watchPath } from './watchProgress';
+import { moveCorner, playerCornerPath, playerInCorner } from '../components/player/PlayerHost';
+import { partyFollow } from '../lib/playerDock';
 import { ALIGN_LEAD_MS, DEAD_BAND_MS, hostPositionMs, isBufferedAhead, isNewHostState, needsAlign, pastEnd } from '../lib/watchParty';
 import type { HostSample } from '../lib/watchParty';
 
@@ -123,7 +125,8 @@ function waitFor(target: EventTarget, names: string[], ms: number): Promise<void
 
 /**
  * Takes a guest to the host's episode, from any screen, and back to it when the guest opens
- * another one. Ends a hosted party when the host leaves the player, and any party when the
+ * another one; a guest whose player is in the corner gets the episode there and keeps browsing.
+ * Ends a hosted party when the host leaves the player (the corner still counts), and any party when the
  * window is hidden to the tray: nobody would see it still running.
  */
 export function usePartyFollow() {
@@ -135,16 +138,17 @@ export function usePartyFollow() {
     (load: PartyLoad) => {
       const target = watchPath(load.anime_id, load.episode, load.category, null);
       const now = here.current;
-      const sameEpisode = now.pathname === target.split('?')[0];
-      if (sameEpisode && new URLSearchParams(now.search).get('cat') === load.category) return;
-      navigate(target, { replace: now.pathname.startsWith('/watch/') });
+      const step = partyFollow(now.pathname + now.search, playerCornerPath(), target);
+      if (step.kind === 'corner') moveCorner(target);
+      else if (step.kind === 'route') navigate(target, { replace: step.replace });
     },
     [navigate]
   );
   useEffect(() => onPartyEvent((event) => event.kind === 'load' && follow(event)), [follow]);
   const route = location.pathname + location.search;
   useEffect(() => {
-    const watching = here.current.pathname.startsWith('/watch/');
+    // A player in the corner is still the player: a host there keeps the party.
+    const watching = here.current.pathname.startsWith('/watch/') || playerInCorner();
     invoke<Snapshot>('party_status')
       .then(({ status, load }) => {
         if (status.role === 'host' && !watching) return invoke('party_leave');

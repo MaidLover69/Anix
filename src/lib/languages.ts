@@ -110,6 +110,11 @@ function lookup(candidate: string): string | null {
   return found ? found.code : null;
 }
 
+/** The ISO 639-1 code for a label that is only a language's code or name ("jpn", "Español"), else null. */
+export function exactLanguage(label: string | null | undefined): string | null {
+  return lookup((label ?? '').toLowerCase());
+}
+
 /**
  * The ISO 639-1 code for a language label ("English", "en-US", "Español", "pt-BR",
  * "English [CC]"), or null when it names no known language.

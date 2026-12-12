@@ -426,6 +426,7 @@ export function useMpvEngine({
           label: sub.language || t('useEmbeddedMpv.trackNumber', { number: index + 1 }),
           format: sub.format || 'sub',
           isDefault: !!sub.is_default,
+          lang: sub.language,
         }))
         // A downloaded file's own track already is this language (the side file would repeat it).
         .filter((option) => !(playsFile && duplicatesFileTrack(option.label, tracks))),
@@ -434,12 +435,14 @@ export function useMpvEngine({
         label: trackLabel(t, index),
         format: t.codec ?? 'sub',
         isDefault: !!t.default,
+        lang: t.lang,
+        title: t.title,
       })),
     ],
     [subtitles, tracks, playsFile]
   );
   const audioTracks = useMemo<MediaTrackOption[]>(
-    () => tracks.filter((t) => t.type === 'audio' && t.id !== null).map((t, index) => ({ id: t.id as number, label: trackLabel(t, index) })),
+    () => tracks.filter((t) => t.type === 'audio' && t.id !== null).map((t, index) => ({ id: t.id as number, label: trackLabel(t, index), lang: t.lang, title: t.title })),
     [tracks]
   );
   const audioTrack = tracks.find((t) => t.type === 'audio' && t.selected)?.id ?? -1;

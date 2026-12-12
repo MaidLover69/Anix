@@ -26,6 +26,9 @@ export interface SubtitleOption {
   label: string;
   format: string;
   isDefault: boolean;
+  /** The track's language tag (or an extension's language label) and own title, for the menus' names. */
+  lang?: string | null;
+  title?: string | null;
 }
 
 interface SubtitleTracksOptions {
@@ -90,6 +93,7 @@ export function useSubtitleTracks({
         label: sub.language || t('useSubtitleTracks.trackNumber', { number: index + 1 }),
         format: sub.format || 'vtt',
         isDefault: !!sub.is_default,
+        lang: sub.language,
       })),
       ...localFiles.map((file, index) => ({
         id: `file:${index}`,
@@ -102,6 +106,8 @@ export function useSubtitleTracks({
         label: track.label,
         format: 'hls',
         isDefault: false,
+        lang: track.lang,
+        title: track.title,
       })),
     ],
     [subtitles, localFiles, embeddedTracks]

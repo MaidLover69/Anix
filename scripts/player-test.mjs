@@ -963,3 +963,11 @@ console.log('stall watchdog: ok');
   assert.deepEqual(partyFollow('/detail/9', null, target), { kind: 'route', replace: false }, 'from another page: a new entry');
   assert.deepEqual(partyFollow('/watch/21/4?cat=sub&hint=x', null, target), { kind: 'stay' }, 'already there');
 }
+
+// Corner player (#12): every router move is seen, also between entries hash history keys "default".
+{
+  const { routeMark } = await import('../src/lib/playerDock.ts');
+  assert.notEqual(routeMark('default', '/watch/1/1', '?prov=local'), routeMark('default', '/library', ''), 'reload, then a hash set by hand');
+  assert.notEqual(routeMark('a1', '/library', ''), routeMark('b2', '/library', ''), 'a push to the same page is still a move');
+  assert.equal(routeMark('a1', '/library', ''), routeMark('a1', '/library', ''), 'a re-render is not');
+}

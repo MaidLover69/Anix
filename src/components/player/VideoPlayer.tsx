@@ -14,6 +14,7 @@ import { PauseDetails, PlayerClock } from './PlayerTopBar';
 import { PlayerProgressLine } from './PlayerTimeline';
 import { EpisodeActionsMenu } from '../EpisodeActionsMenu';
 import type { MenuAction } from '../EpisodeActionsMenu';
+import { subtitleSizeFor } from '../../lib/corner';
 import { cycleAbLoop, loopJump, NO_LOOP } from '../../lib/abLoop';
 import type { AbLoop } from '../../lib/abLoop';
 import { nudge, signedSeconds } from '../../lib/playerKeys';
@@ -66,6 +67,7 @@ import { useMpris } from '../../hooks/useMpris';
 import { usePlayerEngine } from '../../hooks/usePlayerEngine';
 import type { PlayerEngine, QualityLevel } from '../../hooks/usePlayerEngine';
 import { usePlayerShortcuts } from '../../hooks/usePlayerShortcuts';
+import type { PlayerShortcutActions } from '../../hooks/usePlayerShortcuts';
 import { useSkipTimes } from '../../hooks/useProviders';
 import { useFunMode, useMemeLevel, useSettings } from '../../hooks/useSettings';
 import { Meme, useHighModule } from '../meme/Meme';
@@ -150,6 +152,10 @@ export interface VideoPlayerProps {
   /** The element shown fullscreen; dialogs are rendered into it. */
   container: HTMLElement | null;
   notify: (message: FeedbackMessage) => void;
+  /** Playing in the corner while the user browses: only the video shows and the player's keys stand down. */
+  corner?: boolean;
+  /** Whether it plays, and how to play or pause it from outside (null once this player is gone). */
+  onPlayback?: (playing: boolean, toggle: (() => void) | null) => void;
 }
 
 interface ExternalPlayerProgress {
@@ -173,6 +179,8 @@ const CHROME_IDLE_MS = 2500;
 const WHEEL_VOLUME_STEP = 0.02;
 /** How often an A-B loop or a looped episode checks the playhead, and how near the end counts as the end. */
 const LOOP_CHECK_MS = 100;
+/** How long the mpv picture follows a moved corner box (its glide is 150 ms). */
+const RECT_FOLLOW_MS = 300;
 const LOOP_END_MARGIN_S = 0.35;
 const SUBTITLE_DELAY_STEP_MS = 100;
 const SUBTITLE_DELAY_LIMIT_MS = 5000;
@@ -264,6 +272,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   overlayOpen,
   container,
   notify,
+  corner = false,
+  onPlayback,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const queryClient = useQueryClient();
@@ -480,6 +490,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   });
 
   const miniPlayer = useMiniPlayer();
+  // The mini-player window and the corner show only the video and the bare minimum.
+  const small = miniPlayer.mini || corner;
   const [pictureInPicture] = useState(() => supportsPictureInPicture(document.createElement('video')));
 
   // Skip times: the provider's own when it sent any, otherwise AniSkip, asked once with the
@@ -588,7 +600,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const endCard = useUpNext({
     videoRef,
     start: upNextPlan?.at ?? null,
-    enabled: upNext !== null && upNextCardOn && !looping && !guest && !miniPlayer.mini && !sleepEpisode && engine.phase === 'ready',
+    enabled: upNext !== null && upNextCardOn && !looping && !guest && !small && !sleepEpisode && engine.phase === 'ready',
     // A post-credits scene: the card waits and the episode's real end goes on.
     auto: upNext?.auto === true && !upNextPlan?.postCredits,
     seconds: upNextSeconds,
@@ -1025,7 +1037,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return () => window.clearInterval(timer);
   }, [abLoop, loopsEpisode, seekTo]);
 
-  usePlayerShortcuts({
+  const shortcutActions: PlayerShortcutActions = {
     toggleSubtitles,
     jumpTo: hostOnly(jumpTo),
     resetSpeed: hostOnly(resetSpeed),
@@ -1073,7 +1085,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     previousEpisode: hostOnly(() => previous?.onClick()),
     skipSegment: hostOnly(skip.active ? skip.skipActive : skip.skipFallback),
     toggleMiniPlayer: miniPlayer.toggle,
-  });
+  };
+
+  // The corner (PlayerHost): what plays, and play/pause for its frame. Panels close there.
+  const playingNow = media.playing || engine.rebuffering;
+  const toggleFromOutside = useRef(hostOnly(engine.togglePlay));
+  toggleFromOutside.current = hostOnly(engine.togglePlay);
+  useEffect(() => {
+    onPlayback?.(playingNow, () => toggleFromOutside.current());
+  }, [onPlayback, playingNow]);
+  useEffect(() => () => onPlayback?.(false, null), [onPlayback]);
+  useEffect(() => {
+    if (!corner) return;
+    setSettingsOpen(false);
+    setSubtitleSettingsOpen(false);
+    setPartyOpen(false);
+    closeMenu();
+  }, [corner, closeMenu]);
 
   // Mouse on the picture. Play/pause is the host's; fullscreen, volume and the menu are the viewer's own.
   const togglePlayFromPicture = hostOnly(engine.togglePlay);
@@ -1192,8 +1220,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, [mpvMedia, notify]);
   useEffect(() => {
     // The web player's default text size is 20 px.
-    if (isMpv) sendMpv({ action: 'set_sub_scale', value: subtitleFontSize / 20 });
-  }, [isMpv, subtitleFontSize]);
+    if (isMpv) sendMpv({ action: 'set_sub_scale', value: subtitleSizeFor(subtitleFontSize, corner) / 20 });
+  }, [isMpv, subtitleFontSize, corner]);
   useEffect(() => {
     if (isMpv) sendMpv({ action: 'set_sub_color', color: subtitleColor });
   }, [isMpv, subtitleColor]);
@@ -1250,11 +1278,28 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const observer = new ResizeObserver(report);
     observer.observe(region);
     window.addEventListener('resize', report);
+    // The corner frame moves without resizing (drag, another corner, its 150 ms glide): follow
+    // style and class changes of the boxes around the player for a moment after each one.
+    let followUntil = 0;
+    let frame = 0;
+    const step = () => {
+      report();
+      frame = performance.now() < followUntil ? requestAnimationFrame(step) : 0;
+    };
+    const moved = new MutationObserver(() => {
+      followUntil = performance.now() + RECT_FOLLOW_MS;
+      if (!frame) frame = requestAnimationFrame(step);
+    });
+    for (let box = root.parentElement; box && box !== document.body; box = box.parentElement) {
+      moved.observe(box, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
     return () => {
       observer.disconnect();
+      moved.disconnect();
+      if (frame) cancelAnimationFrame(frame);
       window.removeEventListener('resize', report);
     };
-  }, [isMpv, subtitleRaise, chrome.visible, miniPlayer.mini]);
+  }, [isMpv, subtitleRaise, chrome.visible, miniPlayer.mini, corner]);
 
   const qualityOptions = useMemo(
     () => qualityMenu(engine.levels, engine.activeLevel),
@@ -1419,7 +1464,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           {...pictureProps}
           style={extras.videoStyle}
           className={`anilili-video h-full w-full bg-black ${objectFitClass(screenFit)} ${
-            chrome.visible ? 'anilili-chrome-visible' : ''
+            chrome.visible && !corner ? 'anilili-chrome-visible' : ''
           }`}
         >
           {webSubtitles.trackSrc && (
@@ -1452,7 +1497,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       <style>{`
-        ${cueRule({ fontSize: subtitleFontSize, color: subtitleColor, background: subtitleBackground, fontFamily: fontFamilyCss(subtitleFont) })}
+        ${cueRule({ fontSize: subtitleSizeFor(subtitleFontSize, corner), color: subtitleColor, background: subtitleBackground, fontFamily: fontFamilyCss(subtitleFont) })}
         /* Subtitles are laid out against the bottom of the cue area, so shortening it raises
            them: by the chosen height, and at least above the control bar while it shows. */
         .anilili-video::-webkit-media-text-track-container {
@@ -1498,7 +1543,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         )
       )}
 
-      {stuck && !failed && !miniPlayer.mini && (
+      {stuck && !failed && !small && (
         <div
           role="status"
           // The player root is ltr for its controls; this sentence and its buttons follow the UI language.
@@ -1539,7 +1584,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
       )}
 
-      {skip.active && !failed && !miniPlayer.mini && !guest && (
+      {skip.active && !failed && !small && !guest && (
         <div className={`absolute right-6 z-20 flex items-center gap-1 ${endCard.shown ? 'bottom-[17.5rem]' : 'bottom-28'}`}>
           <button
             type="button"
@@ -1594,7 +1639,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           ? t(SKIP_ANNOUNCE_KEY[skip.active.kind])
           : ''}
       </span>
-      {!skip.active && skip.fallbackShown && !failed && !miniPlayer.mini && !guest && (
+      {!skip.active && skip.fallbackShown && !failed && !small && !guest && (
         <button
           type="button"
           onClick={skip.skipFallback}
@@ -1617,7 +1662,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         />
       )}
 
-      {!guest && !miniPlayer.mini && (
+      {!guest && !small && (
         <ResumeToast
           videoRef={videoRef}
           savedSeconds={start.time}
@@ -1626,7 +1671,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         />
       )}
 
-      {pausedLong && !panelOpen && !miniPlayer.mini && (
+      {pausedLong && !panelOpen && !small && (
         <PauseDetails
           title={animeTitle}
           episode={episodeNumber}
@@ -1651,7 +1696,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           next={guest ? null : next}
           onExit={miniPlayer.exit}
         />
-      ) : (
+      ) : corner ? null : (
         <>
           <PlayerTopBar title={animeTitle} meta={metaLine} onBack={onBack} visible={chrome.visible}>
             <SleepChip timer={sleepTimer} onCancel={clearSleepTimer} />
@@ -1727,8 +1772,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           />
         </>
       )}
+      {!corner && <PlayerKeys actions={shortcutActions} />}
 
-      {extras.statsOpen && !miniPlayer.mini && (
+      {extras.statsOpen && !small && (
         <StatsOverlay
           engine={engineKind}
           videoRef={videoRef}
@@ -1737,9 +1783,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onClose={extras.toggleStats}
         />
       )}
-      {!miniPlayer.mini && <ScreenshotToast savedAt={extras.savedAt} onOpenFolder={extras.openShotFolder} onDismiss={extras.dismissSaved} />}
+      {!small && <ScreenshotToast savedAt={extras.savedAt} onOpenFolder={extras.openShotFolder} onDismiss={extras.dismissSaved} />}
 
-      {progressLine && !chrome.visible && !miniPlayer.mini && !failed && !loading && <PlayerProgressLine videoRef={videoRef} />}
+      {progressLine && !chrome.visible && !small && !failed && !loading && <PlayerProgressLine videoRef={videoRef} />}
 
       {menu && (
         <EpisodeActionsMenu
@@ -1829,6 +1875,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       />
     </div>
   );
+};
+
+/** The player's keys, mounted only while they may act (not in the corner, where the page is being browsed). */
+const PlayerKeys: React.FC<{ actions: PlayerShortcutActions }> = ({ actions }) => {
+  usePlayerShortcuts(actions);
+  return null;
 };
 
 interface SubtitleTrackProps {

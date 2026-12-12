@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { PlayerPlaylistDrawer } from '../components/PlayerPlaylistDrawer';
 import { ServerSelectDialog } from '../components/ServerSelectDialog';
 import { PlayerFeedback } from '../components/player/PlayerFeedback';
@@ -11,6 +12,11 @@ import { PlayerStatus } from '../components/player/PlayerStatus';
 import type { PlayerStatusAction, ProviderChip } from '../components/player/PlayerStatus';
 import { PlayerTopBar } from '../components/player/PlayerTopBar';
 import { VideoPlayer } from '../components/player/VideoPlayer';
+import { CornerFrame } from '../components/player/CornerFrame';
+import { dockPlayer, playerNode } from '../components/player/PlayerHost';
+import type { PlayerHostLink } from '../components/player/PlayerHost';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+import type { DockSession } from '../lib/playerDock';
 import { useEmbeddedMpvStatus } from '../hooks/useEmbeddedMpv';
 import { noPluginsDetail, noPluginsTitle } from '../components/NoPluginsNotice';
 import { sameEpisode } from '../components/player/format';
@@ -27,7 +33,7 @@ import { useFranchiseOrder } from '../hooks/useFranchise';
 import { useEpisodeProgressList, useWatchedEpisodes } from '../hooks/useLibrary';
 import { useSiteVerification } from '../hooks/useSiteVerification';
 import { PLUGIN_SETTINGS_PATH, useStreamingProviders } from '../hooks/usePlugins';
-import { AUTO_PROVIDER, DEFAULT_SETTINGS, useFunMode, useMemeLevel, useSettings } from '../hooks/useSettings';
+import { AUTO_PROVIDER, DEFAULT_SETTINGS, useFunMode, useMemeLevel, usePlayful, useSettings } from '../hooks/useSettings';
 import { watchPath } from '../hooks/watchProgress';
 import { useStreamProxyBase } from '../lib/streamProxy';
 import { describeStream, sourceLabel } from '../lib/languages';
@@ -139,13 +145,15 @@ const SequelProbe: React.FC<{ anilistId: number; details: AnimeDetails; onFound:
   return null;
 };
 
+/**
+ * The Watch screen. The player itself is kept by `PlayerHost` in the app shell and moved into this
+ * box, so it can go on playing in a corner when the screen goes (#12).
+ */
 export const Watch: React.FC = () => {
   const { id, episodeNum } = useParams<{ id: string; episodeNum: string }>();
   const navigate = useNavigate();
-  const anilistId = parseAnimeId(id);
-  const episodeNumber = parseEpisodeNumber(episodeNum);
 
-  if (anilistId === null || episodeNumber === null) {
+  if (parseAnimeId(id) === null || parseEpisodeNumber(episodeNum) === null) {
     return (
       <div className="dark-scope relative h-full w-full overflow-hidden bg-black">
         <PlayerStatus
@@ -158,12 +166,73 @@ export const Watch: React.FC = () => {
     );
   }
 
-  return <WatchSession anilistId={anilistId} episodeNumber={episodeNumber} />;
+  return <div ref={dockPlayer} className="h-full w-full" />;
+};
+
+interface PlayerSessionProps {
+  session: DockSession;
+  playing: boolean;
+  link: PlayerHostLink;
+  onTogglePlay: () => void;
+  onExpand: () => void;
+}
+
+/**
+ * The session `PlayerHost` keeps: rendered into the host element, which sits in the Watch
+ * screen's box or, in the corner, in the corner frame's. In the corner the player is inert: the
+ * frame's own buttons play, pause, close and expand it, and the player's keys stand down.
+ */
+export const PlayerSession: React.FC<PlayerSessionProps> = ({ session, playing, link, onTogglePlay, onExpand }) => {
+  const [pathname, query = ''] = session.path.split('?');
+  const [, , id, episodeNum] = pathname.split('/');
+  const anilistId = parseAnimeId(id);
+  const episodeNumber = parseEpisodeNumber(episodeNum);
+  const playful = usePlayful();
+  const details = useAnimeDetails(anilistId).data;
+  const node = playerNode();
+  useLayoutEffect(() => {
+    node.toggleAttribute('inert', link.corner);
+  }, [node, link.corner]);
+
+  if (anilistId === null || episodeNumber === null) return null;
+  const title = details?.title?.english || details?.title?.userPreferred || details?.title?.romaji || '';
+  return (
+    <>
+      {createPortal(
+        <ErrorBoundary resetKey={pathname} playful={playful}>
+          <WatchSession
+            key={session.generation}
+            anilistId={anilistId}
+            episodeNumber={episodeNumber}
+            pathname={pathname}
+            search={query}
+            link={link}
+          />
+        </ErrorBoundary>,
+        node
+      )}
+      {link.corner && (
+        <CornerFrame
+          playing={playing}
+          title={title ? t('videoPlayer.titleWithEpisode', { title, number: episodeNumber }) : t('common.episodeNumber', { number: episodeNumber })}
+          onTogglePlay={onTogglePlay}
+          onClose={link.close}
+          onExpand={onExpand}
+        >
+          <div ref={dockPlayer} className="h-full w-full" />
+        </CornerFrame>
+      )}
+    </>
+  );
 };
 
 interface WatchSessionProps {
   anilistId: number;
   episodeNumber: number;
+  /** The session's own place (the router's while docked; the corner keeps its own). */
+  pathname: string;
+  search: string;
+  link: PlayerHostLink;
 }
 
 /**
@@ -171,9 +240,20 @@ interface WatchSessionProps {
  * resolving it, moving between episodes, and the dialogs. The element rendered here is the
  * one shown fullscreen, so it outlives the per-episode `VideoPlayer` inside it.
  */
-const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber }) => {
+const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSession({ anilistId, episodeNumber, pathname, search, link }) {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const corner = link.corner;
+  // Moves within the session go through the host: the tab follows while docked, only the corner otherwise.
+  const hostNavigate = link.navigate;
+  const closeSession = link.close;
+  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
+  const setSearchParams = useCallback(
+    (update: (prev: URLSearchParams) => URLSearchParams) => {
+      const params = update(new URLSearchParams(search)).toString();
+      hostNavigate(params ? `${pathname}?${params}` : pathname);
+    },
+    [hostNavigate, pathname, search]
+  );
 
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(container);
@@ -185,6 +265,15 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
 
   const [serversOpen, setServersOpen] = useState(false);
   const [episodesOpen, setEpisodesOpen] = useState(false);
+  // The corner shows only the video: no dialog or drawer of the screen, no fullscreen.
+  const fullscreenNow = useRef(isFullscreen);
+  fullscreenNow.current = isFullscreen;
+  useEffect(() => {
+    if (!corner) return;
+    setServersOpen(false);
+    setEpisodesOpen(false);
+    if (fullscreenNow.current) toggleFullscreen();
+  }, [corner, toggleFullscreen]);
 
   const settingsQuery = useSettings();
   // The Flatpak cannot start mpv or VLC, so "External player" plays here instead.
@@ -515,24 +604,25 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
       // Within the same title the server serving now is the next episode's default (a hint, not a pick).
       const sameAudio = (target.category ?? category) === category;
       const hint = target.anilistId === anilistId && !localRequested && sameAudio ? servingProvider : null;
-      navigate(watchPath(target.anilistId, target.episode, target.category ?? category, provider, hint ?? 'auto'), {
-        replace: true,
-      });
+      hostNavigate(watchPath(target.anilistId, target.episode, target.category ?? category, provider, hint ?? 'auto'));
     },
-    [anilistId, category, routeProvider, servingProvider, localRequested, navigate]
+    [anilistId, category, routeProvider, servingProvider, localRequested, hostNavigate]
   );
 
+  // In the corner the tab is another page: Back there only ends playback.
   const handleBack = useCallback(() => {
-    if (canBack(useTabsStore.getState().state)) goBack();
+    if (corner) closeSession();
+    else if (canBack(useTabsStore.getState().state)) goBack();
     else navigate(`/detail/${anilistId}`, { replace: true });
-  }, [anilistId, navigate]);
+  }, [anilistId, navigate, corner, closeSession]);
 
   // Esc with nothing left to close: the anime's page (the same unmount as Back, so the resume point is saved).
   const handleLeave = useCallback(() => {
+    if (corner) closeSession();
     // Back to the anime's page when it is the entry before, so it is not in the history twice.
-    if (leavesByGoingBack(previousPath(), anilistId)) goBack();
+    else if (leavesByGoingBack(previousPath(), anilistId)) goBack();
     else navigate(`/detail/${anilistId}`, { replace: true });
-  }, [anilistId, navigate]);
+  }, [anilistId, navigate, corner, closeSession]);
 
   const setRouteChoice = useCallback(
     (nextCategory: Category, provider: string) => {
@@ -542,8 +632,7 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
           params.set('cat', nextCategory);
           params.set('prov', provider);
           return params;
-        },
-        { replace: true }
+        }
       );
     },
     [setSearchParams]
@@ -726,7 +815,7 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
         auto: false,
         play: () => {
           continuingRef.current = true;
-          navigate(watchPath(sequel.id, 1, category, null, 'auto'), { replace: true });
+          hostNavigate(watchPath(sequel.id, 1, category, null, 'auto'));
         },
       };
     }
@@ -932,6 +1021,8 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
           skipModes={skipModes}
           fallbackSeconds={fallbackSecondsFor(fallbackMap, anilistId)}
           externalPlayer={settings.external_player === 'vlc' ? 'vlc' : 'mpv'}
+          corner={corner}
+          onPlayback={link.report}
           engineKind={useMpv ? 'mpv' : 'web'}
           onEngineFail={handleMpvFail}
           // Waits for the desktop status, so the Flatpak never tries to start mpv or VLC.
@@ -958,11 +1049,13 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
         />
       ) : (
         <>
-          <PlayerTopBar
-            title={animeTitle || (detailsQuery.isError ? t('watch.anime') : t('common.loading'))}
-            meta={metaLine}
-            onBack={handleBack}
-          />
+          {!corner && (
+            <PlayerTopBar
+              title={animeTitle || (detailsQuery.isError ? t('watch.anime') : t('common.loading'))}
+              meta={metaLine}
+              onBack={handleBack}
+            />
+          )}
           {status}
         </>
       )}
@@ -1048,4 +1141,4 @@ const WatchSession: React.FC<WatchSessionProps> = ({ anilistId, episodeNumber })
       />
     </div>
   );
-};
+});

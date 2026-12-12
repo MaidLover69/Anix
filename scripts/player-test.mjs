@@ -951,3 +951,15 @@ console.log('stall watchdog: ok');
   assert.deepEqual(nextDock(corner, at('/watch/99/1')), { path: '/watch/99/1', corner: false, generation: 2 });
   assert.deepEqual(nextDock(corner, at('/watch/21/4?cat=sub')), { path: '/watch/21/4?cat=sub', corner: false, generation: 2 }, 'another episode of the same title');
 }
+
+// Corner player (#12): a watch party guest follows the host into the corner, not back to Watch.
+{
+  const { partyFollow } = await import('../src/lib/playerDock.ts');
+  const target = '/watch/21/4?cat=sub&prov=auto';
+  assert.deepEqual(partyFollow('/detail/9', '/watch/21/3?cat=sub&prov=x', target), { kind: 'corner' }, 'corner: its episode changes, the tab stays');
+  assert.deepEqual(partyFollow('/detail/9', '/watch/21/4?cat=sub&prov=x', target), { kind: 'stay' }, 'corner already on it');
+  assert.deepEqual(partyFollow('/detail/9', '/watch/21/4?cat=dub', target), { kind: 'corner' }, 'other audio');
+  assert.deepEqual(partyFollow('/watch/21/3?cat=sub', null, target), { kind: 'route', replace: true }, 'from Watch: replaced');
+  assert.deepEqual(partyFollow('/detail/9', null, target), { kind: 'route', replace: false }, 'from another page: a new entry');
+  assert.deepEqual(partyFollow('/watch/21/4?cat=sub&hint=x', null, target), { kind: 'stay' }, 'already there');
+}

@@ -12,13 +12,14 @@ Anix is a Linux desktop app for anime. It has:
 - an airing schedule with release notifications and reminders
 - a local library (scanned files matched to titles)
 - downloads
-- a player (embedded libmpv, or a web player)
+- a player (embedded libmpv, or a web player), which can keep playing in a corner while you browse
+- a command line, `anix --cli` (watch, download and manage from a terminal; `dev` testing tools)
 
 Streaming sources are not built in. They come from **extensions**: JavaScript files the user adds
 from extension repositories (see [Extensions](#extensions)). The extensions live in a separate
 repository (`../plugins`, which has its own `AGENTS.md`).
 
-- Version 1.4.4, identifier `io.anix.app`, licence MIT.
+- Version 1.5.0, identifier `io.anix.app`, licence MIT.
 - Public site: https://anix-linux.vercel.app (download page, extension list, `version.json` for update checks).
 - The app was first called **Anilili**. Old names still work and must keep working: `ANILILI_*`
   env vars, the `$anilili` plugin global, `anilili://` links, and old data folders (migrated by
@@ -49,14 +50,18 @@ React/TS UI (src/)  ──invoke()──▶  Tauri 2 commands (src-tauri/src/com
 |---|---|
 | `src/main.tsx`, `App.tsx`, `router.tsx` | Entry (imports `theme/bootstrap.ts` first), app shell keyed on locale, routes + deep links + global hotkeys |
 | `src/screens/` | Home, Discover, Detail, Watch, Library, Schedule, Downloads, Notifications, Settings |
-| `src/components/` | Shared UI: `ui/`, `player/`, `library/`, `schedule/`, `settings/`, `setup/` (first-run dialog) |
+| `src/components/` | Shared UI: `ui/`, `player/`, `library/`, `schedule/`, `settings/`, `setup/` (first-run dialog), `TabStrip.tsx` (tabs in the title bar), `VerifyLinkDialog.tsx` (confirm for `anix://verify/<id>`) |
+| `src/components/player/PlayerHost.tsx`, `CornerFrame.tsx` | The playback session in the app shell (outlives the Watch screen) and the corner player's frame (see UI › Corner player) |
 | `src/hooks/` | One `useX.ts` per backend area (`invoke` + react-query) |
-| `src/stores/` | zustand stores (`playerStore.ts`, `uiStore.ts`) |
-| `src/lib/` | Pure helpers (`errorCodes.ts`, `languages.ts`, `streamProxy.ts`, `version.ts`, …) |
+| `src/stores/` | zustand stores (`playerStore.ts`, `uiStore.ts`, `tabsStore.ts`) |
+| `src/lib/` | Pure helpers (`errorCodes.ts`, `languages.ts`, `streamProxy.ts`, `version.ts`, …); also `tabs.ts`, `session.ts`, `startRoute.ts` (tabs, last session), `shortcuts.ts` / `shortcutsFull.ts` (key registry), `zoom.ts` / `zoomApply.ts` (UI zoom), `removalQueue.ts` (Undo toast), `playerDock.ts` / `corner.ts` (where the player is, corner geometry), `seekThumbs.ts` / `thumbPoll.ts` (seek-bar previews), `mpvResume.ts`, `finale.ts` |
 | `src/theme/` | `themes.ts`, `themes.css`, `accent.ts`, `bootstrap.ts`, `global.css` |
 | `src/i18n/` | `core.ts` (pure rules), `index.ts` (`t`, `tn`, React side), `locales/*.json` |
 | `src/types/` | Shared TS types (`AppSettings` in `index.ts`) |
 | `src-tauri/src/lib.rs` | Module list, logging, Tauri builder, `generate_handler!` |
+| `src-tauri/src/cli/` | `anix --cli`, dispatched by `main.rs` before Tauri starts (no window): `args.rs` (hand-written parser and help), `out.rs` (text/JSON, exit codes), `pick.rs` (numbered or fzf pickers), `session.rs` / `watch.rs` / `episodes.rs` (the watch flow), `new_episodes.rs`, `download.rs`, `mark.rs`, `ext.rs`, `schedule.rs`, `bell.rs`, `completions.rs`; `dev/` holds the testing tools (see [Testing and debugging](#testing-and-debugging-with-anix---cli-dev)) |
+| `src-tauri/src/headless.rs`, `profile.rs` | The app's state without a window (for `--background` and `--cli`); `--profile <dir>` / `ANIX_PROFILE` |
+| `src-tauri/src/system/webview_privacy.rs`, `system/second_launch.rs` | Camera and microphone refused in every webview; whether another Anix owns the single-instance name on the session bus (works in a Flatpak) |
 | `src-tauri/src/commands/` | Tauri commands, one file per area |
 | `src-tauri/src/catalogue/` | Multi-source catalogue, fallbacks, circuit breaker, id mapping, schedule |
 | `src-tauri/src/plugins/` | Extension runtime: `registry.rs`, `engine.rs`, `net.rs`, `prelude.js`, `provider.rs`, `health.rs` |
@@ -73,9 +78,9 @@ React/TS UI (src/)  ──invoke()──▶  Tauri 2 commands (src-tauri/src/com
 | `src-tauri/src/error.rs` | `AppError` and stable error codes (mirrored in `src/lib/errorCodes.ts`) |
 | `src-tauri/src/i18n.rs` | Backend-shown text (notifications, tray, reminders, file pickers, play-failure headline, fatal dialogs) |
 | `src-tauri/tests/` | Integration tests, `*_support/` helpers, `fixtures/` |
-| `src-tauri/examples/plugin_run.rs` | CLI to run one extension in the real runtime |
+| `src-tauri/examples/plugin_run.rs` | CLI to run one extension in the real runtime; a thin wrapper over `cli/dev/plugin_run.rs`, shared with `anix --cli dev ext` |
 | `src-tauri/resources/` | Anime4K shaders, hardware-decoding self-test clip |
-| `scripts/` | `build-appimage.sh`, `build-libmpv-lgpl.sh`, `i18n-check.mjs`, `i18n-test.mjs`, `player-test.mjs` (embedded mpv stand-in and the player's pure rules in `src/lib/`: up next, skip modes, sleep timer, A-B loop, subtitle style and lines, show choices (audio, subtitle, delay and speed per show, kept in the player store), …), `history-test.mjs` (when a visit counts as watch history; which episodes a bulk download queues), `routes-test.mjs` (accepted anime ids, deep links and episode numbers; anime-page scores; the Meme mode level of older settings and the High line catalogue), `home-test.mjs` (Home rows and smart-collection rules), `removal-queue-test.mjs` (removals that wait for an Undo toast: `src/lib/removalQueue.ts`, `src/hooks/useRemovalUndo.ts`) and `memes-unpack-test.mjs`, all run by `i18n:test`; `memes-unpack.mjs` (meme pack, run by `dev`/`build`) |
+| `scripts/` | `build-appimage.sh`, `build-libmpv-lgpl.sh`, `i18n-check.mjs`, `i18n-test.mjs`, `player-test.mjs` (embedded mpv stand-in and the player's pure rules in `src/lib/`: up next, skip modes, sleep timer, A-B loop, subtitle style and lines, show choices (audio, subtitle, delay and speed per show, kept in the player store), …), `history-test.mjs` (when a visit counts as watch history; which episodes a bulk download queues), `routes-test.mjs` (accepted anime ids, deep links and episode numbers; anime-page scores; the Meme mode level of older settings and the High line catalogue), `home-test.mjs` (Home rows and smart-collection rules), `removal-queue-test.mjs` (removals that wait for an Undo toast: `src/lib/removalQueue.ts`, `src/hooks/useRemovalUndo.ts`), `corner-test.mjs` (corner player geometry), `mpv-resume-test.mjs` (where the next stream starts after a failed one), `nav-test.mjs` (shortcut registry, back / forward history, zoom steps), `tabs-test.mjs` (tab model and tab keys), `session-test.mjs` ("On start, open: Last session"), `zoom-test.mjs` (zoom limits by window width, seek-preview polling) and `memes-unpack-test.mjs`, all run by `i18n:test` (the player's docking rules and seek-preview tiles are in `player-test.mjs`); `memes-unpack.mjs` (meme pack, run by `dev`/`build`) |
 | `THIRD-PARTY-NOTICES.md` | Bundled components and licences |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | Contributor docs and forms. Keep them in step with the rules here |
 | `docs/` | Gitignored and out of date (describes an older stack). Do not trust or copy it. |
@@ -86,7 +91,7 @@ The checkout path may contain spaces. Quote it in every command.
 
 Requirements: Node ≥ 22.6 (the i18n scripts use `--experimental-strip-types`), a current stable
 Rust toolchain, and the Tauri 2 Linux system libraries (WebKitGTK 4.1, GTK 3). Optional:
-system `libmpv.so.2` for the embedded player in debug builds, and `ffmpeg` for downloads.
+system `libmpv.so.2` for the embedded player in debug builds, and `ffmpeg` for downloads and seek-bar previews.
 
 | Purpose | Command (from the repo root) |
 |---|---|
@@ -175,6 +180,7 @@ Read [CONSTRAINTS.md](CONSTRAINTS.md) before you write code. It holds the qualit
 - **Shortcuts:** every key is an action in the registry, `src/lib/shortcuts.ts` (the app's own keys; loaded at start) and `src/lib/shortcutsFull.ts` (the player's keys, validation, conflicts; loaded with the player, Settings and the cheat sheet). Handlers (`hooks/useGlobalShortcuts.ts`, `hooks/usePlayerShortcuts.ts`) look keys up there, so a new key is a new registry entry with its label key, never a literal `e.key` check. The user's changes are `settings.shortcuts`.
 - **Tabs:** `src/lib/tabs.ts` (pure model: one back / forward stack per tab, max 10; also the router glue and the link-click rule) and `src/stores/tabsStore.ts` (zustand; `getSnapshot`, `restore`, `subscribe`) sit behind the one router; only the active tab is mounted. Back, forward, tab switches and Esc-in-player go through the store (`goBack`, `goForward`), never `navigate(-1)`, so they stay in the tab; a tab switch replace-navigates with the entry id in `state`, so the scroll comes back even on the same page. Ctrl+click / middle-click on an in-app link opens a background tab (`useGlobalShortcuts.ts`). Ctrl+1–9 is the one fixed registry row `tabs.jump`; its handler is resolved by `resolveGlobalKey` in `shortcuts.ts` (the typed digit, numpad, or the digit key's position when nothing is bound to what it types, so AZERTY works and Ctrl+- stays zoom), and `conflictsFor` / `workingOverrides` keep Ctrl+1…9 from being rebound. Mouse back / forward are the app's everywhere except inside `[data-player-root]` (the video and the player's side panels), where they never leave the page.
 - **Start page:** Settings › System › "On start, open" (`start_page`: `home` default, or `last_session`). `last_session` saves `tabsStore.getSnapshot()` to localStorage `anix.session.v1` (debounced, flushed on pagehide; inside the `--profile` folder) and `useSessionRestore` restores it once, never in safe mode (`embedded_mpv_status.safe_mode`), after an engine-restart route (`lib/startRoute.ts`) or with a deep link.
+- **Corner player:** one persistent player node. `PlayerHost` (rendered in `router.tsx` after `.ui-app`, as its sibling) owns the playback session and moves that one element between the Watch screen's box (`dockPlayer`) and `CornerFrame`, so the same `<video>`/hls.js or embedded-mpv stand-in keeps playing; never re-render the player into another node. Where it is (docked, corner, gone) is decided by `lib/playerDock.ts`; the geometry is `lib/corner.ts` (logical corners, so RTL mirrors). Settings › Playback `corner_player` (default on). For embedded mpv the frame sets `html.mpv-corner` and `--corner-x/-y/-w/-h`, and `global.css` masks `.ui-app` with a hole over the box (which is why the frame must sit outside `.ui-app`). While a dialog is open the frame is hidden (`visibility`) and sets `html[data-corner-covered]`, which closes the hole so the opaque page hides the mpv picture. In the corner the player's keys are not mounted (`PlayerKeys`), so the page being browsed keeps its keys.
 - **Keyboard and screen readers:** every control must be reachable and usable with the keyboard and show a visible focus ring (`:focus-visible` styles exist). Use real `<button>`s and links, `aria-label` on icon-only buttons, and dialog/listbox/menu roles with focus handling like `components/ui/Modal.tsx`.
 - **Layouts:** the UI must work at the 960 px minimum window width and at wide sizes (content is capped at `max-w-[1600px]` in `router.tsx`). The UI must also work in RTL (`ar`).
 

@@ -5,14 +5,21 @@ import { useSaveSettings } from '../../hooks/useSettings';
 import { useShortcutOverrides } from '../../hooks/useShortcuts';
 import { comboOf, effectiveCombo, type Scope, type ShortcutAction } from '../../lib/shortcuts';
 import { ACTIONS, workingOverrides, conflictsFor, formatCombo, validCombo, resetAll, resetBinding, setBinding } from '../../lib/shortcutsFull';
-import { t, type TKey } from '../../i18n';
+import { t, locale, type TKey } from '../../i18n';
 
 const GROUPS: { scope: Scope; title: TKey }[] = [
   { scope: 'global', title: 'hotkeyCheatSheet.app' },
   { scope: 'player', title: 'hotkeyCheatSheet.player' },
 ];
 
-const nameOf = (a: ShortcutAction) => `${t(a.settingsLabel ?? a.label)}${a.sign ? ` (${a.sign})` : ''}`;
+const nameOf = (a: ShortcutAction) => {
+  const name = t(a.settingsLabel ?? a.label);
+  return a.sign ? t('shortcuts.nameWithSign', { name, sign: a.sign }) : name;
+};
+
+// Intl.ListFormat is in the webview but not in this project's TypeScript lib.
+type ListFormatCtor = new (locale: string, options: { type: 'conjunction' }) => { format(items: string[]): string };
+const listOf = (items: string[]) => new (Intl as unknown as { ListFormat: ListFormatCtor }).ListFormat(locale(), { type: 'conjunction' }).format(items);
 
 const KEYCAP_CLASS =
   'flex h-8 min-w-24 items-center justify-center gap-1 rounded-md border border-border-strong bg-bg-input px-2 text-xs text-text-primary cursor-pointer transition-colors hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500';
@@ -47,7 +54,7 @@ export const ShortcutsSection: React.FC = () => {
     // Not stored while another action has the key: it would not work, and this list shows what works.
     const clashes = conflictsFor(action.id, combo, overrides);
     swallowKeyUp.current = e.key === ' ';
-    if (clashes.length) setProblem({ id: action.id, text: t('shortcuts.conflict', { actions: clashes.map(nameOf).join(', ') }) });
+    if (clashes.length) setProblem({ id: action.id, text: t('shortcuts.conflict', { actions: listOf(clashes.map(nameOf)) }) });
     else {
       change(setBinding(overrides, action.id, combo));
       setProblem(null);

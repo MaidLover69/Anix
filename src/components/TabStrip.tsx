@@ -29,6 +29,8 @@ function useTabTitle(path: string): string {
   return t(SCREEN_NAMES[path.split('?')[0]] ?? 'sidebar.home');
 }
 
+const CLOSE_HINT_ID = 'tab-close-hint';
+
 const ICON_BUTTON =
   'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-sm text-text-muted cursor-pointer transition-colors hover:bg-ink/10 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500';
 
@@ -46,6 +48,11 @@ const Tab: React.FC<{ index: number; path: string; active: boolean; count: numbe
   }, [active]);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const to = tabKeyTarget(e.key, getComputedStyle(e.currentTarget).direction === 'rtl', index, count);
+    if (e.key === 'Delete') {
+      e.preventDefault();
+      closeTab(index);
+      return;
+    }
     if (to < 0) return;
     e.preventDefault();
     onKeyMove(to);
@@ -53,6 +60,7 @@ const Tab: React.FC<{ index: number; path: string; active: boolean; count: numbe
   return (
     <div
       ref={ref}
+      role="presentation"
       className={clsx(
         'flex h-6 min-w-[5.5rem] max-w-[11rem] flex-1 items-center rounded-md transition-colors',
         active ? 'bg-accent-tint text-accent-300' : 'text-text-secondary hover:bg-ink/5 hover:text-text-primary'
@@ -66,12 +74,19 @@ const Tab: React.FC<{ index: number; path: string; active: boolean; count: numbe
         data-tab-index={index}
         onClick={() => switchTab(index)}
         onKeyDown={onKeyDown}
+        // Middle-click closes, as in a browser; the key way is Delete (also Ctrl+W), told by the hint below.
+        onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+        onAuxClick={(e) => {
+          if (e.button === 1) closeTab(index);
+        }}
+        aria-describedby={CLOSE_HINT_ID}
         title={title}
         className="h-full min-w-0 flex-1 truncate rounded-md px-2 text-start text-xs font-medium cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500"
       >
         <span dir="auto">{title}</span>
       </button>
-      <button type="button" aria-label={t('tabs.closeNamed', { title })} title={t('tabs.closeTab')} onClick={() => closeTab(index)} className={ICON_BUTTON}>
+      {/* Mouse-only: the tablist holds tabs alone, so this is out of the tab order and the accessibility tree. */}
+      <button type="button" tabIndex={-1} aria-hidden="true" title={t('tabs.closeTab')} onClick={() => closeTab(index)} className={ICON_BUTTON}>
         <X aria-hidden="true" className="h-3 w-3" />
       </button>
     </div>
@@ -89,6 +104,10 @@ export const TabStrip: React.FC = () => {
   return (
     <div data-tauri-drag-region className="mx-1 flex min-w-0 flex-1 items-center gap-1">
       {tabs.length > 1 && (
+        <>
+        <span id={CLOSE_HINT_ID} className="sr-only">
+          {t('tabs.closeHint')}
+        </span>
         <div
           ref={listRef}
           role="tablist"
@@ -99,6 +118,7 @@ export const TabStrip: React.FC = () => {
             <Tab key={tab.stack[0].id} index={i} path={tab.stack[tab.index].path} active={i === active} count={tabs.length} onKeyMove={move} />
           ))}
         </div>
+        </>
       )}
       <button type="button" aria-label={t('tabs.new')} title={t('tabs.new')} onClick={() => openTab()} className={ICON_BUTTON}>
         <Plus aria-hidden="true" className="h-3.5 w-3.5" />

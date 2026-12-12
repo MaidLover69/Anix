@@ -21,6 +21,7 @@ import { UpdateDialog } from './components/UpdateDialog';
 import { EngineConfirmDialog } from './components/player/EngineConfirmDialog';
 import { FastDrawingConfirmDialog } from './components/FastDrawingConfirmDialog';
 import { CommandPalette } from './components/CommandPalette';
+import { PlayerHost } from './components/player/PlayerHost';
 import { Button } from './components/ui/Button';
 import { EmptyState } from './components/ui/EmptyState';
 import { usePluginEvents } from './hooks/usePlugins';
@@ -203,6 +204,7 @@ const AppLayout: React.FC = () => {
   });
 
   return (
+    <>
     <div className="ui-app flex h-screen w-screen flex-col overflow-hidden bg-bg-page text-text-primary select-none">
       <TitleBar />
       <OfflineBanner />
@@ -257,6 +259,9 @@ const AppLayout: React.FC = () => {
         </React.Suspense>
       )}
     </div>
+    {/* The playback session outlives the Watch screen; its corner frame sits outside `.ui-app`, whose mask has a hole for embedded mpv there. */}
+    <PlayerHost />
+    </>
   );
 };
 

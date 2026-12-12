@@ -258,6 +258,16 @@ export const PlayerEngineSettings: React.FC<PlayerEngineSettingsProps> = ({ sett
           </div>
         )}
       </Row>
+      <Row label={t('playerEngineSettings.cornerPlayer')} hint={t('playerEngineSettings.cornerPlayerHint')}>
+        {({ labelId, hintId }) => (
+          <Switch
+            aria-labelledby={labelId}
+            aria-describedby={hintId}
+            checked={settings.corner_player !== false}
+            onChange={(checked) => onChange('corner_player', checked)}
+          />
+        )}
+      </Row>
     </>
   );
 };

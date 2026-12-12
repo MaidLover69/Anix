@@ -560,6 +560,8 @@ export interface AppSettings {
   ui_zoom?: number;
   /** Settings › System: the screen Anix opens on start. Unknown values mean Home. */
   start_page?: 'home' | 'last_session';
+  /** Settings › Player: keep playing in a corner of the window when leaving the player (default on). */
+  corner_player?: boolean;
   /** Settings › Appearance: clock times in 12 or 24 hours, or as the system writes them. */
   time_format?: TimeFormat;
   /** Settings › Appearance: an anime's art behind the app (`null`: none). */

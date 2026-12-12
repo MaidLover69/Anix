@@ -97,6 +97,29 @@ html.mpv-video .ui-app > .ui-titlebar {
   background-color: rgb(var(--bg-page));
 }
 
+/* Corner player (components/player/CornerFrame.tsx): embedded mpv plays in a small box over an
+   opaque page. CornerFrame sets html.mpv-corner and --corner-x/-y/-w/-h while mounted; the page
+   (.ui-app, which the frame is NOT inside) gets a hole where the box is, so only that box shows
+   mpv. Scrolling is untouched. A dialog open over the corner sets html[data-corner-covered],
+   which closes the hole, so the opaque page hides the picture. */
+html.mpv-video.mpv-corner .ui-app {
+  background-color: rgb(var(--bg-page)) !important;
+  -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+  mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+  -webkit-mask-size: 100% 100%, var(--corner-w, 0px) var(--corner-h, 0px);
+  mask-size: 100% 100%, var(--corner-w, 0px) var(--corner-h, 0px);
+  -webkit-mask-position: 0 0, var(--corner-x, 0px) var(--corner-y, 0px);
+  mask-position: 0 0, var(--corner-x, 0px) var(--corner-y, 0px);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+html.mpv-video.mpv-corner[data-corner-covered] .ui-app {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
 /* Player fullscreen (hooks/useFullscreen.ts): the window is fullscreen, the player covers it and
    nothing else is painted, as in browser fullscreen. */
 .app-fullscreen {

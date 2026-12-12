@@ -1227,6 +1227,8 @@
   "playerEngineSettings.selfTestNotRun": "Ainda não executado (roda uma vez em segundo plano enquanto nada está sendo reproduzido).",
   "playerEngineSettings.selfTestPassed": "Aprovado em {date}: a decodificação completa pela GPU está liberada, e o mpv a usa nos formatos que seu driver de vídeo suporta.",
   "playerEngineSettings.unknownError": "erro desconhecido",
+  "playerEngineSettings.cornerPlayer": "Continuar a reproduzir num canto quando saio do player",
+  "playerEngineSettings.cornerPlayerHint": "Ao abrir outra página, o vídeo continua numa caixa pequena num canto da janela. Arraste-a para outro canto ou use os botões.",
   "playerInput.copyFailed": "Não foi possível copiar para a área de transferência",
   "playerInput.ending": "Ending",
   "playerInput.jumpedTo": "Saltou para {percent} %",
@@ -2474,5 +2476,11 @@
   "undo.undo": "Desfazer",
   "undo.removedFromList": "{title} removido da sua lista",
   "undo.removedDownload": "Download removido: {name}",
-  "shortcuts.playAlt": "Reproduzir ou pausar (tecla alternativa)"
+  "shortcuts.playAlt": "Reproduzir ou pausar (tecla alternativa)",
+  "cornerFrame.label": "Player no canto",
+  "cornerFrame.play": "Reproduzir",
+  "cornerFrame.pause": "Pausar",
+  "cornerFrame.expand": "Voltar ao player completo",
+  "cornerFrame.nextCorner": "Mover para o próximo canto",
+  "cornerFrame.close": "Fechar o player no canto"
 }

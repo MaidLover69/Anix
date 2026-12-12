@@ -1263,6 +1263,8 @@
   "playerEngineSettings.selfTestNotRun": "Ещё не запускался (запускается один раз в фоне, когда ничего не воспроизводится).",
   "playerEngineSettings.selfTestPassed": "Пройден {date}: полное декодирование на GPU разрешено, и mpv использует его для форматов, которые поддерживает ваш графический драйвер.",
   "playerEngineSettings.unknownError": "неизвестная ошибка",
+  "playerEngineSettings.cornerPlayer": "Продолжать воспроизведение в углу, когда я ухожу из плеера",
+  "playerEngineSettings.cornerPlayerHint": "При переходе на другую страницу видео продолжается в небольшом окошке в углу. Перетащите его в другой угол или используйте кнопки.",
   "playerInput.copyFailed": "Не удалось скопировать в буфер обмена",
   "playerInput.ending": "Эндинг",
   "playerInput.jumpedTo": "Переход на {percent} %",
@@ -2562,5 +2564,11 @@
   "undo.undo": "Отменить",
   "undo.removedFromList": "{title} удалено из вашего списка",
   "undo.removedDownload": "Загрузка удалена: {name}",
-  "shortcuts.playAlt": "Воспроизведение или пауза (запасная клавиша)"
+  "shortcuts.playAlt": "Воспроизведение или пауза (запасная клавиша)",
+  "cornerFrame.label": "Плеер в углу",
+  "cornerFrame.play": "Воспроизвести",
+  "cornerFrame.pause": "Пауза",
+  "cornerFrame.expand": "Вернуться к полному плееру",
+  "cornerFrame.nextCorner": "Переместить в следующий угол",
+  "cornerFrame.close": "Закрыть плеер в углу"
 }

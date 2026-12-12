@@ -1155,6 +1155,8 @@
   "playerEngineSettings.selfTestNotRun": "尚未运行（会在没有播放时于后台运行一次）。",
   "playerEngineSettings.selfTestPassed": "{date} 已通过：允许完整 GPU 解码，mpv 会对你的显卡驱动支持的格式使用它。",
   "playerEngineSettings.unknownError": "未知错误",
+  "playerEngineSettings.cornerPlayer": "离开播放器时在角落继续播放",
+  "playerEngineSettings.cornerPlayerHint": "打开其他页面时，视频会在窗口角落的小框中继续播放。可拖到其他角落，或使用其按钮。",
   "playerInput.copyFailed": "无法复制到剪贴板",
   "playerInput.ending": "片尾曲",
   "playerInput.jumpedTo": "已跳到 {percent} %",
@@ -2298,5 +2300,11 @@
   "undo.undo": "撤销",
   "undo.removedFromList": "已从列表中移除 {title}",
   "undo.removedDownload": "已移除下载：{name}",
-  "shortcuts.playAlt": "播放或暂停（备用按键）"
+  "shortcuts.playAlt": "播放或暂停（备用按键）",
+  "cornerFrame.label": "角落播放器",
+  "cornerFrame.play": "播放",
+  "cornerFrame.pause": "暂停",
+  "cornerFrame.expand": "返回完整播放器",
+  "cornerFrame.nextCorner": "移到下一个角落",
+  "cornerFrame.close": "关闭角落播放器"
 }

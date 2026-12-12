@@ -40,8 +40,8 @@ fn dev(args: &[&str]) -> Dev {
 fn dev_ext_commands_parse() {
     assert_eq!(dev(&["dev", "ext", "list"]), Dev::ExtList);
     assert_eq!(
-        dev(&["dev", "ext", "test", "miruro", "One Piece", "1"]),
-        Dev::ExtTest { target: "miruro".into(), title: "One Piece".into(), episode: 1.0, dub: false, allow_local: false }
+        dev(&["dev", "ext", "test", "sample-ext", "One Piece", "1"]),
+        Dev::ExtTest { target: "sample-ext".into(), title: "One Piece".into(), episode: 1.0, dub: false, allow_local: false }
     );
     assert_eq!(
         dev(&["dev", "ext", "test", "./manifest.json", "Frieren", "2.5", "--dub", "--allow-local"]),
@@ -58,10 +58,10 @@ fn dev_ext_usage_errors() {
         &["dev", "ext"][..],
         &["dev", "ext", "nope"],
         &["dev", "ext", "list", "extra"],
-        &["dev", "ext", "test", "miruro"],
-        &["dev", "ext", "test", "miruro", "One Piece"],
-        &["dev", "ext", "test", "miruro", "One Piece", "one"],
-        &["dev", "ext", "test", "miruro", "One Piece", "1", "--bogus"],
+        &["dev", "ext", "test", "sample-ext"],
+        &["dev", "ext", "test", "sample-ext", "One Piece"],
+        &["dev", "ext", "test", "sample-ext", "One Piece", "one"],
+        &["dev", "ext", "test", "sample-ext", "One Piece", "1", "--bogus"],
         &["dev", "ext", "health", "--jobs", "0"],
         &["dev", "ext", "health", "--jobs", "many"],
         &["dev", "ext", "health", "--jobs"],
@@ -415,7 +415,7 @@ fn installed_extension_runs_refuse_outside_a_scratch_profile() {
     let profile = home.join("plain");
     std::fs::create_dir_all(&profile).unwrap();
     let before = tree(&profile);
-    for args in [&["dev", "ext", "health"][..], &["dev", "ext", "test", "miruro", "x", "1"]] {
+    for args in [&["dev", "ext", "health"][..], &["dev", "ext", "test", "sample-ext", "x", "1"]] {
         let mut full = vec!["--cli", "--profile", profile.to_str().unwrap()];
         full.extend_from_slice(args);
         let out = anix(&home, &full);

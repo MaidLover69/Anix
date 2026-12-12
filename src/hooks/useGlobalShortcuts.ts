@@ -5,8 +5,10 @@ import { useUIStore } from '../stores/uiStore';
 import { activeOverrides, resolveGlobalKey } from '../lib/shortcuts';
 import { closeTab, cycleTab, goBack, goForward, openTab, tabByKey, useTabsStore } from '../stores/tabsStore';
 import { linkTabTarget, mouseNavDecision } from '../lib/tabs';
-import { parseZoom, stepZoom, DEFAULT_ZOOM } from '../lib/zoom';
+import { parseZoom, stepZoom, maxZoomFor, effectiveZoom, DEFAULT_ZOOM } from '../lib/zoom';
 import { applyZoom } from '../lib/zoomApply';
+
+const ZOOM_SAVE_DELAY_MS = 400;
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -22,15 +24,41 @@ export function useGlobalShortcuts(): void {
   const latest = useRef({ zoom, save });
   latest.current = { zoom, save };
 
-  // The saved zoom is the one in force (the bootstrap applied the remembered copy before the first paint).
+  // `applied` is what the webview shows now; at 100 % the window is `innerWidth` wide, so the width at any zoom follows from it.
+  const applied = useRef(DEFAULT_ZOOM);
+  const maxNow = () => maxZoomFor((window.innerWidth * applied.current) / 100);
+  const show = (saved: number, force = false) => {
+    const shown = effectiveZoom(saved, maxNow());
+    if (shown === applied.current && !force) return;
+    applied.current = shown;
+    applyZoom(shown);
+  };
+
+  // The saved zoom is the one in force (the bootstrap applied the remembered copy before the first paint),
+  // held down while the window is too narrow for it; the saved choice itself is never overwritten.
   useEffect(() => {
-    if (loaded) applyZoom(zoom);
+    if (!loaded) return;
+    show(zoom, true); // the bootstrap's remembered copy may differ from the saved value
+    const onResize = () => show(latest.current.zoom);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, [loaded, zoom]);
 
   useEffect(() => {
+    let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    let pending: number | null = null;
+    const flush = () => {
+      clearTimeout(saveTimer);
+      if (pending !== null) latest.current.save.mutate({ ui_zoom: pending });
+      pending = null;
+    };
     const setZoom = (percent: number) => {
+      if (percent === latest.current.zoom) return; // already at the limit: a held key must not save again
       latest.current.zoom = percent; // a held key steps again before the saved value comes back
-      latest.current.save.mutate({ ui_zoom: percent });
+      show(percent);
+      pending = percent;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flush, ZOOM_SAVE_DELAY_MS);
     };
     const run = (id: string, ui = useUIStore.getState()): boolean => {
       switch (id) {
@@ -59,7 +87,7 @@ export function useGlobalShortcuts(): void {
           return true;
         case 'zoom.in':
         case 'zoom.out':
-          setZoom(stepZoom(latest.current.zoom, id === 'zoom.in' ? 1 : -1));
+          setZoom(stepZoom(latest.current.zoom, id === 'zoom.in' ? 1 : -1, maxNow()));
           return true;
         case 'zoom.reset':
           setZoom(DEFAULT_ZOOM);
@@ -109,6 +137,7 @@ export function useGlobalShortcuts(): void {
     window.addEventListener('keydown', onKeyDown);
     for (const type of ['mousedown', 'mouseup', 'auxclick'] as const) window.addEventListener(type, onMouse);
     return () => {
+      flush();
       document.removeEventListener('click', onLinkClick, true);
       document.removeEventListener('auxclick', onLinkClick, true);
       document.removeEventListener('mousedown', onMiddleDown, true);

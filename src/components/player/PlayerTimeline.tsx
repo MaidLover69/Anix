@@ -44,7 +44,7 @@ export const PlayerTimeline: React.FC<PlayerTimelineProps> = React.memo(({ video
   const [scrub, setScrub] = useState<number | null>(null);
   // The file the player has open (the stream address for the web player and for embedded mpv alike).
   const [src, setSrc] = useState('');
-  const thumbs = useSeekThumbs(src);
+  const thumbs = useSeekThumbs(src, duration);
 
   useEffect(() => {
     const video = videoRef.current;

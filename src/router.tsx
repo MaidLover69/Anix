@@ -74,7 +74,7 @@ const AppLayout: React.FC = () => {
   // The layout lives as long as the app, so plugin state stays current on every screen.
   usePluginEvents();
   // A watch party guest goes wherever the host's episode is.
-  usePartyFollow();
+  const partyCheck = usePartyFollow();
 
   const commandPaletteOpen = useUIStore((s) => s.commandPaletteOpen);
   const playful = usePlayful();
@@ -264,7 +264,7 @@ const AppLayout: React.FC = () => {
       )}
     </div>
     {/* The playback session outlives the Watch screen; its corner frame sits outside `.ui-app`, whose mask has a hole for embedded mpv there. */}
-    <PlayerHost />
+    <PlayerHost onClosed={partyCheck} />
     </>
   );
 };

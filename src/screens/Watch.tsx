@@ -1067,7 +1067,9 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       )}
 
       <StillWatchingDialog
-        isOpen={asking !== null}
+        // In the corner the episode stops at its end and the question waits for Expand: a dialog
+        // inside the inert corner could be neither seen nor answered, and would hold the app's keys.
+        isOpen={asking !== null && !corner}
         label={asking?.label ?? ''}
         onContinue={() => {
           const target = asking;
@@ -1080,7 +1082,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       />
 
       <PlayerPlaylistDrawer
-        isOpen={episodesOpen}
+        isOpen={episodesOpen && !corner}
         onClose={() => setEpisodesOpen(false)}
         episodes={episodes}
         watchedEpisodes={watchedEpisodes}
@@ -1117,7 +1119,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       />
 
       <ServerSelectDialog
-        isOpen={serversOpen}
+        isOpen={serversOpen && !corner}
         onClose={() => setServersOpen(false)}
         anilistId={anilistId}
         animeTitle={animeTitle}

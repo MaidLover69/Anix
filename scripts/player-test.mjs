@@ -928,8 +928,10 @@ console.log('stall watchdog: ok');
   assert.equal(watchPathOf('/watch/abc/3', ''), null, 'not an anime id');
   assert.equal(watchPathOf('/watch/21/x', ''), null, 'not an episode');
   assert.equal(watchPathOf('/detail/21', ''), null);
+  assert.equal(watchPathOf('/watch/21/3/', '?cat=sub'), '/watch/21/3?cat=sub', 'one trailing slash, as the router allows');
+  assert.equal(watchPathOf('/watch/21/3//', ''), null, 'not two');
 
-  const at = (watchPath, playing = true, cornerAllowed = true) => ({ watchPath, playing, cornerAllowed });
+  const at = (watchPath, playing = true, cornerAllowed = true, pushed = true) => ({ watchPath, playing, cornerAllowed, pushed });
   const docked = nextDock(null, at('/watch/21/3?cat=sub'));
   assert.deepEqual(docked, { path: '/watch/21/3?cat=sub', corner: false, generation: 1 }, 'opening Watch docks a new session');
   assert.equal(nextDock(null, at(null)), null, 'nothing plays on other pages');
@@ -939,7 +941,7 @@ console.log('stall watchdog: ok');
 
   // Leaving Watch: the corner only while playing and allowed; otherwise playback stops as before.
   const corner = nextDock(docked, at(null));
-  assert.deepEqual(corner, { ...docked, corner: true }, 'leaving while playing goes to the corner');
+  assert.deepEqual(corner, { ...docked, corner: true, from: '/watch/21/3' }, 'leaving while playing goes to the corner');
   assert.equal(nextDock(docked, at(null, false)), null, 'leaving while paused or loading stops');
   assert.equal(nextDock(docked, at(null, true, false)), null, 'the setting is off: leaving stops');
 
@@ -950,6 +952,16 @@ console.log('stall watchdog: ok');
   // Another episode opened from the catalogue starts a new player, as opening Watch did.
   assert.deepEqual(nextDock(corner, at('/watch/99/1')), { path: '/watch/99/1', corner: false, generation: 2 });
   assert.deepEqual(nextDock(corner, at('/watch/21/4?cat=sub')), { path: '/watch/21/4?cat=sub', corner: false, generation: 2 }, 'another episode of the same title');
+
+  // The corner moved on (auto-advance, party follow, server) while the tab still names the page it left.
+  const advanced = { ...corner, path: '/watch/21/4?cat=sub' };
+  const back = (path) => at(path, false, true, false);
+  assert.deepEqual(nextDock(advanced, back('/watch/21/3?cat=sub')), { path: '/watch/21/4?cat=sub', corner: false, generation: 1 }, 'Back to the page it left: same player, its episode');
+  assert.deepEqual(nextDock(advanced, at('/watch/21/3?cat=sub')), { path: '/watch/21/3?cat=sub', corner: false, generation: 2 }, 'that episode opened anew from a link: a new player');
+  assert.deepEqual(nextDock(advanced, at('/watch/21/4?cat=sub')), { path: '/watch/21/4?cat=sub', corner: false, generation: 1 }, 'Expand: its own episode');
+  assert.deepEqual(nextDock(advanced, back('/watch/21/5')), { path: '/watch/21/5', corner: false, generation: 2 }, 'Back to another Watch page: a new player');
+  const again = nextDock(nextDock(advanced, back('/watch/21/3?cat=sub')), at(null));
+  assert.equal(again.from, '/watch/21/4', 'leaving again remembers the newer page');
 }
 
 // Corner player (#12): a watch party guest follows the host into the corner, not back to Watch.

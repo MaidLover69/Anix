@@ -135,11 +135,11 @@ fn play_by_title_takes_an_episode_list() {
 #[test]
 fn play_takes_every_option() {
     let all = opts(ok(&[
-        "play", "frieren", "-e", "all", "--dub", "--player", "vlc", "--ext", "miruro", "--first", "--yes", "--no-fzf",
+        "play", "frieren", "-e", "all", "--dub", "--player", "vlc", "--ext", "sample-ext", "--first", "--yes", "--no-fzf",
     ]));
     assert_eq!(
         all,
-        WatchOpts { dub: true, player: Some(PlayerChoice::Vlc), ext: Some("miruro".into()), first: true, mark: Mark::Yes, no_fzf: true }
+        WatchOpts { dub: true, player: Some(PlayerChoice::Vlc), ext: Some("sample-ext".into()), first: true, mark: Mark::Yes, no_fzf: true }
     );
     assert_eq!(opts(ok(&["play", "x", "--player", "print", "--no"])).mark, Mark::No);
     assert_eq!(opts(ok(&["play", "x", "--player", "mpv"])).player, Some(PlayerChoice::Mpv));
@@ -433,8 +433,8 @@ use anix_lib::cli::args::{top_commands, Bell, Ext, Range, Shell};
 fn ext_subcommands_parse_to_their_commands() {
     assert_eq!(ok(&["ext", "list"]).command, Command::Ext(Ext::List));
     assert!(ok(&["ext", "list", "--json"]).json);
-    assert_eq!(ok(&["ext", "on", "animepahe"]).command, Command::Ext(Ext::On("animepahe".into())));
-    assert_eq!(ok(&["ext", "off", "animepahe"]).command, Command::Ext(Ext::Off("animepahe".into())));
+    assert_eq!(ok(&["ext", "on", "other-ext"]).command, Command::Ext(Ext::On("other-ext".into())));
+    assert_eq!(ok(&["ext", "off", "other-ext"]).command, Command::Ext(Ext::Off("other-ext".into())));
     assert_eq!(ok(&["ext", "refresh"]).command, Command::Ext(Ext::Refresh));
     assert_eq!(ok(&["ext", "add", "https://example.org/index.json"]).command, Command::Ext(Ext::Add("https://example.org/index.json".into())));
     assert_eq!(ok(&["ext", "remove", "x"]).command, Command::Ext(Ext::Remove("x".into())));

@@ -1,0 +1,97 @@
+/**
+ * The playback session, kept in the app shell so it can outlive the Watch screen (#12). The
+ * player is rendered into one host element (`playerNode`), and that element is moved between the
+ * Watch screen's box (`dockPlayer`) and the corner frame. Moving the element, not re-rendering into
+ * another one, keeps the same `<video>` and hls.js (or embedded-mpv stand-in) playing: React would
+ * remount everything under a portal whose target changes. Both moves happen in one commit, so the
+ * element is never out of the page when the browser checks whether to pause it.
+ */
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useSettings } from '../../hooks/useSettings';
+import { nextDock, watchPathOf } from '../../lib/playerDock';
+import type { DockSession } from '../../lib/playerDock';
+
+// The player's code loads with the Watch screen, not at start.
+const PlayerSession = React.lazy(() => import('../../screens/Watch').then((m) => ({ default: m.PlayerSession })));
+
+let node: HTMLDivElement | null = null;
+let inCorner = false;
+
+/** True while the session plays in the corner (a watch party host is still in the player then). */
+export const playerInCorner = (): boolean => inCorner;
+
+/** The one element the player is rendered into. */
+export function playerNode(): HTMLDivElement {
+  if (!node) {
+    node = document.createElement('div');
+    node.className = 'h-full w-full';
+  }
+  return node;
+}
+
+/** Ref for a box the player shows in (the Watch screen, the corner): moves the player into it. */
+export function dockPlayer(box: HTMLElement | null): void {
+  if (box) box.appendChild(playerNode());
+}
+
+/** What the session tells the host and asks of it. */
+export interface PlayerHostLink {
+  corner: boolean;
+  /** Moves the session to another episode or choice: the tab follows when docked, only the corner otherwise. */
+  navigate: (path: string) => void;
+  /** Stops playback (progress is saved as the player unmounts). */
+  close: () => void;
+  /** The player reports whether it plays, and how to play or pause it (null once it is gone). */
+  report: (playing: boolean, toggle: (() => void) | null) => void;
+}
+
+export const PlayerHost: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const cornerAllowed = useSettings().data?.corner_player ?? true;
+  const [playing, setPlaying] = useState(false);
+  const toggle = useRef<(() => void) | null>(null);
+  const [session, setSession] = useState<DockSession | null>(null);
+
+  // Follows the router in the same render, so the player is moved in the commit that removes
+  // the Watch screen (a later commit could leave the video out of the page for a moment).
+  const [seenKey, setSeenKey] = useState<string | null>(null);
+  if (location.key !== seenKey) {
+    setSeenKey(location.key);
+    setSession(nextDock(session, { watchPath: watchPathOf(location.pathname, location.search), playing, cornerAllowed }));
+  }
+
+  const corner = session?.corner ?? false;
+  const cornerRef = useRef(corner);
+  cornerRef.current = corner;
+  useLayoutEffect(() => {
+    inCorner = corner;
+  }, [corner]);
+  const hostNavigate = useCallback(
+    (path: string) => {
+      if (cornerRef.current) setSession((s) => s && { ...s, path });
+      else navigate(path, { replace: true });
+    },
+    [navigate]
+  );
+  const close = useCallback(() => setSession(null), []);
+  const report = useCallback((now: boolean, fn: (() => void) | null) => {
+    toggle.current = fn;
+    setPlaying(now);
+  }, []);
+  // Stable between play and pause, so the session is not rendered again for them.
+  const link = useMemo<PlayerHostLink>(() => ({ corner, navigate: hostNavigate, close, report }), [corner, hostNavigate, close, report]);
+  const togglePlay = useCallback(() => toggle.current?.(), []);
+  // Back to the full player: the corner's episode in the current tab, as a new page of its history.
+  const expand = useCallback(() => {
+    if (session) navigate(session.path);
+  }, [session, navigate]);
+
+  if (!session) return null;
+  return (
+    <React.Suspense fallback={null}>
+      <PlayerSession session={session} playing={playing} link={link} onTogglePlay={togglePlay} onExpand={expand} />
+    </React.Suspense>
+  );
+};

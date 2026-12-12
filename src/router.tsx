@@ -20,7 +20,6 @@ import { AuthDialog } from './components/AuthDialog';
 import { UpdateDialog } from './components/UpdateDialog';
 import { EngineConfirmDialog } from './components/player/EngineConfirmDialog';
 import { FastDrawingConfirmDialog } from './components/FastDrawingConfirmDialog';
-import { CommandPalette } from './components/CommandPalette';
 import { PlayerHost } from './components/player/PlayerHost';
 import { Button } from './components/ui/Button';
 import { EmptyState } from './components/ui/EmptyState';
@@ -53,6 +52,10 @@ const Notifications = React.lazy(() =>
 // The shortcut list loads when it is first opened.
 const HotkeyCheatSheet = React.lazy(() =>
   import('./components/HotkeyCheatSheet').then((m) => ({ default: m.HotkeyCheatSheet })),
+);
+// The command palette loads when it is first opened (it mounts its body only while open anyway).
+const CommandPalette = React.lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
 );
 const Downloads = React.lazy(() => import('./screens/Downloads').then((m) => ({ default: m.Downloads })));
 const BulkDownloadDialog = React.lazy(() =>
@@ -249,10 +252,11 @@ const AppLayout: React.FC = () => {
       <EngineConfirmDialog />
       <FastDrawingConfirmDialog />
       <VerifyLinkDialog target={verifyTarget} onOpen={openVerify} onCancel={finishVerify} />
-      <CommandPalette
-        isOpen={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
-      />
+      {commandPaletteOpen && (
+        <React.Suspense fallback={null}>
+          <CommandPalette isOpen onClose={() => setCommandPaletteOpen(false)} />
+        </React.Suspense>
+      )}
       {hotkeyCheatSheetOpen && (
         <React.Suspense fallback={null}>
           <HotkeyCheatSheet isOpen onClose={() => setHotkeyCheatSheetOpen(false)} />

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { MpvMedia } from '../components/player/mpvMedia';
@@ -20,62 +19,11 @@ import { normalizeLanguage } from '../lib/languages';
 import { avoidSignsSongs } from '../lib/signsSongs';
 import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../lib/mpvSubtitles';
 import { startAfterFailure } from '../lib/mpvResume';
+import { EVENT } from './useEmbeddedMpvStatus';
 
-/** The hidden hardware decoding self-test's stored result. */
-export interface HwdecSelfTest {
-  ok: boolean;
-  driver: string;
-  mpv: string;
-  app: string;
-  /** Unix seconds. */
-  at: number;
-}
-
-/** `embedded_mpv_status`: whether the embedded player runs, and what the backend knows. */
-export interface EmbeddedMpvStatus {
-  requested: boolean;
-  available: boolean;
-  error: string | null;
-  /** `error` is only a system package without libmpv: no notice, Settings still shows it. */
-  quiet: boolean;
-  /** "Is the video player showing correctly?" must be asked now. */
-  ask_confirm: boolean;
-  /** Why the web player is used although embedded mpv was chosen before. */
-  reason: string | null;
-  /** mpv's `hwdec` value in use. */
-  hwdec: string;
-  selftest: HwdecSelfTest | null;
-  running_engine: 'mpv' | 'web';
-  /** This run started in safe mode. */
-  safe_mode: boolean;
-}
-
-export const MPV_STATUS_KEY = ['embeddedMpvStatus'] as const;
-
-export function useEmbeddedMpvStatus() {
-  const queryClient = useQueryClient();
-  // The backend reports changes (self-test done, hwdec switched, answer stored).
-  useEffect(() => {
-    let stop: (() => void) | undefined;
-    let cancelled = false;
-    listen<MpvEvent>(EVENT, ({ payload }) => {
-      if (payload.kind === 'status' || payload.kind === 'hwdec_fallback') {
-        queryClient.invalidateQueries({ queryKey: MPV_STATUS_KEY });
-      }
-    }).then((fn) => (cancelled ? fn() : (stop = fn)));
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, [queryClient]);
-  return useQuery<EmbeddedMpvStatus>({
-    queryKey: MPV_STATUS_KEY,
-    queryFn: () => invoke<EmbeddedMpvStatus>('embedded_mpv_status'),
-    // The GL layer can still fail after start-up, so ask again on every mount.
-    staleTime: 0,
-    retry: false,
-  });
-}
+// The status hook lives on its own so the start-up file does not carry the whole mpv engine.
+export { MPV_STATUS_KEY, useEmbeddedMpvStatus } from './useEmbeddedMpvStatus';
+export type { EmbeddedMpvStatus, HwdecSelfTest } from './useEmbeddedMpvStatus';
 
 /** The only requests the backend accepts (see `embedded_mpv::Action`). */
 export type MpvAction =
@@ -171,7 +119,6 @@ export interface MpvTrack {
 
 export type MpvEnd = { reason: 'eof' } | { reason: 'error'; error: string };
 
-const EVENT = 'embedded-mpv';
 
 export type MpvEvent =
   | { kind: 'property'; name: string; value: number | boolean | null }

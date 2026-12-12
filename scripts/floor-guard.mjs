@@ -3,7 +3,9 @@
 //   node scripts/floor-guard.mjs [--base <ref>]     (default base: origin/main)
 // Exit 0 clean, 1 at least one floor violation, 2 the guard could not run (never read as clean).
 // Looks at added and removed lines from the merge base to the working tree, untracked files included.
+// With a dist/ build present it also fails a main JS chunk larger than CONSTRAINTS.md allows.
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 
 const base = (() => {
   const i = process.argv.indexOf('--base');
@@ -157,6 +159,24 @@ for (const r of removedRules) {
   }
   if (verdict) flag(verdict, r.file, r.text + '  ->  ' + a.text);
 }
+
+// The main JS chunk against the "Main JS chunk" row of CONSTRAINTS.md, when a build left dist/ behind
+// (CI builds before this step; locally run `npm run build` first). The entry is the script dist/index.html loads.
+const chunkLimit = (() => {
+  let text;
+  try { text = readFileSync('CONSTRAINTS.md', 'utf8'); } catch { return null; }
+  const row = text.split('\n').find((l) => /^\|\s*Main JS chunk\b/.test(l));
+  const n = row && /(\d+)\s*bytes/.exec(row.split('|')[2] ?? '');
+  return n ? Number(n[1]) : null;
+})();
+if (existsSync('dist/index.html')) {
+  const entry = /<script[^>]*\bsrc="\.?\/?(assets\/index-[^"]+\.js)"/.exec(readFileSync('dist/index.html', 'utf8'))?.[1];
+  if (!entry || !existsSync('dist/' + entry)) bail('dist/index.html names no main chunk under dist/assets/');
+  if (chunkLimit === null) bail('CONSTRAINTS.md has no "Main JS chunk" row with a number of bytes');
+  const size = statSync('dist/' + entry).size;
+  console.log(`floor-guard: main chunk dist/${entry} is ${size} bytes (limit ${chunkLimit})`);
+  if (size > chunkLimit) flag('chunk-grown', 'dist/' + entry, `${size} bytes, over the ${chunkLimit} in CONSTRAINTS.md`);
+} else console.log('floor-guard: no dist/ build, main chunk not measured (run `npm run build` first)');
 
 // An exception row added in this change (Id | Date | Rule | Reason | Owner) lets through this change's
 // findings of the guard rule its Rule cell names. It is printed so a reviewer sees it; a malformed one fails.

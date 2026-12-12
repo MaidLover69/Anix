@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getCurrent } from '@tauri-apps/plugin-deep-link';
 import { useSettings } from './useSettings';
-import { useEmbeddedMpvStatus } from './useEmbeddedMpv';
+import { useEmbeddedMpvStatus } from './useEmbeddedMpvStatus';
 import { getSnapshot, openTab, restore, subscribe } from '../stores/tabsStore';
 import { mayOverwrite, parseSession, parseStartPage, planStart, SESSION_KEY, sessionWrite } from '../lib/session';
 import { isAppRoute, settleRoute, takeStartRoute } from '../lib/startRoute';

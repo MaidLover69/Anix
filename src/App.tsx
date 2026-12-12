@@ -3,9 +3,14 @@ import { RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { router } from './router';
 import { useThemeSync } from './hooks/useTheme';
-import { useSettings } from './hooks/useSettings';
-import { SetupDialog } from './components/setup/SetupDialog';
+import { useAppVersion, useSettings } from './hooks/useSettings';
+import { needsSetup } from './lib/version';
 import { applyLanguageSetting, useLocale } from './i18n';
+
+// The first-start setup (and the language pickers it brings) loads only when it is due.
+const SetupDialog = React.lazy(() =>
+  import('./components/setup/SetupDialog').then((m) => ({ default: m.SetupDialog })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -48,12 +53,24 @@ const LocalizedApp: React.FC = () => {
   return <RouterProvider key={lang} router={router} />;
 };
 
+/** Mounts the setup dialog only while `needsSetup` holds; the dialog keeps its own other conditions. */
+const SetupGate: React.FC = () => {
+  const settings = useSettings().data;
+  const version = useAppVersion().data;
+  if (!settings || !version || !needsSetup(settings.setup_seen_version, version)) return null;
+  return (
+    <React.Suspense fallback={null}>
+      <SetupDialog />
+    </React.Suspense>
+  );
+};
+
 export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeSync />
       <LocalizedApp />
-      <SetupDialog />
+      <SetupGate />
     </QueryClientProvider>
   );
 };

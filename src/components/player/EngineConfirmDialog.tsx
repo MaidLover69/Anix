@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
-import { MPV_STATUS_KEY, useEmbeddedMpvStatus } from '../../hooks/useEmbeddedMpv';
+import { MPV_STATUS_KEY, useEmbeddedMpvStatus } from '../../hooks/useEmbeddedMpvStatus';
 import { t } from '../../i18n';
 import { useHighModule } from '../meme/Meme';
 

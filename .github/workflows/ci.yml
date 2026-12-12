@@ -65,7 +65,8 @@ jobs:
           npm run i18n:check
           npm run i18n:test
 
-      # CONSTRAINTS.md: no new suppressions, stubs, skipped tests, lost assertions or loosened numbers.
+      # CONSTRAINTS.md: no new suppressions, stubs, skipped tests, lost assertions or loosened numbers,
+      # and the main JS chunk of the build above within its limit (the guard measures dist/).
       - name: Quality floor
         env:
           BASE_REF: ${{ github.base_ref }}

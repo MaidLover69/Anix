@@ -30,6 +30,22 @@ export function watchPathOf(pathname: string, search: string): string | null {
 }
 
 const pathnameOf = (path: string): string => path.split('?')[0];
+const categoryOf = (path: string): string | null => new URLSearchParams(path.split('?')[1] ?? '').get('cat');
+
+/** What a watch party guest does when the host plays `target` (a watch path with its `cat`). */
+export type PartyFollow = { kind: 'stay' } | { kind: 'corner' } | { kind: 'route'; replace: boolean };
+
+/**
+ * A guest whose player is in the corner (`cornerPath`) changes the corner's episode and keeps
+ * browsing; otherwise the tab goes to the host's episode (replacing a Watch page, so Back leaves
+ * the player). Already on that episode and audio: nothing.
+ */
+export function partyFollow(routePath: string, cornerPath: string | null, target: string): PartyFollow {
+  const here = cornerPath ?? routePath;
+  if (pathnameOf(here) === pathnameOf(target) && categoryOf(here) === categoryOf(target)) return { kind: 'stay' };
+  if (cornerPath !== null) return { kind: 'corner' };
+  return { kind: 'route', replace: pathnameOf(routePath).startsWith('/watch/') };
+}
 
 /**
  * The session after the router moved. On a Watch screen it is docked there; leaving one while

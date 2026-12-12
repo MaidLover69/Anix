@@ -16,10 +16,15 @@ import type { DockSession } from '../../lib/playerDock';
 const PlayerSession = React.lazy(() => import('../../screens/Watch').then((m) => ({ default: m.PlayerSession })));
 
 let node: HTMLDivElement | null = null;
-let inCorner = false;
+let cornerPath: string | null = null;
+let moveSession: ((path: string) => void) | null = null;
 
 /** True while the session plays in the corner (a watch party host is still in the player then). */
-export const playerInCorner = (): boolean => inCorner;
+export const playerInCorner = (): boolean => cornerPath !== null;
+/** The corner's episode (pathname + search), or null when nothing plays in the corner. */
+export const playerCornerPath = (): string | null => cornerPath;
+/** Changes the corner's episode without touching the tab (a watch party guest following the host). */
+export const moveCorner = (path: string): void => moveSession?.(path);
 
 /** The one element the player is rendered into. */
 export function playerNode(): HTMLDivElement {
@@ -65,9 +70,6 @@ export const PlayerHost: React.FC = () => {
   const corner = session?.corner ?? false;
   const cornerRef = useRef(corner);
   cornerRef.current = corner;
-  useLayoutEffect(() => {
-    inCorner = corner;
-  }, [corner]);
   const hostNavigate = useCallback(
     (path: string) => {
       if (cornerRef.current) setSession((s) => s && { ...s, path });
@@ -76,6 +78,11 @@ export const PlayerHost: React.FC = () => {
     [navigate]
   );
   const close = useCallback(() => setSession(null), []);
+  const sessionPath = session?.path ?? null;
+  useLayoutEffect(() => {
+    cornerPath = corner ? sessionPath : null;
+    moveSession = hostNavigate;
+  }, [corner, sessionPath, hostNavigate]);
   const report = useCallback((now: boolean, fn: (() => void) | null) => {
     toggle.current = fn;
     setPlaying(now);

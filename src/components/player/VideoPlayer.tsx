@@ -179,11 +179,14 @@ const CHROME_IDLE_MS = 2500;
 const WHEEL_VOLUME_STEP = 0.02;
 /** How often an A-B loop or a looped episode checks the playhead, and how near the end counts as the end. */
 const LOOP_CHECK_MS = 100;
+
 /** How long the mpv picture follows a moved corner box (its glide is 150 ms). */
 const RECT_FOLLOW_MS = 300;
 const LOOP_END_MARGIN_S = 0.35;
 const SUBTITLE_DELAY_STEP_MS = 100;
 const SUBTITLE_DELAY_LIMIT_MS = 5000;
+/** Counts player mounts, so each one reads the saved position afresh. */
+let mounts = 0;
 
 /** Saved positions this close to the end, or to the start, are not resumed. */
 const RESUME_END_FRACTION = 0.95;
@@ -289,8 +292,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const languagePrefs = useLanguagePrefs();
 
-  // The saved position has to be known before the stream is loaded.
-  const resume = useResumePosition(anilistId, episodeNumber, loadKey);
+  // The saved position has to be known before the stream is loaded. Read for each mount: one in
+  // the same load (the language re-mount, a fallback to the web player) starts where the last left off.
+  const [mount] = useState(() => ++mounts);
+  const resume = useResumePosition(anilistId, episodeNumber, `${loadKey}:${mount}`);
   const start = useMemo(() => resumeStart(resume.data), [resume.data]);
 
   const { data: settings } = useSettings();
@@ -544,6 +549,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // The end of the episode: the end card's countdown running out or the video ending, once.
   const advanced = useRef(false);
+  // The first frame has come (`playing`); before it the player is still loading.
+  const [flowed, setFlowed] = useState(false);
   const upNextRef = useRef<{ cancelled: () => boolean }>({ cancelled: () => false });
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = guest
@@ -577,11 +584,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const handlePlay = () => {
       advanced.current = false;
     };
+    const handlePlaying = () => setFlowed(true);
     video.addEventListener('ended', handleEnded);
     video.addEventListener('play', handlePlay);
+    video.addEventListener('playing', handlePlaying);
     return () => {
       video.removeEventListener('ended', handleEnded);
       video.removeEventListener('play', handlePlay);
+      video.removeEventListener('playing', handlePlaying);
     };
   }, []);
 
@@ -1088,7 +1098,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   };
 
   // The corner (PlayerHost): what plays, and play/pause for its frame. Panels close there.
-  const playingNow = media.playing || engine.rebuffering;
+  // Not until the first frame came: leaving while the first segment loads ends the session. A stall
+  // later still counts (the web engine's hold is `rebuffering`; mpv's cache wait keeps `playing`).
+  const playingNow = (media.playing && flowed) || engine.rebuffering;
   const toggleFromOutside = useRef(hostOnly(engine.togglePlay));
   toggleFromOutside.current = hostOnly(engine.togglePlay);
   useEffect(() => {
@@ -1799,7 +1811,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       <SubtitleSettingsModal
-        isOpen={subtitleSettingsOpen}
+        isOpen={subtitleSettingsOpen && !corner}
         onClose={() => setSubtitleSettingsOpen(false)}
         subtitles={subtitles.options}
         selectedSubtitleId={subtitles.selectedId}
@@ -1833,7 +1845,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       />
 
       <WatchPartyDialog
-        isOpen={partyOpen}
+        isOpen={partyOpen && !corner}
         onClose={() => setPartyOpen(false)}
         container={container}
         party={party}
@@ -1845,7 +1857,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       />
 
       <PlayerSettingsPanel
-        isOpen={settingsOpen}
+        isOpen={settingsOpen && !corner}
         onClose={() => setSettingsOpen(false)}
         container={container}
         engine={engineKind}

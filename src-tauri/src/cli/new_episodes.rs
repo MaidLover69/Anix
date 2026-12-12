@@ -88,7 +88,7 @@ pub fn queues(list: &[NewEpisode], picked: &[usize]) -> Vec<(Title, Vec<u32>)> {
 }
 
 /// The newest aired episode the database itself knows of (release checks, notifications).
-async fn local_aired(pool: &SqlitePool, id: i64) -> Option<u32> {
+pub async fn local_aired(pool: &SqlitePool, id: i64) -> Option<u32> {
     let row = sqlx::query(
         "SELECT MAX(episode) AS n FROM (SELECT episode FROM release_checks WHERE media_id = ?1 \
          UNION ALL SELECT episode FROM notified_episodes WHERE media_id = ?1)",

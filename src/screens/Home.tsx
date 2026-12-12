@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { Suspense } from 'react';
+import { useNotificationBells } from '../hooks/useSchedule';
 import { HeroBanner } from '../components/HeroBanner';
 import { HorizontalRail } from '../components/HorizontalRail';
 import { Recommendations } from '../components/Recommendations';
@@ -13,6 +14,8 @@ import { t, type TKey } from '../i18n';
 import { Meme, MemeFrame, useHighModule, type MemeSpot } from '../components/meme/Meme';
 import type { AnimeDetails } from '../types';
 
+const NewEpisodesRow = React.lazy(() => import('../components/home/NewEpisodesRow'));
+
 const CATALOG_ROWS: Record<'trending' | 'popular' | 'top_rated', { title: TKey; link: string; spot: MemeSpot }> = {
   trending: { title: 'home.trendingNow', link: '/discover?sort=TRENDING_DESC', spot: 'trendTitle' },
   popular: { title: 'home.allTimePopular', link: '/discover?sort=POPULARITY_DESC', spot: 'popTitle' },
@@ -25,6 +28,7 @@ export const Home: React.FC = () => {
   const { data: localHistory } = useContinueWatching();
   const { data: settings } = useSettings();
   const playful = usePlayful();
+  const { data: bells } = useNotificationBells();
   const high = useHighModule();
 
   const continueWatching = localHistory ?? data?.continue_watching ?? [];
@@ -121,6 +125,11 @@ export const Home: React.FC = () => {
         </p>
       )}
 
+      {bells?.some((b) => b.enabled) && (
+        <Suspense fallback={null}>
+          <NewEpisodesRow />
+        </Suspense>
+      )}
       {order.map(row)}
     </div>
   );

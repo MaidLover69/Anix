@@ -16,7 +16,6 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/Toast';
-import { AuthDialog } from './components/AuthDialog';
 import { UpdateDialog } from './components/UpdateDialog';
 import { EngineConfirmDialog } from './components/player/EngineConfirmDialog';
 import { FastDrawingConfirmDialog } from './components/FastDrawingConfirmDialog';
@@ -58,6 +57,8 @@ const CommandPalette = React.lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
 );
 const Downloads = React.lazy(() => import('./screens/Downloads').then((m) => ({ default: m.Downloads })));
+// The sign-in dialog loads when it is first opened (Modal renders nothing while closed anyway).
+const AuthDialog = React.lazy(() => import('./components/AuthDialog').then((m) => ({ default: m.AuthDialog })));
 const BulkDownloadDialog = React.lazy(() =>
   import('./components/BulkDownloadDialog').then((m) => ({ default: m.BulkDownloadDialog })),
 );
@@ -83,6 +84,7 @@ const AppLayout: React.FC = () => {
   const setHotkeyCheatSheetOpen = useUIStore((s) => s.setHotkeyCheatSheetOpen);
   // The bulk download dialog loads on first open, which keeps it out of the start-up file.
   const bulkDownloadOpen = useUIStore((s) => s.bulkDownloadDialogOpen);
+  const authDialogOpen = useUIStore((s) => s.authDialogOpen);
 
   const showToast = useUIStore((s) => s.showToast);
   // A verify link is ignored while its confirm dialog is open or its check is being opened.
@@ -242,7 +244,11 @@ const AppLayout: React.FC = () => {
       </div>
 
       <ToastContainer placement={isWatchScreen ? 'top-center' : 'bottom-right'} />
-      <AuthDialog />
+      {authDialogOpen && (
+        <React.Suspense fallback={null}>
+          <AuthDialog />
+        </React.Suspense>
+      )}
       {bulkDownloadOpen && (
         <React.Suspense fallback={null}>
           <BulkDownloadDialog />

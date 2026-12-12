@@ -48,11 +48,11 @@ pub fn plugin_json(plugin: &PluginInfo) -> Value {
 
 /// One line of `ext list`.
 pub fn plugin_line(lang: &str, plugin: &PluginInfo) -> String {
-    format!("{}\t{} {}\t{}", plugin.id, plugin.name, plugin.version, state_word(lang, plugin))
+    format!("{}\t{} {}\t{}", out::clean(&plugin.id), out::clean(&plugin.name), out::clean(&plugin.version), state_word(lang, plugin))
 }
 
 fn find(registry: &PluginRegistry, id: &str) -> Result<PluginInfo, Failure> {
-    let unknown = || Failure { code: EXIT_USAGE, message: i18n::fill(i18n::current(), "cli_ext_unknown", &[("id", id)]) };
+    let unknown = || Failure { code: EXIT_USAGE, message: crate::cli::out::fill(i18n::current(), "cli_ext_unknown", &[("id", id)]) };
     if !valid_plugin_id(id) {
         return Err(unknown());
     }
@@ -91,7 +91,7 @@ pub fn health_line(lang: &str, health: &PluginHealth) -> String {
         "verification" => "cli_ext_test_verify",
         _ => "cli_ext_test_error",
     };
-    i18n::fill(lang, key, &[("id", &health.id), ("ms", &ms), ("reason", &reason)])
+    crate::cli::out::fill(lang, key, &[("id", &health.id), ("ms", &ms), ("reason", &reason)])
 }
 
 /// 0 when at least one extension works, else 1.
@@ -115,23 +115,29 @@ pub fn verify(
     let lang = i18n::current();
     let plugin = find(registry, id)?;
     if !plugin.enabled {
-        return Err(Failure { code: EXIT_USAGE, message: i18n::fill(lang, "cli_ext_verify_off", &[("name", &plugin.name)]) });
+        return Err(Failure { code: EXIT_USAGE, message: crate::cli::out::fill(lang, "cli_ext_verify_off", &[("name", &plugin.name)]) });
     }
     if !desktop {
-        return Err(Failure { code: EXIT_NEEDS_VERIFY, message: i18n::fill(lang, "cli_ext_verify_desktop", &[("name", &plugin.name)]) });
+        return Err(Failure { code: EXIT_NEEDS_VERIFY, message: crate::cli::out::fill(lang, "cli_ext_verify_desktop", &[("name", &plugin.name)]) });
     }
     hand_off(&verify_link(id)).map_err(|reason| Failure {
         code: EXIT_FAILED,
-        message: i18n::fill(lang, "cli_ext_verify_failed", &[("reason", &reason)]),
+        message: crate::cli::out::fill(lang, "cli_ext_verify_failed", &[("reason", &reason)]),
     })?;
-    Ok(vec![i18n::fill(lang, "cli_ext_verify_opening", &[("name", &plugin.name)]), i18n::text(lang, "cli_ext_verify_limit").to_string()])
+    Ok(vec![crate::cli::out::fill(lang, "cli_ext_verify_opening", &[("name", &plugin.name)]), i18n::text(lang, "cli_ext_verify_limit").to_string()])
+}
+
+/// The program that opens Anix: the AppImage when this runs from one (its own exe is a mount that
+/// vanishes when the CLI exits), else this executable.
+pub fn hand_off_target() -> Result<std::path::PathBuf, String> {
+    crate::system::autostart::current_exec_target().ok_or_else(|| "could not find the Anix program".to_string())
 }
 
 /// Starts Anix with `url` (or hands it to the running one, through the single-instance check) and
 /// does not wait for it.
 pub fn open_in_anix(url: &str) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = hand_off_target()?;
     std::process::Command::new(exe)
         .arg(url)
         .stdin(std::process::Stdio::null())
@@ -196,8 +202,8 @@ pub async fn run_with(registry: &PluginRegistry, command: Ext, out: Out, hand_of
             }
             for repo in repos.iter().filter(|_| !out.json) {
                 let count = repo.plugin_count.to_string();
-                let line = i18n::fill(lang, "cli_ext_repo_line", &[("name", &repo.name), ("count", &count)]);
-                println!("{}{}", line, repo.error.as_ref().map(|e| format!(" ({})", e)).unwrap_or_default());
+                let line = crate::cli::out::fill(lang, "cli_ext_repo_line", &[("name", &repo.name), ("count", &count)]);
+                println!("{}{}", line, repo.error.as_ref().map(|e| format!(" ({})", out::clean(e))).unwrap_or_default());
             }
             EXIT_OK
         }
@@ -207,7 +213,7 @@ pub async fn run_with(registry: &PluginRegistry, command: Ext, out: Out, hand_of
                     out.emit(&json!(repo));
                 } else {
                     let count = repo.plugin_count.to_string();
-                    println!("{}", i18n::fill(lang, "cli_ext_added", &[("name", &repo.name), ("count", &count)]));
+                    println!("{}", crate::cli::out::fill(lang, "cli_ext_added", &[("name", &repo.name), ("count", &count)]));
                 }
                 EXIT_OK
             }
@@ -249,7 +255,7 @@ async fn switch(registry: &PluginRegistry, id: &str, enabled: bool, out: Out) ->
     if out.json {
         out.emit(&plugin_json(&now));
     } else {
-        println!("{}", i18n::fill(lang, "cli_ext_switched", &[("name", &now.name), ("state", state_word(lang, &now))]));
+        println!("{}", crate::cli::out::fill(lang, "cli_ext_switched", &[("name", &now.name), ("state", state_word(lang, &now))]));
     }
     EXIT_OK
 }
@@ -268,13 +274,13 @@ async fn remove(registry: &PluginRegistry, what: &str, out: Out) -> i32 {
     }
     let after = registry.list_repos();
     let Some(gone) = before.iter().find(|r| !after.iter().any(|a| a.url == r.url)) else {
-        out::error(&i18n::fill(lang, "cli_ext_remove_none", &[("what", what)]));
+        out::error(&crate::cli::out::fill(lang, "cli_ext_remove_none", &[("what", what)]));
         return EXIT_NOT_FOUND;
     };
     if out.json {
         out.emit(&json!({ "removed": gone.url, "name": gone.name }));
     } else {
-        println!("{}", i18n::fill(lang, "cli_ext_removed", &[("name", &gone.name)]));
+        println!("{}", crate::cli::out::fill(lang, "cli_ext_removed", &[("name", &gone.name)]));
     }
     EXIT_OK
 }

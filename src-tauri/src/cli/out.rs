@@ -26,15 +26,28 @@ impl Out {
     }
 }
 
+/// Text from outside (extension names, site errors, titles) made safe to print: control
+/// characters, including ESC, DEL and the C1 range, become U+FFFD so no terminal sequence gets through.
+pub fn clean(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { '\u{FFFD}' } else { c }).collect()
+}
+
+/// `i18n::fill` with every value cleaned.
+pub fn fill(lang: &str, key: &str, values: &[(&str, &str)]) -> String {
+    let cleaned: Vec<(&str, String)> = values.iter().map(|(k, v)| (*k, clean(v))).collect();
+    let refs: Vec<(&str, &str)> = cleaned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    crate::i18n::fill(lang, key, &refs)
+}
+
 /// A failure line on stderr.
 pub fn error(message: &str) {
-    eprintln!("anix: {}", message);
+    eprintln!("anix: {}", clean(message));
 }
 
 fn scalar(value: &Value) -> String {
     match value {
         Value::Null => "-".to_string(),
-        Value::String(s) => s.clone(),
+        Value::String(s) => clean(s),
         other => other.to_string(),
     }
 }

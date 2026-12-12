@@ -35,7 +35,7 @@ pub struct Queued {
 
 /// Adds `QUEUED` rows owned by `owner` for `numbers` of `title`, as the app's own dialog does
 /// (provider `auto` or the one extension, the saved quality). An episode that already has a
-/// download that did not fail is left out.
+/// download that did not fail is left out; a failed one is taken over and tried again.
 pub async fn queue_episodes(pool: &SqlitePool, title: &Title, numbers: &[u32], dub: bool, ext: Option<&str>, quality: &str, owner: &str) -> Result<Queued, String> {
     let category = if dub { "dub" } else { "sub" };
     let existing = db::get_all_downloads(pool).await.map_err(|e| e.to_string())?;
@@ -47,6 +47,30 @@ pub async fn queue_episodes(pool: &SqlitePool, title: &Title, numbers: &[u32], d
         });
         if have {
             queued.skipped.push(number);
+            continue;
+        }
+        // A failed row is tried again (like `downloads retry`), not duplicated.
+        let failed = existing.iter().find(|r| {
+            r.anilist_id == title.id && (r.episode_num - f64::from(number)).abs() < 0.01 && r.category == category && r.status == db::STATUS_FAILED
+        });
+        if let Some(row) = failed {
+            match db::take_download(pool, &row.id, owner).await {
+                Ok(true) => {
+                    // This run's choices, as a new row would carry them.
+                    let _ = sqlx::query("UPDATE downloads SET provider = ?1, quality = ?2 WHERE id = ?3")
+                        .bind(ext.unwrap_or("auto"))
+                        .bind(quality)
+                        .bind(&row.id)
+                        .execute(pool)
+                        .await;
+                    queued.ids.push(row.id.clone());
+                }
+                Ok(false) => queued.skipped.push(number),
+                Err(e) => {
+                    let _ = db::remove_queued_owned_downloads(pool, &queued.ids, owner).await;
+                    return Err(e.to_string());
+                }
+            }
             continue;
         }
         let record = DownloadRecord {
@@ -91,10 +115,10 @@ pub fn row_line(lang: &str, record: &DownloadRecord) -> Option<String> {
     match record.status.as_str() {
         db::STATUS_DOWNLOADING => {
             let percent = ((record.progress * 100.0) as i64).clamp(0, 100).to_string();
-            Some(i18n::fill(lang, "cli_dl_progress", &[vars[0], vars[1], ("percent", &percent)]))
+            Some(crate::cli::out::fill(lang, "cli_dl_progress", &[vars[0], vars[1], ("percent", &percent)]))
         }
-        db::STATUS_COMPLETED => Some(i18n::fill(lang, "cli_dl_done", &[vars[0], vars[1], ("path", record.file_path.as_deref().unwrap_or(""))])),
-        db::STATUS_FAILED => Some(i18n::fill(lang, "cli_dl_failed", &[vars[0], vars[1], ("reason", record.error_msg.as_deref().unwrap_or(""))])),
+        db::STATUS_COMPLETED => Some(crate::cli::out::fill(lang, "cli_dl_done", &[vars[0], vars[1], ("path", record.file_path.as_deref().unwrap_or(""))])),
+        db::STATUS_FAILED => Some(crate::cli::out::fill(lang, "cli_dl_failed", &[vars[0], vars[1], ("reason", record.error_msg.as_deref().unwrap_or(""))])),
         _ => None,
     }
 }
@@ -182,6 +206,10 @@ async fn run_owned(deps: &Deps, out: Out, ids: &[String], owner: &str, interrupt
     if let Err(e) = db::release_owner_failing_open(&deps.pool, owner, i18n::text(lang, "cli_dl_stopped")).await {
         out::error(&e.to_string());
     }
+    if stopped && !out.json {
+        let kept = mine.iter().filter(|r| r.status != db::STATUS_COMPLETED).count().to_string();
+        eprintln!("{}", crate::cli::out::fill(lang, "cli_dl_stopped_kept", &[("count", &kept)]));
+    }
     if all_done && !stopped { EXIT_OK } else { EXIT_FAILED }
 }
 
@@ -218,7 +246,7 @@ pub(super) async fn run(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes
     }
     if let Some(latest) = title.released {
         if let Some(over) = numbers.iter().find(|n| i64::from(**n) > i64::from(latest)) {
-            out::error(&i18n::fill(lang, "cli_not_aired", &[("episode", &over.to_string()), ("last", &latest.to_string())]));
+            out::error(&crate::cli::out::fill(lang, "cli_not_aired", &[("episode", &over.to_string()), ("last", &latest.to_string())]));
             return EXIT_NOT_FOUND;
         }
     }
@@ -226,7 +254,7 @@ pub(super) async fn run(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes
     match downloads::check_storage(&quality) {
         Ok(storage) if storage.ok => {}
         Ok(storage) => {
-            out::error(&i18n::fill(lang, "cli_dl_low_disk", &[("dir", &storage.dir)]));
+            out::error(&crate::cli::out::fill(lang, "cli_dl_low_disk", &[("dir", &storage.dir)]));
             return EXIT_FAILED;
         }
         Err(e) => {
@@ -244,13 +272,13 @@ pub(super) async fn run(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes
         }
     };
     for skipped in &queued.skipped {
-        eprintln!("{}", i18n::fill(lang, "cli_dl_skip", &[("title", &title.title), ("episode", &skipped.to_string())]));
+        eprintln!("{}", crate::cli::out::fill(lang, "cli_dl_skip", &[("title", &title.title), ("episode", &skipped.to_string())]));
     }
     if queued.ids.is_empty() {
         return EXIT_OK;
     }
     if !out.json {
-        println!("{}", i18n::fill(lang, "cli_dl_queued", &[("count", &queued.ids.len().to_string()), ("title", &title.title)]));
+        println!("{}", crate::cli::out::fill(lang, "cli_dl_queued", &[("count", &queued.ids.len().to_string()), ("title", &title.title)]));
     }
     run_owned(deps, out, &queued.ids, &owner, &mut interrupt).await
 }
@@ -291,16 +319,16 @@ pub async fn manage(deps: &Deps, out: Out, command: DownloadsCmd) -> i32 {
         DownloadsCmd::Retry(n) | DownloadsCmd::Cancel(n) => n,
     };
     let Some((_, record, owner)) = rows.iter().find(|(n, _, _)| *n == number) else {
-        out::error(&i18n::fill(lang, "cli_dl_none_n", &[("n", &number.to_string())]));
+        out::error(&crate::cli::out::fill(lang, "cli_dl_none_n", &[("n", &number.to_string())]));
         return EXIT_NOT_FOUND;
     };
     match standing(record, owner.as_deref()) {
         Standing::OwnedBy(pid) => {
-            out::error(&i18n::fill(lang, "cli_dl_owned", &[("n", &number.to_string()), ("pid", &pid.to_string())]));
+            out::error(&crate::cli::out::fill(lang, "cli_dl_owned", &[("n", &number.to_string()), ("pid", &pid.to_string())]));
             return EXIT_FAILED;
         }
         Standing::RunningInApp => {
-            out::error(&i18n::fill(lang, "cli_dl_in_app", &[("n", &number.to_string())]));
+            out::error(&crate::cli::out::fill(lang, "cli_dl_in_app", &[("n", &number.to_string())]));
             return EXIT_FAILED;
         }
         Standing::Free => {}
@@ -324,7 +352,7 @@ fn list(out: Out, lang: &str, rows: &[(usize, DownloadRecord, Option<String>)]) 
     } else {
         for (n, r, _) in rows {
             let episode = episode_text(r);
-            println!("{}", i18n::fill(lang, "cli_dl_row", &[("n", &n.to_string()), ("title", &r.series_title), ("episode", &episode), ("status", &status_text(lang, &r.status))]));
+            println!("{}", crate::cli::out::fill(lang, "cli_dl_row", &[("n", &n.to_string()), ("title", &r.series_title), ("episode", &episode), ("status", &status_text(lang, &r.status))]));
         }
     }
     EXIT_OK
@@ -332,7 +360,7 @@ fn list(out: Out, lang: &str, rows: &[(usize, DownloadRecord, Option<String>)]) 
 
 async fn retry(deps: &Deps, out: Out, lang: &str, number: usize, record: &DownloadRecord) -> i32 {
     if record.status != db::STATUS_FAILED {
-        out::error(&i18n::fill(lang, "cli_dl_not_failed", &[("n", &number.to_string())]));
+        out::error(&crate::cli::out::fill(lang, "cli_dl_not_failed", &[("n", &number.to_string())]));
         return EXIT_FAILED;
     }
     if require_extension(deps).is_some() {
@@ -343,7 +371,7 @@ async fn retry(deps: &Deps, out: Out, lang: &str, number: usize, record: &Downlo
     match db::take_download(&deps.pool, &record.id, &owner).await {
         Ok(true) => {}
         Ok(false) => {
-            out::error(&i18n::fill(lang, "cli_dl_not_failed", &[("n", &number.to_string())]));
+            out::error(&crate::cli::out::fill(lang, "cli_dl_not_failed", &[("n", &number.to_string())]));
             return EXIT_FAILED;
         }
         Err(e) => {
@@ -360,7 +388,7 @@ async fn cancel(deps: &Deps, out: Out, lang: &str, number: usize, listed: &Downl
     let record = &match db::get_download_by_id(&deps.pool, &listed.id).await {
         Ok(Some(row)) => row,
         Ok(None) => {
-            out::error(&i18n::fill(lang, "cli_dl_changed", &[("n", &n)]));
+            out::error(&crate::cli::out::fill(lang, "cli_dl_changed", &[("n", &n)]));
             return EXIT_FAILED;
         }
         Err(e) => {
@@ -369,13 +397,13 @@ async fn cancel(deps: &Deps, out: Out, lang: &str, number: usize, listed: &Downl
         }
     };
     if record.status != db::STATUS_QUEUED && record.status != db::STATUS_FAILED {
-        out::error(&i18n::fill(lang, "cli_dl_not_open", &[("n", &n)]));
+        out::error(&crate::cli::out::fill(lang, "cli_dl_not_open", &[("n", &n)]));
         return EXIT_FAILED;
     }
     match db::remove_open_unowned_download(&deps.pool, &record.id).await {
         Ok(true) => {}
         Ok(false) => {
-            out::error(&i18n::fill(lang, "cli_dl_changed", &[("n", &n)]));
+            out::error(&crate::cli::out::fill(lang, "cli_dl_changed", &[("n", &n)]));
             return EXIT_FAILED;
         }
         Err(e) => {
@@ -390,7 +418,7 @@ async fn cancel(deps: &Deps, out: Out, lang: &str, number: usize, listed: &Downl
     if out.json {
         out.emit(&json!({ "number": number, "removed": true }));
     } else {
-        println!("{}", i18n::fill(lang, "cli_dl_cancelled", &[("n", &number.to_string())]));
+        println!("{}", crate::cli::out::fill(lang, "cli_dl_cancelled", &[("n", &number.to_string())]));
     }
     EXIT_OK
 }

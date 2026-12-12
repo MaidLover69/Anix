@@ -77,7 +77,8 @@ pub async fn test(target: &str, title: &str, episode: f64, dub: bool, allow_loca
         out::error(&reason);
         return EXIT_USAGE;
     }
-    let registry = PluginRegistry::open_default();
+    // Not `open_default`: that creates the data folders of a scratch profile that has no extensions.
+    let registry = read_only_registry();
     registry.load_all().await;
     let Some(provider) = registry.providers().into_iter().find(|p| p.name() == target) else {
         out::error(&format!("'{}' is not an installed, enabled extension (see: anix --cli dev ext list)", target));
@@ -127,7 +128,7 @@ pub async fn health(jobs: usize, out: Out) -> i32 {
         out::error(&reason);
         return EXIT_USAGE;
     }
-    let registry = PluginRegistry::open_default();
+    let registry = read_only_registry();
     registry.load_all().await;
     let ids: Vec<String> = registry.list_plugins().into_iter().filter(|p| p.enabled).map(|p| p.id).collect();
     if ids.is_empty() {

@@ -91,12 +91,20 @@ pub fn typescript_to_javascript(source: &str) -> Result<String, String> {
     }
 }
 
-/// This program (`anix`, or the `plugin_run` tool, which also answers `CHILD_ARG`); a test binary
+static THIS_PROGRAM_ANSWERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Says that this program answers `CHILD_ARG` (its `main` checks it first), whatever its file is
+/// called. `main` calls this at start.
+pub fn this_program_answers() {
+    THIS_PROGRAM_ANSWERS.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// This program (when `main` said it answers `CHILD_ARG`, or is named `anix` or `plugin_run`); a test binary
 /// (cargo puts it a few folders below the target's `debug`) uses the built `anix` found above it.
-fn helper_exe() -> Result<std::path::PathBuf, String> {
+pub fn helper_exe() -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("TypeScript conversion could not start: {}", e))?;
     let name = if cfg!(windows) { "anix.exe" } else { "anix" };
-    if exe.file_name().is_some_and(|file| file == name || file == "plugin_run") {
+    if THIS_PROGRAM_ANSWERS.load(std::sync::atomic::Ordering::SeqCst) || exe.file_name().is_some_and(|file| file == name || file == "plugin_run") {
         return Ok(exe);
     }
     exe.parent()

@@ -1,5 +1,6 @@
 //! A lookup made on a worker thread must not hold that thread for long, and a name that points
-//! at this machine is refused before a user proxy is asked to connect to it.
+//! at this machine, or that cannot be looked up, is refused before a user proxy is asked to
+//! connect to it.
 
 use anix_lib::clients::net_guard::addresses_within;
 use std::net::SocketAddr;
@@ -116,6 +117,37 @@ async fn the_lookup_before_a_first_request_is_bounded_and_a_public_answer_is_rem
     }
     assert_eq!(lookups.load(Ordering::SeqCst), 3);
 
-    // A failed lookup is left to the connection and not remembered.
-    assert!(check_target_resolved_with(&url("gone.first.test"), Duration::from_secs(5), || Err(std::io::Error::other("no host"))).await.is_ok());
+    // Through the proxy, a failed lookup refuses the target (the proxy would resolve the name
+    // itself, perhaps to a private address), and is not remembered.
+    std::env::set_var("NO_PROXY", " .bypass.first.test, other.test");
+    for _ in 0..2 {
+        let reason = check_target_resolved_with(&url("gone.first.test"), Duration::from_secs(5), || Err(std::io::Error::other("no host")))
+            .await
+            .unwrap_err();
+        assert!(reason.contains("could not check where gone.first.test leads"), "{}", reason);
+    }
+    // A host in NO_PROXY is connected to directly (the resolver filter applies there), so a failed
+    // lookup is left to that connection.
+    for host in ["bypass.first.test", "cdn.bypass.first.test", "OTHER.test"] {
+        assert!(
+            check_target_resolved_with(&url(host), Duration::from_secs(5), || Err(std::io::Error::other("no host"))).await.is_ok(),
+            "{host}"
+        );
+    }
+    // A literal public address needs no DNS and goes through.
+    check_target_resolved_with(&url("93.184.216.34"), Duration::from_secs(5), move || Ok(vec![public])).await.unwrap();
+    std::env::remove_var("NO_PROXY");
+}
+
+#[test]
+fn no_proxy_lists_match_a_host_and_its_subdomains_only() {
+    use anix_lib::clients::net_guard::no_proxy_covers;
+    assert!(no_proxy_covers("example.com", "example.com"));
+    assert!(no_proxy_covers("example.com", "cdn.Example.com."));
+    assert!(no_proxy_covers(" a.test , .example.com", "example.com"));
+    assert!(no_proxy_covers("*", "anything.test"));
+    assert!(!no_proxy_covers("example.com", "notexample.com"));
+    assert!(!no_proxy_covers("example.com", "example.com.evil.test"));
+    assert!(!no_proxy_covers("", "example.com"));
+    assert!(!no_proxy_covers(" , ", "example.com"));
 }

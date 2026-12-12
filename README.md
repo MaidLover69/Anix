@@ -7,7 +7,7 @@
 ### An anime catalogue, tracker, and local library player for Linux
 
 [![Platform](https://img.shields.io/badge/Platform-Linux%20(AppImage%20%7C%20RPM%20%7C%20DEB%20%7C%20Flatpak)-E95420?logo=linux&logoColor=white)](https://anix-linux.vercel.app)
-[![Version](https://img.shields.io/badge/Version-1.4.4-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.5.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <p align="center">
@@ -27,6 +27,7 @@
 - [Features](#features)
 - [Installation](#installation)
 - [Extensions](#extensions)
+- [Command Line](#command-line)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [Built With](#built-with)
 - [License](#license)
@@ -82,7 +83,9 @@
 - **Secondary Subtitles**: Display two subtitle tracks simultaneously (e.g. learning languages) with secondary subtitles positioned at the top of the screen.
 - **Subtitle Drag & Drop**: Drop subtitle files directly onto the player window.
 - **AniSkip**: Automatic or one-click skip for opening and ending sequences.
-- **Episode Flow**: An up-next card with a countdown, a Still watching? check, a sleep timer, skip settings per part (intro, ending, recap), loops, bookmarks, and the audio track, subtitle track and subtitle delay remembered per show.
+- **Episode Flow**: An up-next card with a countdown, a Still watching? check, a sleep timer, skip settings per part (intro, ending, recap), loops, bookmarks, and the audio track, subtitle track, subtitle delay and speed remembered per show.
+- **Corner Player**: Leave the player while an episode plays and it keeps playing in a small box in a corner of the window, in both players. Drag it to another corner, or use its buttons to pause, move it, go back to the full player or close it. Turn it off in Settings › Playback.
+- **Seek-Bar Previews**: Local files show a picture of the moment under the pointer on the seek bar (needs ffmpeg).
 - **Picture & Sound Tools**: Sound modes (Normal, Dialogue, Night), volume up to 130 %, audio delay, zoom and picture adjustments, frame step, screenshots, stats for nerds, and chapters of local files (Night sound, audio delay, gamma, deband and chapters need the embedded mpv player).
 - **Dialogue Boost**: Intelligent audio speech enhancement for clearer dialogue.
 - **External Player Support (mpv & VLC)**: 1-click external player launch with active subtitle passthrough and bidirectional progress synchronization for mpv.
@@ -100,7 +103,10 @@
 - **Built for Linux**: Lightweight native desktop client powered by Tauri v2 and Rust. Low memory footprint and snappy performance.
 - **Customizable Themes**: Dark, Light, Mocha, Hacker, Dracula, Tokyo Night, Manga, Comic, and pure OLED Black themes with system accent color matching and dynamic cover art ambient glow.
 - **Meme mode**: Low, Medium or High in Settings › Appearance; High dresses every screen in anime meme images and lines while the plain words stay.
-- **Keyboard-Driven**: Quick search with <kbd>Ctrl</kbd> + <kbd>K</kbd> and comprehensive in-player hotkeys.
+- **Tabs & History**: Light tabs in the title bar (<kbd>Ctrl</kbd> + <kbd>T</kbd>, <kbd>Ctrl</kbd> + <kbd>W</kbd>, <kbd>Ctrl</kbd> + <kbd>1</kbd>–<kbd>9</kbd>, middle-click a link), each with its own back and forward. Optionally reopen your last session on start (Settings › System).
+- **Keyboard-Driven**: Quick search with <kbd>Ctrl</kbd> + <kbd>K</kbd>, comprehensive in-player hotkeys, and every key changeable in Settings › Shortcuts.
+- **UI Zoom**: 80 % to 150 % with <kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>Ctrl</kbd> + <kbd>-</kbd> / <kbd>Ctrl</kbd> + <kbd>0</kbd> or in Settings › Appearance.
+- **Undo**: Removing a title from your list or a download can be undone from the toast.
 - **Privacy First**: No analytics or telemetry.
 
 ### Languages
@@ -121,6 +127,36 @@ Anix features a modular plugin architecture supporting JavaScript extensions for
 
 ---
 
+## Command Line
+
+`anix --cli` plays from a terminal, without a window, also while Anix is open. It uses the same extensions, language order, watch history and downloads as the app. With the AppImage, run it as `./Anix_1.5.0_amd64.AppImage --cli …` or link it once into your `PATH` (`ln -s "$PWD/Anix_1.5.0_amd64.AppImage" ~/.local/bin/anix`). In the Flatpak (`flatpak run io.anix.app --cli …`) it prints the player command instead of starting the player.
+
+```bash
+anix --cli                          # search, pick a title, an episode and sub or dub
+anix --cli play "frieren" -e 1-3    # play episodes 1 to 3 in mpv (--player vlc for VLC)
+anix --cli continue                 # the last title you watched, where you left off
+anix --cli ne                       # new episodes of the titles you have the bell on
+anix --cli d "frieren" -e all --dub # download every episode, dubbed
+anix --cli schedule --today         # what airs today for your bells and Watching list
+anix --cli completions fish > ~/.config/fish/completions/anix.fish
+```
+
+Also: `history`, `watching`, `downloads`, `mark`, `bell` and `ext` (list, switch, test and verify extensions). `--help` works on every command, and `--json` prints machine-readable output. Pickers use [fzf](https://github.com/junegunn/fzf) when it is installed. Progress is saved as you watch in mpv; with VLC, Anix asks at the end whether to mark the episode watched. List updates for your trackers are sent the next time Anix starts.
+
+| Exit code | Meaning |
+| :---: | :--- |
+| 0 | OK |
+| 1 | Failed |
+| 2 | Wrong usage |
+| 3 | Nothing found |
+| 4 | The site needs a check in Anix (Verify) |
+| 5 | No extension enabled |
+| 6 | Player not installed |
+
+`anix --cli dev …` holds testing and debugging tools for contributors (scratch profiles, a self-test, a redacted bug-report bundle); see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
 ## Installation
 
 Packages for Linux are available from the project website: <https://anix-linux.vercel.app/download>, [Codeberg Releases](https://codeberg.org/MaidLover69/Anix/releases), and [GitHub Releases](https://github.com/MaidLover69/Anix/releases).
@@ -134,14 +170,14 @@ Packages for Linux are available from the project website: <https://anix-linux.v
 ### AppImage (Universal, any distribution)
 
 Anix provides two official AppImage variants:
-- **Classic (`Anix_1.4.4_amd64.AppImage`)**: Built on Ubuntu 22.04 LTS (glibc 2.35+). Works across almost every Linux distribution including Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 36+, openSUSE Leap 15.6+, Arch Linux, and CachyOS.
-- **Modern (`Anix_1.4.4_amd64-modern.AppImage`)**: Built on Ubuntu 24.04 LTS (glibc 2.39+) with newer WebKitGTK and runtime libraries for bleeding-edge systems.
+- **Classic (`Anix_1.5.0_amd64.AppImage`)**: Built on Ubuntu 22.04 LTS (glibc 2.35+). Works across almost every Linux distribution including Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 36+, openSUSE Leap 15.6+, Arch Linux, and CachyOS.
+- **Modern (`Anix_1.5.0_amd64-modern.AppImage`)**: Built on Ubuntu 24.04 LTS (glibc 2.39+) with newer WebKitGTK and runtime libraries for bleeding-edge systems.
 
 The built-in updater automatically detects system compatibility and selects or upgrades to the appropriate AppImage variant.
 
 ```bash
-chmod +x Anix_1.4.4_amd64.AppImage
-./Anix_1.4.4_amd64.AppImage
+chmod +x Anix_1.5.0_amd64.AppImage
+./Anix_1.5.0_amd64.AppImage
 ```
 
 **FUSE 2:** AppImages need FUSE 2 to start. Fedora usually has it; on other distributions install it once if the AppImage does not open:
@@ -154,7 +190,7 @@ chmod +x Anix_1.4.4_amd64.AppImage
 | openSUSE | `sudo zypper install libfuse2` |
 | Fedora (only if missing) | `sudo dnf install fuse-libs` |
 
-Without FUSE, start it with `./Anix_1.4.4_amd64.AppImage --appimage-extract-and-run`.
+Without FUSE, start it with `./Anix_1.5.0_amd64.AppImage --appimage-extract-and-run`.
 
 **Missing thumbnails:** from 1.3.0 on, the AppImage fixes this itself (it sets `G_TLS_GNUTLS_PRIORITY=NORMAL` when your system has no GnuTLS crypto policy), so no command is needed any more. A value you set yourself is kept. Only 1.2.0 still needs the old workaround: `G_TLS_GNUTLS_PRIORITY=NORMAL ./Anix_1.2.0_amd64.AppImage`.
 
@@ -165,7 +201,7 @@ Without FUSE, start it with `./Anix_1.4.4_amd64.AppImage --appimage-extract-and-
 From 1.3.0 on, videos play in an embedded mpv player by default (Settings › Playback › Player engine). The AppImage carries its own mpv; from 1.4.2 on, the DEB and RPM use the system's mpv library (libmpv) when it is installed and the web player otherwise.
 
 - **The window is blank or the video does not show after switching to embedded mpv:** wait 15 seconds. Anix asks whether the player shows correctly and, without an answer, goes back to the web player and restarts by itself. The 15 seconds only count while the Anix window is in front and focused, and a notice in the notification centre says when this happened.
-- **Start once with the web player, whatever the setting says:** run `./Anix_1.4.4_amd64.AppImage --web-player`, or set `ANIX_PLAYER_ENGINE=web` (for example `ANIX_PLAYER_ENGINE=web ./Anix_1.4.4_amd64.AppImage`). Then pick the engine you want in Settings › Playback.
+- **Start once with the web player, whatever the setting says:** run `./Anix_1.5.0_amd64.AppImage --web-player`, or set `ANIX_PLAYER_ENGINE=web` (for example `ANIX_PLAYER_ENGINE=web ./Anix_1.5.0_amd64.AppImage`). Then pick the engine you want in Settings › Playback.
 - **Anix crashed and now starts in safe mode:** after two starts in a row that did not end cleanly, Anix starts with the web player and WebKit's DMA-BUF renderer off; after three or more it also turns compositing off. One clean exit ends safe mode. A value you set yourself in `WEBKIT_DISABLE_DMABUF_RENDERER` or `WEBKIT_DISABLE_COMPOSITING_MODE` is never changed.
 - **NVIDIA:** the two-step safe mode (since 1.4.3) has not been tested on NVIDIA hardware yet. With NVIDIA's own driver the DMA-BUF renderer is usually off already, so only the second safe-mode step (compositing off) changes something there. If Anix keeps crashing on an NVIDIA machine, please open an issue and say which driver you use.
 - **Black picture with sound:** set Settings › Playback › Hardware decoding to *Always copy-back* (or *Off*). *Automatic* already uses copy-back unless a hidden self-test passed on your machine; Settings › System › Hardware video decoding shows its result.
@@ -176,9 +212,9 @@ From 1.3.0 on, videos play in an embedded mpv player by default (Settings › Pl
 
 | Item | Location |
 | :--- | :--- |
-| Database, watch history, settings | `~/.local/share/anix/` |
-| Configuration | `~/.config/anix/settings.json` |
-| Image cache | `~/.cache/anix/` |
+| Database, watch history, extensions, log, downloads (by default) | `~/.local/share/anix/` |
+| Settings (and account logins, readable only by you) | `~/.config/anix/settings.json` |
+| Image cache, seek-bar previews | `~/.cache/anix/` |
 
 ---
 
@@ -214,9 +250,9 @@ During playback:
 | <kbd>Shift</kbd> + <kbd>I</kbd> | Stats for nerds on / off |
 | <kbd>S</kbd> | Skip the intro, ending or recap (when no skip times are known: near the start of an episode, jump ahead by the show's jump length, 85 s by default, 60–120 s in the player settings) |
 | <kbd>Enter</kbd> / <kbd>Esc</kbd> | Skip now / cancel while the skip countdown runs; on the up-next card, play the next episode now / stop the countdown (or hide the card) |
-| <kbd>Esc</kbd> | Exit fullscreen |
+| <kbd>Esc</kbd> | Cancel the skip countdown, close a panel, leave fullscreen, then go to the anime's page |
 
-Anywhere in the app: <kbd>Ctrl</kbd> + <kbd>K</kbd> opens search, <kbd>?</kbd> shows keyboard shortcuts.
+Anywhere in the app: <kbd>Ctrl</kbd> + <kbd>K</kbd> opens search, <kbd>?</kbd> shows keyboard shortcuts, <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd> go back / forward, <kbd>Ctrl</kbd> + <kbd>T</kbd> / <kbd>Ctrl</kbd> + <kbd>W</kbd> open / close a tab, <kbd>Ctrl</kbd> + <kbd>Tab</kbd> and <kbd>Ctrl</kbd> + <kbd>1</kbd>–<kbd>9</kbd> switch tabs, and <kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zoom. Most keys can be changed in Settings › Shortcuts; the tables show the defaults.
 
 Mouse on the picture: double-click toggles fullscreen, the wheel changes the volume (2 % per step), the back / forward
 buttons go to the previous / next episode, and a right-click opens a small menu (play or pause, fullscreen, subtitles,

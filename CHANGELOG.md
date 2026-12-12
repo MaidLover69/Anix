@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.5.0
+
+Watch from a terminal with `anix --cli`, keep a video playing in a corner while you browse, tabs, and many fixes.
+
+### Command line
+- **`anix --cli`** works without a window, also next to an open Anix. With no command it asks what to watch: search, pick a title, an episode and sub or dub, and the episode plays in mpv or VLC. Streams come from your enabled extensions in your language order, like in the app.
+- Commands: `play <title> -e <list>` (episode lists like `1`, `1-5`, `1-3,7` or `all`; `--id` for an AniList id), `continue`, `history`, `watching`, `ne` (new episodes of the titles you have the bell on), `d <title> -e <list>` (download), `downloads [retry|cancel <n>]`, `mark <title> -e <list> watched|unwatched`, `bell <title> on|off`, `schedule [--today|--week]`, `ext list|on|off|refresh|add|remove|test|verify` and `completions fish|bash|zsh`. `--help` works on every level, `--json` gives machine-readable output.
+- Progress is saved like in the app: with mpv as it plays, with VLC by a "Mark episode watched?" question at the end (`--yes` / `--no` answer it). List updates for AniList, MyAnimeList and Comick are sent the next time Anix starts.
+- Pickers use fzf when it is installed (`--no-fzf` or `ANIX_CLI_FZF=0` turns it off), numbered menus otherwise. The prompts are translated like the app.
+- Downloads from the command line show up in Anix › Downloads; Ctrl+C stops them and leaves them there to retry.
+- Inside the Flatpak the command line cannot start a player on your system, so it prints the player command instead.
+- A site that needs a check cannot be used from the terminal: `ext verify <id>` opens the check in Anix, and those titles play in Anix.
+- Exit codes: 0 ok, 1 failed, 2 usage, 3 nothing found, 4 site needs Verify, 5 no extension enabled, 6 player not installed.
+
+### Testing tools
+- **`anix --cli dev …`** for testing and bug reports: `--profile <dir>` keeps every folder inside a scratch folder, `dev selftest` runs offline checks in a temporary profile, `dev doctor` shows versions, folders and tools, `dev bundle <file>` writes a redacted report, `dev seed` fills a scratch profile with sample data, and `dev app` starts and drives the real app in a scratch profile. These commands only read, or write inside a scratch profile, and never print logins.
+
+### Browsing
+- **Tabs** in the title bar: <kbd>Ctrl</kbd> + <kbd>T</kbd> opens one, <kbd>Ctrl</kbd> + <kbd>W</kbd> closes it, <kbd>Ctrl</kbd> + <kbd>Tab</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd> and <kbd>Ctrl</kbd> + <kbd>1</kbd>–<kbd>9</kbd> switch between them, and a middle-click or <kbd>Ctrl</kbd>-click on a link opens it in a new tab. Up to 10 tabs, each with its own back and forward.
+- **Back and forward** buttons in the title bar, <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd>, and the mouse's back and forward buttons outside the player. The scroll position comes back with the page.
+- **On start, open** (Settings › System): Home, or your last session (your tabs and their pages, not a playing video). Home stays the default.
+- **UI zoom** from 80 % to 150 % (<kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>Ctrl</kbd> + <kbd>-</kbd> / <kbd>Ctrl</kbd> + <kbd>0</kbd>, or Settings › Appearance). A narrow window lowers it so the layout always fits.
+- **Editable shortcuts** (Settings › Shortcuts): change, clear or reset any key of the app and the player. A key that is already used is refused with the action that uses it, and the <kbd>?</kbd> list shows your keys.
+- **Undo** after removing a title from your list or a download: the removal waits for the toast.
+- <kbd>Esc</kbd> in the player cancels the skip countdown, closes a panel, leaves fullscreen, then goes to the anime's page.
+
+### Player
+- **Corner player**: leave the player while an episode plays and it keeps playing in a small box in a corner of the window, in both players. Drag it to another corner or use its buttons (play or pause, next corner, back to the full player, close). Its subtitles get smaller, a dialog hides it, and a watch party goes on. Settings › Playback › "Keep playing in a corner when I leave the player" (on by default).
+- **Seek-bar previews** for local files: a picture of the moment under the pointer. They need ffmpeg and are made once per file in the background (cache folder, 300 MB at most).
+- Anix also remembers the **playback speed** per show, next to the audio track, subtitle track and subtitle delay.
+- **Verify links**: `anix://verify/<extension id>` asks Anix to open an extension's site check. It always asks you first and only works for an installed extension that is switched on.
+
+### Fixes
+- No more camera or microphone prompt: every Anix window refuses camera and microphone access.
+- Extensions work again when a proxy is set in `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, also when they all ask at once.
+- An extension with deeply nested TypeScript no longer crashes Anix, and one that loads many pages has a memory limit; the error says why.
+- The in-app browser used for site checks no longer opens addresses on your own network, and opens only for a request the site refused.
+- With embedded mpv, the black-picture safety net fires again, and the next stream after a failed one starts where the failed one stopped.
+- A second launch of Anix no longer answers the running one's open questions (the player check, the fast drawing trial) or resets its crash count; this also works in the Flatpak.
+- A busy AniList week is read in full and in order; when that takes too long, the part read so far is shown, marked as partial, instead of an error. A cached schedule is used only under the "hide adult content" setting it was made with.
+- Local files: an empty rescan (for example of an unmounted drive) keeps your hand-numbered files, an unreadable folder is reported as an error, and a match you confirmed is kept when a search finishes later.
+- Backups are written through a temporary file, readable only by you.
+- Signing out of MyAnimeList while a token refresh runs no longer signs you back in, and a failed settings save after a Comick refresh is no longer treated as a refused login, which could drop queued list updates.
+- Changing the catalogue source reloads the pages at once; the search palette no longer opens a result of an older query on <kbd>Enter</kbd>; a restored search history shows at once.
+- Player: the next episode starts after a replay, the sequel is offered only after the last episode, "Still watching?" closes when the episode changes, the sleep timer shows the right time from the first second, a typed bookmark label is kept when adding fails, <kbd>Shift</kbd> + digit jumps (AZERTY), and subtitle lines with missing fields are skipped.
+- The tray's "tomorrow" is right across New Year, an external mpv started with episode sync no longer reads Anix's keyboard input, and the subtitle font list is read with your system's own libraries.
+- Playlists whose address redirects play the right variants, and bookmarks are no longer doubled when a title's id mapping changes back.
+
 ## 1.4.4
 
 A big player update: more control over subtitles, the end of an episode, the picture and the sound, in both the embedded mpv player and the web player.

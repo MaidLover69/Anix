@@ -2565,7 +2565,7 @@
   "undo.removedFromList": "{title} удалено из вашего списка",
   "undo.removedDownload": "Загрузка удалена: {name}",
   "shortcuts.playAlt": "Воспроизведение или пауза (запасная клавиша)",
-  "cornerFrame.label": "Плеер в углу",
+  "cornerFrame.label": "Плеер в углу: {title}",
   "cornerFrame.play": "Воспроизвести",
   "cornerFrame.pause": "Пауза",
   "cornerFrame.expand": "Вернуться к полному плееру",

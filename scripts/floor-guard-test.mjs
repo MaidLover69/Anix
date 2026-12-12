@@ -181,3 +181,22 @@ test('expect, cfg_attr allow and a Cargo.toml allow need a reason; reason = coun
   });
   assert.equal(guard(d).code, 0);
 });
+
+test('a built main chunk over the CONSTRAINTS.md limit fails; within it, or with no build, passes', () => {
+  const html = '<script type="module" crossorigin src="./assets/index-Ab1.js"></script>\n';
+  const small = { ...BASE, '.gitignore': 'dist/\n', 'CONSTRAINTS.md': BASE['CONSTRAINTS.md'].replace('1421898', '100') };
+  let d = repo(small);
+  write(d, { 'dist/index.html': html, 'dist/assets/index-Ab1.js': 'x'.repeat(101) });
+  let r = guard(d);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /chunk-grown.*101 bytes, over the 100/);
+  d = repo(small);
+  write(d, { 'dist/index.html': html, 'dist/assets/index-Ab1.js': 'x'.repeat(100) });
+  r = guard(d);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /main chunk dist\/assets\/index-Ab1\.js is 100 bytes \(limit 100\)/);
+  assert.match(guard(repo(small)).out, /main chunk not measured/);
+  d = repo(small);
+  write(d, { 'dist/index.html': '<p></p>\n' });
+  assert.equal(guard(d).code, 2);
+});

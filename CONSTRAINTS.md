@@ -1,7 +1,8 @@
 # CONSTRAINTS.md
 
 The quality bar for Anix. Read it before you write code. A change that cannot meet it is fixed, not let through
-by editing this file. `npm run floor` (`scripts/floor-guard.mjs`) checks the diff against it and runs in CI.
+by editing this file. `npm run floor` (`scripts/floor-guard.mjs`) checks the diff against it and runs in CI;
+after a build (`npm run build`) it also fails a main JS chunk larger than the number below.
 
 ## Floor (blocking)
 
@@ -28,7 +29,7 @@ number here in the same change. The guard reads the limit, not the `(measured �
 
 | Metric | Today | Direction |
 |---|---|---|
-| Main JS chunk (`dist/assets/index-*.js`) | 570043 bytes, must not grow (screens other than Home load on first visit, 2026-11-01) | down |
+| Main JS chunk (`dist/assets/index-*.js`) | 565000 bytes, must not grow (screens other than Home load on first visit, 2026-11-01) | down |
 | Shell ready after launch, web player | at most 3.0 s (measured 2.4–2.6 s) | down |
 | Idle CPU on Home, web player | at most 1 % (measured 5.3–6.4 % in front while the banner turns, was 9–12 %; 0 % in the background or with Fewer effects), must fall | down |
 | Idle CPU on Home, embedded mpv | at most 6 % (measured 4.1 % in front, was 7–15 %; 0 % in the background or with Fewer effects), must fall | down |

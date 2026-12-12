@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   shortcuts: {},
   ui_zoom: 100,
   start_page: 'home',
+  corner_player: true,
 };
 
 /** Stands for "no specific provider" wherever a provider key (a plugin id) is expected. */

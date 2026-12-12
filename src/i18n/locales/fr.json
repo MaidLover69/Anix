@@ -1227,6 +1227,8 @@
   "playerEngineSettings.selfTestNotRun": "Pas encore lancé (s’exécute une fois en arrière-plan quand rien n’est en lecture).",
   "playerEngineSettings.selfTestPassed": "Réussi le {date} : le décodage GPU complet est autorisé, et mpv l’utilise pour les formats pris en charge par votre pilote graphique.",
   "playerEngineSettings.unknownError": "erreur inconnue",
+  "playerEngineSettings.cornerPlayer": "Continuer la lecture dans un coin quand je quitte le lecteur",
+  "playerEngineSettings.cornerPlayerHint": "Quand vous ouvrez une autre page, la vidéo continue dans une petite fenêtre dans un coin. Faites-la glisser vers un autre coin ou utilisez ses boutons.",
   "playerInput.copyFailed": "Impossible de copier dans le presse-papiers",
   "playerInput.ending": "Ending",
   "playerInput.jumpedTo": "Saut à {percent} %",
@@ -2474,5 +2476,11 @@
   "undo.undo": "Annuler",
   "undo.removedFromList": "{title} retiré de ta liste",
   "undo.removedDownload": "Téléchargement retiré : {name}",
-  "shortcuts.playAlt": "Lecture ou pause (touche alternative)"
+  "shortcuts.playAlt": "Lecture ou pause (touche alternative)",
+  "cornerFrame.label": "Lecteur en coin",
+  "cornerFrame.play": "Lecture",
+  "cornerFrame.pause": "Pause",
+  "cornerFrame.expand": "Retour au lecteur complet",
+  "cornerFrame.nextCorner": "Déplacer vers le coin suivant",
+  "cornerFrame.close": "Fermer le lecteur en coin"
 }

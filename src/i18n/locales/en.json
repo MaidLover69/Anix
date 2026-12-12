@@ -1191,6 +1191,8 @@
   "playerEngineSettings.selfTestNotRun": "Not run yet (runs once in the background while nothing plays).",
   "playerEngineSettings.selfTestPassed": "Passed on {date}: full GPU decoding is allowed, and mpv uses it for the formats your graphics driver supports.",
   "playerEngineSettings.unknownError": "unknown error",
+  "playerEngineSettings.cornerPlayer": "Keep playing in a corner when I leave the player",
+  "playerEngineSettings.cornerPlayerHint": "When you open another page, the video keeps playing in a small box in a corner of the window. Drag it to another corner, or use its buttons.",
   "playerInput.copyFailed": "Could not copy to the clipboard",
   "playerInput.ending": "Ending",
   "playerInput.jumpedTo": "Jumped to {percent} %",
@@ -2386,5 +2388,11 @@
   "undo.undo": "Undo",
   "undo.removedFromList": "Removed {title} from your list",
   "undo.removedDownload": "Removed download: {name}",
-  "shortcuts.playAlt": "Play or pause (alternative key)"
+  "shortcuts.playAlt": "Play or pause (alternative key)",
+  "cornerFrame.label": "Corner player",
+  "cornerFrame.play": "Play",
+  "cornerFrame.pause": "Pause",
+  "cornerFrame.expand": "Back to the full player",
+  "cornerFrame.nextCorner": "Move to next corner",
+  "cornerFrame.close": "Close the corner player"
 }

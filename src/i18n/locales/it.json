@@ -1227,6 +1227,8 @@
   "playerEngineSettings.selfTestNotRun": "Non ancora eseguito (viene eseguito una volta in background quando non c'è nulla in riproduzione).",
   "playerEngineSettings.selfTestPassed": "Superato il {date}: la decodifica GPU completa è consentita e mpv la usa per i formati supportati dal tuo driver grafico.",
   "playerEngineSettings.unknownError": "errore sconosciuto",
+  "playerEngineSettings.cornerPlayer": "Continua a riprodurre in un angolo quando esco dal lettore",
+  "playerEngineSettings.cornerPlayerHint": "Quando apri un'altra pagina, il video continua in un piccolo riquadro in un angolo della finestra. Trascinalo in un altro angolo o usa i suoi pulsanti.",
   "playerInput.copyFailed": "Impossibile copiare negli appunti",
   "playerInput.ending": "Ending",
   "playerInput.jumpedTo": "Salto al {percent} %",
@@ -2474,5 +2476,11 @@
   "undo.undo": "Annulla",
   "undo.removedFromList": "{title} rimosso dalla tua lista",
   "undo.removedDownload": "Download rimosso: {name}",
-  "shortcuts.playAlt": "Riproduci o metti in pausa (tasto alternativo)"
+  "shortcuts.playAlt": "Riproduci o metti in pausa (tasto alternativo)",
+  "cornerFrame.label": "Lettore ad angolo",
+  "cornerFrame.play": "Riproduci",
+  "cornerFrame.pause": "Pausa",
+  "cornerFrame.expand": "Torna al lettore completo",
+  "cornerFrame.nextCorner": "Sposta nell'angolo successivo",
+  "cornerFrame.close": "Chiudi il lettore ad angolo"
 }

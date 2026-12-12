@@ -22,7 +22,7 @@ the private process in [SECURITY.md](SECURITY.md), not public issues.
 ## Setting up
 
 You need Node 22.6 or newer, a current stable Rust toolchain, and the Tauri 2 Linux libraries
-(WebKitGTK 4.1, GTK 3). Optional: a system `libmpv.so.2` for the embedded player, and `ffmpeg` for downloads.
+(WebKitGTK 4.1, GTK 3). Optional: a system `libmpv.so.2` for the embedded player, and `ffmpeg` for downloads and seek-bar previews.
 
 ```sh
 npm ci

@@ -1,6 +1,6 @@
 pkgbase = anix-bin
 	pkgdesc = Anime catalogue, tracker, library and player
-	pkgver = 1.4.4
+	pkgver = 1.5.0
 	pkgrel = 1
 	url = https://anix-linux.vercel.app
 	arch = x86_64
@@ -21,8 +21,8 @@ pkgbase = anix-bin
 	conflicts = anix
 	options = !strip
 	options = !debug
-	source = https://github.com/MaidLover69/Anix/releases/download/v1.4.4/Anix_1.4.4_amd64.deb
-	source = LICENSE-1.4.4::https://raw.githubusercontent.com/MaidLover69/Anix/v1.4.4/LICENSE
+	source = https://github.com/MaidLover69/Anix/releases/download/v1.5.0/Anix_1.5.0_amd64.deb
+	source = LICENSE-1.5.0::https://raw.githubusercontent.com/MaidLover69/Anix/v1.5.0/LICENSE
 	sha256sums = 457fd05980f48aa8e3ed60e9d8662e8f2cc74278cdbfe78bfa0a697171af578f
 	sha256sums = 18b58b87a6862f3651243d210089290c8c329583702b76710d5685c2545edde2
 

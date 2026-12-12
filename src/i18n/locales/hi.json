@@ -2389,7 +2389,7 @@
   "undo.removedFromList": "{title} आपकी सूची से हटाया गया",
   "undo.removedDownload": "डाउनलोड हटाया गया: {name}",
   "shortcuts.playAlt": "चलाएँ या रोकें (वैकल्पिक कुंजी)",
-  "cornerFrame.label": "कोने का प्लेयर",
+  "cornerFrame.label": "कोने का प्लेयर: {title}",
   "cornerFrame.play": "चलाएँ",
   "cornerFrame.pause": "रोकें",
   "cornerFrame.expand": "पूरे प्लेयर पर वापस जाएँ",

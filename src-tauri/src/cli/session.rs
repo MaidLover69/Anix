@@ -36,11 +36,11 @@ fn choose(ui: &Ui, lang: &str, word_key: &str, prompt_key: &str, vars: &[(&str, 
             return chosen.first().copied();
         }
     }
-    pick::pick_numbered(&mut std::io::stdin().lock(), &mut std::io::stdout(), &i18n::fill(lang, prompt_key, vars), items, default.or(Some(0)))
+    pick::pick_numbered(&mut std::io::stdin().lock(), &mut std::io::stdout(), &crate::cli::out::fill(lang, prompt_key, vars), items, default.or(Some(0)))
 }
 
 fn title_line(t: &Title) -> String {
-    let mut parts = vec![t.title.clone()];
+    let mut parts = vec![super::out::clean(&t.title)];
     parts.extend(t.year.map(|y| y.to_string()));
     parts.extend(t.format.clone());
     parts.extend(t.episodes.map(|e| format!("{} ep", e)));
@@ -76,7 +76,7 @@ async fn pick_episode(deps: &Deps, ui: &Ui, lang: &str, title: &Title) -> Option
             println!("  {}", item);
         }
     }
-    let prompt = i18n::fill(lang, "cli_prompt_episode", &vars);
+    let prompt = crate::cli::out::fill(lang, "cli_prompt_episode", &vars);
     loop {
         let line = ask_line(&prompt)?;
         match line.trim() {
@@ -94,8 +94,8 @@ async fn pick_episode(deps: &Deps, ui: &Ui, lang: &str, title: &Title) -> Option
 /// Sub or dub, named by the languages the user ranked; `None` when they quit.
 fn pick_audio(ui: &Ui, lang: &str, dub_default: bool) -> Option<bool> {
     let prefs = crate::commands::settings::language_prefs();
-    let sub = i18n::fill(lang, "wanted_sub", &[("languages", &i18n::language_list(lang, &prefs.sub))]);
-    let dub = i18n::fill(lang, "wanted_dub", &[("languages", &i18n::language_list(lang, &prefs.dub))]);
+    let sub = crate::cli::out::fill(lang, "wanted_sub", &[("languages", &i18n::language_list(lang, &prefs.sub))]);
+    let dub = crate::cli::out::fill(lang, "wanted_dub", &[("languages", &i18n::language_list(lang, &prefs.dub))]);
     choose(ui, lang, "cli_audio_word", "cli_prompt_audio", &[], &[sub, dub], Some(usize::from(dub_default))).map(|i| i == 1)
 }
 
@@ -116,7 +116,7 @@ fn wants_mark(lang: &str, mark: Mark, tty: bool, episode: f64) -> bool {
     match watch::mark_decision(mark, tty) {
         Some(answer) => answer,
         None => {
-            let prompt = i18n::fill(lang, "cli_mark_ask", &[("episode", &crate::providers::common::fmt_ep(episode))]);
+            let prompt = crate::cli::out::fill(lang, "cli_mark_ask", &[("episode", &crate::providers::common::fmt_ep(episode))]);
             // Asked again on an answer it cannot read; still unclear after three tries counts as no.
             let (yes, no) = (i18n::text(lang, "cli_answer_yes"), i18n::text(lang, "cli_answer_no"));
             for _ in 0..ASK_TRIES {
@@ -182,7 +182,7 @@ impl Session<'_> {
             println!("{}", i18n::text(lang, "cli_print_intro"));
             println!("{}", watch::shell_line(&played.program, &played.args));
         } else {
-            eprintln!("{}", i18n::fill(lang, "cli_playing", &[("title", &self.title.title), ("episode", &episode.to_string()), ("provider", &played.provider)]));
+            eprintln!("{}", crate::cli::out::fill(lang, "cli_playing", &[("title", &self.title.title), ("episode", &episode.to_string()), ("provider", &played.provider)]));
         }
         if !played.followed && wants_mark(lang, self.opts.mark, self.ui.tty && !self.out.json, f64::from(episode)) {
             if let Err(e) = watch::mark_watched(self.deps, &self.title, f64::from(episode), kind, &played.provider).await {
@@ -338,7 +338,7 @@ async fn continue_command(deps: &Deps, ui: &Ui, out: Out, opts: &WatchOpts) -> i
         released: None,
     });
     let Some(episode) = watch::continue_episode(&entry, title.last_episode()) else {
-        out::error(&i18n::fill(lang, "cli_continue_end", &[("title", &title.title)]));
+        out::error(&crate::cli::out::fill(lang, "cli_continue_end", &[("title", &title.title)]));
         return EXIT_NOT_FOUND;
     };
     let dub = opts.dub || entry.category == "dub";

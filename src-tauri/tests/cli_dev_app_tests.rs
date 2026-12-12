@@ -435,3 +435,49 @@ fn app_start_go_eval_shot_stop_against_the_real_window() {
     assert_eq!(run(&["dev", "app", "stop"]).status.code(), Some(0));
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+#[test]
+fn app_stop_lets_the_app_quit_on_sigterm_before_the_webdriver_session_is_ended() {
+    let home = temp("stop-graceful");
+    let dir = new_profile(&home, "p");
+    let exited = home.join("app-exited");
+    // The app: a shell that, like Anix, finishes its exit steps on SIGTERM (the marker file stands for them).
+    let mut app = Process::new("sh")
+        .arg("-c")
+        .arg(format!("trap 'touch \"{}\"; exit 0' TERM; while :; do sleep 0.1; done", exited.display()))
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut driver = Process::new("sleep").arg("60").stdout(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // A fake WebDriver: records whether the app had already quit when the session delete arrived.
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let port = server.server_addr().to_ip().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None::<bool>));
+    let (seen2, exited2) = (seen.clone(), exited.clone());
+    let handle = std::thread::spawn(move || {
+        if let Ok(Some(request)) = server.recv_timeout(std::time::Duration::from_secs(15)) {
+            *seen2.lock().unwrap() = Some(exited2.exists());
+            let _ = request.respond(tiny_http::Response::from_string("{}"));
+        }
+    });
+    std::fs::write(
+        dir.join("dev-app.json"),
+        format!(
+            r#"{{"driver_pid":{},"driver_start":"{}","app_pid":{},"app_start":"{}","port":{},"session":"s1"}}"#,
+            driver.id(),
+            start_of(driver.id()),
+            app.id(),
+            start_of(app.id()),
+            port
+        ),
+    )
+    .unwrap();
+    let out = in_profile(&home, &dir, &["dev", "app", "stop"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    handle.join().unwrap();
+    assert_eq!(app.wait().unwrap().code(), Some(0), "the app ended through its own SIGTERM handler, not a kill");
+    assert_eq!(*seen.lock().unwrap(), Some(true), "the app had quit before the session was deleted");
+    let _ = driver.wait();
+    std::fs::remove_dir_all(&home).unwrap();
+}

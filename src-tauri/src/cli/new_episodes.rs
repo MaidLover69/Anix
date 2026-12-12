@@ -137,7 +137,7 @@ fn state_text(lang: &str, item: &NewEpisode) -> &'static str {
 }
 
 fn line(lang: &str, item: &NewEpisode) -> String {
-    i18n::fill(lang, "cli_new_line", &[("title", &item.title.title), ("episode", &item.episode.to_string()), ("state", state_text(lang, item))])
+    crate::cli::out::fill(lang, "cli_new_line", &[("title", &item.title.title), ("episode", &item.episode.to_string()), ("state", state_text(lang, item))])
 }
 
 fn json_list(list: &[NewEpisode]) -> Value {

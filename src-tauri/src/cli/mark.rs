@@ -41,7 +41,7 @@ pub(super) async fn run(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes
     }
     if let (true, Some(latest)) = (watched, title.released) {
         if let Some(over) = numbers.iter().find(|n| i64::from(**n) > i64::from(latest)) {
-            out::error(&i18n::fill(lang, "cli_not_aired", &[("episode", &over.to_string()), ("last", &latest.to_string())]));
+            out::error(&crate::cli::out::fill(lang, "cli_not_aired", &[("episode", &over.to_string()), ("last", &latest.to_string())]));
             return EXIT_NOT_FOUND;
         }
     }
@@ -54,7 +54,7 @@ pub(super) async fn run(deps: &Deps, ui: &Ui, out: Out, target: Target, episodes
         out.emit(&json!({ "id": title.id, "title": title.title, "episodes": numbers, "watched": watched }));
     } else {
         let list = numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
-        println!("{}", i18n::fill(lang, key, &[("title", &title.title), ("episode", &list)]));
+        println!("{}", crate::cli::out::fill(lang, key, &[("title", &title.title), ("episode", &list)]));
     }
     EXIT_OK
 }

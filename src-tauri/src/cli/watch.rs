@@ -244,7 +244,7 @@ pub fn shell_line(program: &str, args: &[String]) -> String {
             format!("'{}'", word.replace('\'', "'\\''"))
         }
     }
-    std::iter::once(program).chain(args.iter().map(String::as_str)).map(quote).collect::<Vec<_>>().join(" ")
+    super::out::clean(&std::iter::once(program).chain(args.iter().map(String::as_str)).map(quote).collect::<Vec<_>>().join(" "))
 }
 
 /// Searches the catalogue; no result is a failure with exit code 3.
@@ -252,7 +252,7 @@ pub async fn search_titles(deps: &Deps, query: &str) -> Result<Vec<Title>, Failu
     let lang = i18n::current();
     match deps.lookup.search(query).await {
         Ok(found) if !found.is_empty() => Ok(found),
-        Ok(_) => Err(fail(EXIT_NOT_FOUND, i18n::fill(lang, "cli_no_results", &[("query", query)]))),
+        Ok(_) => Err(fail(EXIT_NOT_FOUND, crate::cli::out::fill(lang, "cli_no_results", &[("query", query)]))),
         Err(e) if crate::catalogue::is_all_down(&e) => Err(fail(EXIT_FAILED, i18n::text(lang, "cli_offline"))),
         Err(e) => Err(fail(EXIT_FAILED, e.to_string())),
     }
@@ -272,7 +272,7 @@ fn failure_from(error: AppError) -> Failure {
     match classify_reason(message) {
         FailureKind::Verification => {
             let sites = verification_sites(message);
-            fail(EXIT_NEEDS_VERIFY, i18n::fill(lang, "cli_needs_check", &[("site", &sites)]))
+            fail(EXIT_NEEDS_VERIFY, crate::cli::out::fill(lang, "cli_needs_check", &[("site", &sites)]))
         }
         FailureKind::TooSlow | FailureKind::Unreachable => fail(EXIT_FAILED, message.clone()),
         _ => fail(EXIT_NOT_FOUND, message.clone()),
@@ -300,18 +300,18 @@ pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Play
     if plan.player != PlayerChoice::Print {
         let path = plan.search_path.clone().or_else(|| std::env::var_os("PATH"));
         if find_in_path(plan.program, path.as_deref()).is_none() {
-            return Err(fail(EXIT_NO_PLAYER, i18n::fill(lang, "cli_no_player", &[("player", plan.program)])));
+            return Err(fail(EXIT_NO_PLAYER, crate::cli::out::fill(lang, "cli_no_player", &[("player", plan.program)])));
         }
     }
     if let Some(latest) = plan.title.released.filter(|r| plan.episode > f64::from(*r)) {
         let (episode, last) = (crate::providers::common::fmt_ep(plan.episode), latest.to_string());
-        return Err(fail(EXIT_NOT_FOUND, i18n::fill(lang, "cli_not_aired", &[("episode", &episode), ("last", &last)])));
+        return Err(fail(EXIT_NOT_FOUND, crate::cli::out::fill(lang, "cli_not_aired", &[("episode", &episode), ("last", &last)])));
     }
 
     let category = if plan.dub { "dub" } else { "sub" };
     let kind = i18n::text(lang, if plan.dub { "cli_kind_dub" } else { "cli_kind_sub" });
     let episode_text = crate::providers::common::fmt_ep(plan.episode);
-    eprintln!("{}", i18n::fill(lang, "cli_looking", &[("episode", &episode_text), ("kind", kind)]));
+    eprintln!("{}", crate::cli::out::fill(lang, "cli_looking", &[("episode", &episode_text), ("kind", kind)]));
 
     let progress = crate::db::get_episode_progress(&deps.pool, plan.title.id as i32, plan.episode).await.ok().flatten();
     let start = resume_seconds(progress);
@@ -487,5 +487,5 @@ pub fn history_line(lang: &str, row: &Value) -> String {
     let kind = i18n::text(lang, if row["category"] == "dub" { "cli_kind_dub" } else { "cli_kind_sub" });
     let episode = crate::providers::common::fmt_ep(row["episode"].as_f64().unwrap_or(0.0));
     let position = format!("{} / {}", clock(row["position_ms"].as_i64().unwrap_or(0)), clock(row["duration_ms"].as_i64().unwrap_or(0)));
-    i18n::fill(lang, "cli_history_line", &[("title", row["title"].as_str().unwrap_or("")), ("episode", &episode), ("kind", kind), ("position", &position)])
+    crate::cli::out::fill(lang, "cli_history_line", &[("title", row["title"].as_str().unwrap_or("")), ("episode", &episode), ("kind", kind), ("position", &position)])
 }

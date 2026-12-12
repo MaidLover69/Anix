@@ -347,8 +347,9 @@ impl NetContext {
         }
         .map_err(|e| {
             let error = AppError::from(e);
-            if error.is_connection_failure() {
-                self.note(NetNote::Unreachable(error.reason()));
+            if let AppError::Unreachable(inner) = &error {
+                // The bare cause: `AppError::Unreachable` adds the "connection failed (...)" wrapper itself.
+                self.note(NetNote::Unreachable(inner.clone()));
                 crate::clients::http::note_unreachable_host(url.host_str().unwrap_or_default(), &error.reason());
             }
             error.reason()

@@ -274,6 +274,7 @@ pub fn run() {
             commands::sync_list_statuses,
             // Notification centre
             commands::list_notices,
+            commands::list_bell_progress,
             commands::get_unread_notice_count,
             commands::mark_notices_read,
             commands::clear_notices,

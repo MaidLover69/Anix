@@ -37,3 +37,9 @@ pub async fn push_test_notice(state: State<'_, AppState>) -> Result<i64, String>
     .await
     .map_err(|e| e.to_string())
 }
+
+/// Belled titles with their newest aired and newest watched episode (Home's "New episodes" row).
+#[tauri::command]
+pub async fn list_bell_progress(state: State<'_, AppState>) -> Result<Vec<notices::BellProgress>, String> {
+    notices::bell_progress(&state.pool).await.map_err(|e| e.to_string())
+}

@@ -186,3 +186,26 @@ pub async fn clear(pool: &SqlitePool) -> Result<(), AppError> {
     announce();
     Ok(())
 }
+
+/// One belled title with the newest episode the database knows aired and the newest watched one.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BellProgress {
+    pub media_id: i64,
+    pub title: String,
+    pub cover: Option<String>,
+    pub aired: u32,
+    pub seen: u32,
+}
+
+/// Home's "New episodes" row: per bell with an aired episode on record (release checks or sent
+/// alerts), where the user has got to. Read-only and local, so it also works offline.
+pub async fn bell_progress(pool: &SqlitePool) -> Result<Vec<BellProgress>, AppError> {
+    let mut list = Vec::new();
+    for bell in db::list_notification_bells(pool).await? {
+        let Some(aired) = crate::cli::new_episodes::local_aired(pool, bell.media_id).await else { continue };
+        let watched = db::get_watched_episodes(pool, bell.media_id as i32).await.unwrap_or_default();
+        let seen = watched.iter().copied().filter(|n| n.is_finite() && *n >= 1.0).map(|n| n.floor() as u32).max().unwrap_or(0);
+        list.push(BellProgress { media_id: bell.media_id, title: bell.media_title, cover: bell.cover_image, aired, seen });
+    }
+    Ok(list)
+}

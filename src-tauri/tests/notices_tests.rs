@@ -53,3 +53,23 @@ async fn no_source_notices_are_on_the_airing_tab() {
     let tab: Vec<_> = notices::list(&pool, Some(notices::AIRING)).await.unwrap().iter().map(|n| n.id).collect();
     assert_eq!(tab, vec![missing, out]);
 }
+
+#[tokio::test]
+async fn bell_progress_lists_belled_titles_with_aired_and_watched_episodes() {
+    use anix_lib::models::NotificationPreference;
+    let pool = db::init_db_in_memory().await.expect("in-memory database");
+    for (id, name, on) in [(10, "Frieren", true), (20, "Quiet", true), (30, "Off", false)] {
+        db::save_notification_preference(&pool, &NotificationPreference { media_id: id, enabled: on, media_title: name.into(), cover_image: None })
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO release_checks (media_id, episode, track, airing_at, outcome) VALUES (10, 5, 'sub', 1, 'found'), (30, 2, 'sub', 1, 'found')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    db::set_episodes_watched(&pool, 10, "Frieren", None, &[1.0, 2.0], true).await.unwrap();
+
+    let rows = notices::bell_progress(&pool).await.unwrap();
+    // Quiet has no aired episode on record and Off has no bell: neither is listed.
+    assert_eq!(rows.iter().map(|r| (r.media_id, r.aired, r.seen)).collect::<Vec<_>>(), vec![(10, 5, 2)]);
+}

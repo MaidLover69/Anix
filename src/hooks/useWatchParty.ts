@@ -126,10 +126,10 @@ function waitFor(target: EventTarget, names: string[], ms: number): Promise<void
 /**
  * Takes a guest to the host's episode, from any screen, and back to it when the guest opens
  * another one; a guest whose player is in the corner gets the episode there and keeps browsing.
- * Ends a hosted party when the host leaves the player (the corner still counts), and any party when the
+ * Ends a hosted party when the host leaves the player (the corner still counts; closing it leaves), and any party when the
  * window is hidden to the tray: nobody would see it still running.
  */
-export function usePartyFollow() {
+export function usePartyFollow(): () => void {
   const navigate = useNavigate();
   const location = useLocation();
   const here = useRef(location);
@@ -146,7 +146,8 @@ export function usePartyFollow() {
   );
   useEffect(() => onPartyEvent((event) => event.kind === 'load' && follow(event)), [follow]);
   const route = location.pathname + location.search;
-  useEffect(() => {
+  // Run on every route change and when the corner is closed (returned for PlayerHost).
+  const check = useCallback(() => {
     // A player in the corner is still the player: a host there keeps the party.
     const watching = here.current.pathname.startsWith('/watch/') || playerInCorner();
     invoke<Snapshot>('party_status')
@@ -155,7 +156,8 @@ export function usePartyFollow() {
         if (status.role === 'guest' && watching && load) follow(load);
       })
       .catch(() => {});
-  }, [route, follow]);
+  }, [follow]);
+  useEffect(check, [route, check]);
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | null = null;
@@ -168,6 +170,7 @@ export function usePartyFollow() {
       unlisten?.();
     };
   }, []);
+  return check;
 }
 
 export interface PartyEpisode {

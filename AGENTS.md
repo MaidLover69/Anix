@@ -181,7 +181,7 @@ Read [CONSTRAINTS.md](CONSTRAINTS.md) before you write code. It holds the qualit
 ### i18n
 - **Every user-visible string goes through `t('key', vars)`** (or `tn` for text that has elements inside) from `src/i18n`. That includes `aria-label`, `title` and `placeholder`. Add the key to `locales/en.json`, which is the source and fallback. Other catalogs may lag behind.
 - Plurals are objects keyed by `Intl` plural category. Use `{name}` placeholders. Never build sentences out of pieces.
-- Never call `t()` at module load. Changing the language re-mounts the app.
+- Never call `t()` at module load. Changing the language re-mounts the app. A corner player survives it: `PlayerHost` keeps its session and the player reloads at its saved place.
 - Backend-shown text (notifications, tray, reminders, file-picker titles, the play-failure headline, native dialogs) goes in `src-tauri/src/i18n.rs` for all 12 languages. Log lines stay in English, and so do strings other code matches on.
 - Backend error messages are translated in the UI by their error code: `errorKeys` in `src/lib/errorCodes.ts` tries `errors.<code>`, then the HTTP class (`errors.CAT-4xx`), then the area (`errors.CAT-ERR`). Every code needs a text through that chain (checked by `i18n:test`).
 - Run `npm run i18n:check` and `npm run i18n:test` before you finish.

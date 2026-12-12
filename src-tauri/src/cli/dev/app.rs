@@ -378,17 +378,23 @@ async fn stop(dir: &Path) -> Result<Value, String> {
     let Some(record) = Record::read(dir)? else {
         return Ok(json!({ "stopped": [], "note": "no dev-app.json: nothing was started here" }));
     };
-    if !record.session.is_empty() {
-        let _ = call(record.port, reqwest::Method::DELETE, &format!("/session/{}", record.session), None, Duration::from_secs(3)).await;
-    }
     let roots: Vec<u32> = [record.app_pid, record.driver_pid].into_iter().flatten().collect();
     let family = descendants(&roots);
     let mut stopped = Vec::new();
-    for (pid, start) in [(record.app_pid, &record.app_start), (record.driver_pid, &record.driver_start)] {
-        if let Some(pid) = pid {
-            if terminate(pid, start.as_deref()).await {
-                stopped.push(pid);
-            }
+    // The app first, with SIGTERM: it quits like Quit does and removes its session marker. Ending
+    // the WebDriver session first would have the driver kill the app, which counts as a crash
+    // (two in a row start the next run in safe mode). SIGKILL only after the grace time.
+    if let Some(pid) = record.app_pid {
+        if terminate(pid, record.app_start.as_deref()).await {
+            stopped.push(pid);
+        }
+    }
+    if !record.session.is_empty() {
+        let _ = call(record.port, reqwest::Method::DELETE, &format!("/session/{}", record.session), None, Duration::from_secs(3)).await;
+    }
+    if let Some(pid) = record.driver_pid {
+        if terminate(pid, record.driver_start.as_deref()).await {
+            stopped.push(pid);
         }
     }
     // One app per scratch profile: another instance of the recorded binary on this profile is

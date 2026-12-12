@@ -34,6 +34,7 @@ pub async fn run(out: Out) -> i32 {
         out.emit(&report(&Preview::default(), enabled));
         return EXIT_OK;
     };
+    let before = super::db::side_files(&path);
     let pool = match super::db::open_read_only(&path).await {
         Ok(pool) => pool,
         Err(e) => {
@@ -51,7 +52,7 @@ pub async fn run(out: Out) -> i32 {
     let catalogue = crate::catalogue::Catalogue::new(client, None);
     let now = crate::db::current_unix_timestamp();
     let result = notifier::preview(&pool, &catalogue, enabled, limit_s, now).await;
-    pool.close().await;
+    super::db::close_read_only(pool, &path, before).await;
     match result {
         Ok(preview) => {
             out.emit(&report(&preview, enabled));

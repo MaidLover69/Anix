@@ -1155,6 +1155,8 @@
   "playerEngineSettings.selfTestNotRun": "아직 실행 안 됨 (아무것도 재생하지 않을 때 백그라운드에서 한 번 실행돼요).",
   "playerEngineSettings.selfTestPassed": "{date}에 통과: 완전한 GPU 디코딩이 허용되고, mpv가 그래픽 드라이버가 지원하는 형식에 이를 써요.",
   "playerEngineSettings.unknownError": "알 수 없는 오류",
+  "playerEngineSettings.cornerPlayer": "플레이어를 벗어나면 모서리에서 계속 재생",
+  "playerEngineSettings.cornerPlayerHint": "다른 페이지를 열면 영상이 창 모서리의 작은 상자에서 계속 재생됩니다. 다른 모서리로 끌어 놓거나 버튼을 사용하세요.",
   "playerInput.copyFailed": "클립보드에 복사할 수 없습니다",
   "playerInput.ending": "엔딩",
   "playerInput.jumpedTo": "{percent} %로 이동",
@@ -2298,5 +2300,11 @@
   "undo.undo": "실행 취소",
   "undo.removedFromList": "{title}을(를) 목록에서 제거했습니다",
   "undo.removedDownload": "다운로드를 제거했습니다: {name}",
-  "shortcuts.playAlt": "재생 또는 일시정지(보조 키)"
+  "shortcuts.playAlt": "재생 또는 일시정지(보조 키)",
+  "cornerFrame.label": "모서리 플레이어",
+  "cornerFrame.play": "재생",
+  "cornerFrame.pause": "일시정지",
+  "cornerFrame.expand": "전체 플레이어로 돌아가기",
+  "cornerFrame.nextCorner": "다음 모서리로 이동",
+  "cornerFrame.close": "모서리 플레이어 닫기"
 }

@@ -1335,6 +1335,8 @@
   "playerEngineSettings.selfTestNotRun": "لم يُجرَ بعد (يُجرى مرة في الخلفية حين لا يُشغَّل شيء).",
   "playerEngineSettings.selfTestPassed": "نجح في {date}: فك الترميز الكامل بالـGPU مسموح، ويستخدمه mpv للصيغ التي يدعمها تعريف بطاقة الرسوميات.",
   "playerEngineSettings.unknownError": "خطأ غير معروف",
+  "playerEngineSettings.cornerPlayer": "متابعة التشغيل في زاوية عند مغادرة المشغّل",
+  "playerEngineSettings.cornerPlayerHint": "عند فتح صفحة أخرى يستمر الفيديو في صندوق صغير في زاوية النافذة. اسحبه إلى زاوية أخرى أو استخدم أزراره.",
   "playerInput.copyFailed": "تعذّر النسخ إلى الحافظة",
   "playerInput.ending": "الخاتمة",
   "playerInput.jumpedTo": "تم الانتقال إلى {percent} %",
@@ -2738,5 +2740,11 @@
   "undo.undo": "تراجع",
   "undo.removedFromList": "تمت إزالة {title} من قائمتك",
   "undo.removedDownload": "تمت إزالة التنزيل: {name}",
-  "shortcuts.playAlt": "تشغيل أو إيقاف مؤقت (مفتاح بديل)"
+  "shortcuts.playAlt": "تشغيل أو إيقاف مؤقت (مفتاح بديل)",
+  "cornerFrame.label": "مشغّل الزاوية",
+  "cornerFrame.play": "تشغيل",
+  "cornerFrame.pause": "إيقاف مؤقت",
+  "cornerFrame.expand": "العودة إلى المشغّل الكامل",
+  "cornerFrame.nextCorner": "نقل إلى الزاوية التالية",
+  "cornerFrame.close": "إغلاق مشغّل الزاوية"
 }

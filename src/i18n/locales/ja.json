@@ -1155,6 +1155,8 @@
   "playerEngineSettings.selfTestNotRun": "未実行（何も再生していないときにバックグラウンドで 1 回実行されます）。",
   "playerEngineSettings.selfTestPassed": "{date} に合格: 完全な GPU デコードが許可され、グラフィックドライバーが対応する形式では mpv がそれを使用します。",
   "playerEngineSettings.unknownError": "不明なエラー",
+  "playerEngineSettings.cornerPlayer": "プレーヤーを離れたら隅で再生を続ける",
+  "playerEngineSettings.cornerPlayerHint": "別のページを開くと、動画はウィンドウの隅の小さな枠で再生を続けます。別の隅へドラッグするか、ボタンで操作できます。",
   "playerInput.copyFailed": "クリップボードにコピーできませんでした",
   "playerInput.ending": "エンディング",
   "playerInput.jumpedTo": "{percent} % へ移動",
@@ -2298,5 +2300,11 @@
   "undo.undo": "元に戻す",
   "undo.removedFromList": "{title} をリストから外しました",
   "undo.removedDownload": "ダウンロードを削除しました: {name}",
-  "shortcuts.playAlt": "再生/一時停止（別のキー）"
+  "shortcuts.playAlt": "再生/一時停止（別のキー）",
+  "cornerFrame.label": "コーナープレーヤー",
+  "cornerFrame.play": "再生",
+  "cornerFrame.pause": "一時停止",
+  "cornerFrame.expand": "フルプレーヤーに戻る",
+  "cornerFrame.nextCorner": "次の隅へ移動",
+  "cornerFrame.close": "コーナープレーヤーを閉じる"
 }

@@ -1191,6 +1191,8 @@
   "playerEngineSettings.selfTestNotRun": "अभी नहीं चला (कुछ न चलने पर बैकग्राउंड में एक बार चलता है)।",
   "playerEngineSettings.selfTestPassed": "{date} को सफल: पूरी GPU डिकोडिंग की अनुमति है, और आपका ग्राफ़िक्स ड्राइवर जिन फ़ॉर्मैट को सपोर्ट करता है, उनके लिए mpv उसे इस्तेमाल करता है।",
   "playerEngineSettings.unknownError": "अज्ञात गड़बड़ी",
+  "playerEngineSettings.cornerPlayer": "प्लेयर छोड़ने पर कोने में चलता रहे",
+  "playerEngineSettings.cornerPlayerHint": "दूसरा पेज खोलने पर वीडियो विंडो के कोने में एक छोटे बॉक्स में चलता रहता है। इसे दूसरे कोने में खींचें या इसके बटन इस्तेमाल करें।",
   "playerInput.copyFailed": "क्लिपबोर्ड पर कॉपी नहीं हो सका",
   "playerInput.ending": "एंडिंग",
   "playerInput.jumpedTo": "{percent} % पर गए",
@@ -2386,5 +2388,11 @@
   "undo.undo": "पूर्ववत करें",
   "undo.removedFromList": "{title} आपकी सूची से हटाया गया",
   "undo.removedDownload": "डाउनलोड हटाया गया: {name}",
-  "shortcuts.playAlt": "चलाएँ या रोकें (वैकल्पिक कुंजी)"
+  "shortcuts.playAlt": "चलाएँ या रोकें (वैकल्पिक कुंजी)",
+  "cornerFrame.label": "कोने का प्लेयर",
+  "cornerFrame.play": "चलाएँ",
+  "cornerFrame.pause": "रोकें",
+  "cornerFrame.expand": "पूरे प्लेयर पर वापस जाएँ",
+  "cornerFrame.nextCorner": "अगले कोने में ले जाएँ",
+  "cornerFrame.close": "कोने का प्लेयर बंद करें"
 }

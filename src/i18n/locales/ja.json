@@ -2301,7 +2301,7 @@
   "undo.removedFromList": "{title} をリストから外しました",
   "undo.removedDownload": "ダウンロードを削除しました: {name}",
   "shortcuts.playAlt": "再生/一時停止（別のキー）",
-  "cornerFrame.label": "コーナープレーヤー",
+  "cornerFrame.label": "コーナープレーヤー: {title}",
   "cornerFrame.play": "再生",
   "cornerFrame.pause": "一時停止",
   "cornerFrame.expand": "フルプレーヤーに戻る",

@@ -2477,7 +2477,7 @@
   "undo.removedFromList": "{title} removido da sua lista",
   "undo.removedDownload": "Download removido: {name}",
   "shortcuts.playAlt": "Reproduzir ou pausar (tecla alternativa)",
-  "cornerFrame.label": "Player no canto",
+  "cornerFrame.label": "Player no canto: {title}",
   "cornerFrame.play": "Reproduzir",
   "cornerFrame.pause": "Pausar",
   "cornerFrame.expand": "Voltar ao player completo",

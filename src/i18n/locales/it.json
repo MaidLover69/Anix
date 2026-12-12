@@ -2477,7 +2477,7 @@
   "undo.removedFromList": "{title} rimosso dalla tua lista",
   "undo.removedDownload": "Download rimosso: {name}",
   "shortcuts.playAlt": "Riproduci o metti in pausa (tasto alternativo)",
-  "cornerFrame.label": "Lettore ad angolo",
+  "cornerFrame.label": "Lettore ad angolo: {title}",
   "cornerFrame.play": "Riproduci",
   "cornerFrame.pause": "Pausa",
   "cornerFrame.expand": "Torna al lettore completo",

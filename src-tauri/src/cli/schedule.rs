@@ -42,9 +42,9 @@ pub fn is_estimated(entry: &AiringEntry) -> bool {
 
 /// One line: when, title, episode, and a mark for an estimated time.
 pub fn schedule_line(lang: &str, entry: &AiringEntry, now: i64) -> String {
-    let episode = i18n::fill(lang, "tray_episode", &[("episode", &entry.episode.to_string())]);
+    let episode = crate::cli::out::fill(lang, "tray_episode", &[("episode", &entry.episode.to_string())]);
     let mark = if is_estimated(entry) { i18n::text(lang, "cli_schedule_estimated") } else { "" };
-    format!("{}  {} · {}{}", crate::system::tray::when_label(entry.airing_at, now), entry.media_title, episode, mark)
+    format!("{}  {} · {}{}", crate::system::tray::when_label(entry.airing_at, now), crate::cli::out::clean(&entry.media_title), episode, mark)
 }
 
 /// The airing window, from the cached copy, a catalogue or the saved offline copy.

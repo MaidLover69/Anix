@@ -23,10 +23,37 @@ pub async fn open_read_only(path: &Path) -> Result<SqlitePool, String> {
         .map_err(|e| format!("could not open {} read-only: {}", path.display(), e))
 }
 
+/// Which of the `-wal` / `-shm` files next to `path` exist.
+pub fn side_files(path: &Path) -> (bool, bool) {
+    (side_path(path, "-wal").exists(), side_path(path, "-shm").exists())
+}
+
+fn side_path(path: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    name.into()
+}
+
+/// Closes `pool` and removes the `-wal` / `-shm` its open left behind. A file that existed
+/// before (`before`, from [`side_files`]) is never touched (the app may be running), and a
+/// `-wal` that holds data is kept.
+pub async fn close_read_only(pool: SqlitePool, path: &Path, before: (bool, bool)) {
+    pool.close().await;
+    let wal = side_path(path, "-wal");
+    if before.0 || std::fs::metadata(&wal).is_ok_and(|m| m.len() > 0) {
+        return;
+    }
+    let _ = std::fs::remove_file(&wal);
+    if !before.1 {
+        let _ = std::fs::remove_file(side_path(path, "-shm"));
+    }
+}
+
 pub async fn run(command: Db, out: Out) -> i32 {
     let Some(path) = data_dir().map(|dir| crate::db::database_path(&dir)).filter(|p| p.is_file()) else {
         return fail("there is no database yet in the data folder (see `anix --cli dev paths`)");
     };
+    let before = side_files(&path);
     let pool = match open_read_only(&path).await {
         Ok(pool) => pool,
         Err(e) => return fail(&e),
@@ -36,7 +63,7 @@ pub async fn run(command: Db, out: Out) -> i32 {
         Db::Check => check(&pool).await,
         Db::Dump { table, limit } => dump(&pool, &table, limit).await,
     };
-    pool.close().await;
+    close_read_only(pool, &path, before).await;
     match result {
         Ok(value) => {
             out.emit(&value);

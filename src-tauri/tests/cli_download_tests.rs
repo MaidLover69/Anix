@@ -151,6 +151,21 @@ async fn queueing_adds_owned_rows_like_the_apps_dialog_and_skips_what_is_already
 }
 
 #[tokio::test]
+async fn queueing_an_episode_whose_row_failed_takes_that_row_instead_of_adding_a_second_one() {
+    let pool = pool().await;
+    let owner = MINE.to_string();
+    db::create_download(&pool, &DownloadRecord { anilist_id: 154587, episode_num: 3.0, category: "sub".into(), ..plain("broken", 3.0) }).await.unwrap();
+    db::update_download_status(&pool, "broken", "FAILED", None, None, None, None, Some("HTTP 403")).await.unwrap();
+
+    let queued = queue_episodes(&pool, &frieren(), &[3], false, None, "best", &owner).await.unwrap();
+
+    assert_eq!(queued.ids, vec!["broken".to_string()]);
+    assert_eq!(db::get_all_downloads(&pool).await.unwrap().len(), 1, "no second row");
+    assert_eq!(status(&pool, "broken").await, "QUEUED");
+    assert_eq!(owner_of(&pool, "broken").await.as_deref(), Some(owner.as_str()));
+}
+
+#[tokio::test]
 async fn the_list_is_numbered_oldest_first_and_stays_in_that_order() {
     let pool = pool().await;
     for (id, at) in [("c", 30), ("a", 10), ("b", 20)] {

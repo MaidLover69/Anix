@@ -454,6 +454,10 @@ fn command(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
         // Bare `--help` is the overview; bare `--cli` is the menu.
         return Ok(if help { Command::Help(help_text("")) } else { Command::Watch(Watch::Interactive { query: None, opts: WatchOpts::default() }) });
     };
+    // `help` and `help <command>` are the same as `--help` and `<command> --help`.
+    if first == "help" {
+        return command(rest[1..].to_vec(), true);
+    }
     if first == "dev" {
         return dev(rest[1..].to_vec(), help);
     }

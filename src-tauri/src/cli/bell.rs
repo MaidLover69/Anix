@@ -53,7 +53,7 @@ pub async fn run(bell: Bell, out: Out) -> i32 {
         out.emit(&json!({ "id": title.id, "title": title.title, "bell": if bell.on { "on" } else { "off" } }));
     } else {
         let key = if bell.on { "cli_bell_on" } else { "cli_bell_off" };
-        println!("{}", i18n::fill(lang, key, &[("title", &title.title)]));
+        println!("{}", crate::cli::out::fill(lang, key, &[("title", &title.title)]));
     }
     EXIT_OK
 }

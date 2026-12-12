@@ -135,12 +135,7 @@ export const CornerFrame: React.FC<CornerFrameProps> = ({ children, playing, tit
     if (e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
-    let target = returnTo.current;
-    if (!target || !target.isConnected) {
-      target = document.querySelector('main');
-      if (target && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-    }
-    target?.focus({ preventScroll: true });
+    focusPage();
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -165,8 +160,18 @@ export const CornerFrame: React.FC<CornerFrameProps> = ({ children, playing, tit
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
+  /** Close and Expand remove the focused button: hand focus back to the page (see onKeyDown). */
+  const focusPage = () => {
+    let target = returnTo.current;
+    if (!target || !target.isConnected) {
+      target = document.querySelector('main');
+      if (target && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+    }
+    target?.focus({ preventScroll: true });
+  };
   const moveNext = useCallback(() => setCorner(nextCorner(corner)), [corner, setCorner]);
-  const animate = !dragBox && !prefersLessMotion();
+  // No glide with embedded mpv: the mask hole and mpv's rect would disagree for the 150 ms.
+  const animate = !dragBox && !prefersLessMotion() && !document.documentElement.classList.contains('mpv-video');
 
   return (
     <div
@@ -191,7 +196,7 @@ export const CornerFrame: React.FC<CornerFrameProps> = ({ children, playing, tit
         transition: animate ? 'left 150ms ease-out, top 150ms ease-out, width 150ms ease-out, height 150ms ease-out' : 'none',
       }}
       className={clsx(
-        'group z-50 touch-none overflow-hidden rounded-lg border border-border-strong shadow-lg',
+        'group z-50 touch-none select-none overflow-hidden rounded-lg border border-border-strong shadow-lg',
         dragBox ? 'cursor-grabbing' : 'cursor-grab'
       )}
     >
@@ -204,10 +209,10 @@ export const CornerFrame: React.FC<CornerFrameProps> = ({ children, playing, tit
           <button type="button" className={buttonClass} aria-label={t('cornerFrame.nextCorner')} onClick={moveNext}>
             <ArrowRightLeft aria-hidden="true" className="h-4 w-4" />
           </button>
-          <button type="button" className={buttonClass} aria-label={t('cornerFrame.expand')} onClick={onExpand}>
+          <button type="button" className={buttonClass} aria-label={t('cornerFrame.expand')} onClick={() => { focusPage(); onExpand(); }}>
             <Maximize2 aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />
           </button>
-          <button type="button" className={buttonClass} aria-label={t('cornerFrame.close')} onClick={onClose}>
+          <button type="button" className={buttonClass} aria-label={t('cornerFrame.close')} onClick={() => { focusPage(); onClose(); }}>
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>

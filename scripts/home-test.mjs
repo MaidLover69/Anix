@@ -6,6 +6,7 @@ import {
   isHomeRowId,
   livePlaylistRow,
   moveHomeRow,
+  newEpisodeItems,
   orderHomeRows,
   removeHomeRow,
   rowKind,
@@ -83,3 +84,18 @@ assert.equal(hostile.season, 'FALL');
 assert.equal(searchFromRule('genre=' + Array.from({ length: 30 }, (_, i) => `G${i}`).join('&genre=')).genres.length, 12);
 
 console.log('home-test: ok');
+
+// New episodes: the next unwatched episode of each belled title with an aired one beyond what was watched.
+assert.deepEqual(newEpisodeItems(undefined), []);
+assert.deepEqual(
+  newEpisodeItems([
+    { media_id: 1, title: 'A', cover: null, aired: 5, seen: 2 },
+    { media_id: 2, title: 'B', cover: 'c', aired: 3, seen: 3 },
+    { media_id: 3, title: 'C', cover: null, aired: 1, seen: 4 },
+    { media_id: 4, title: 'D', cover: null, aired: 1, seen: 0 },
+  ]),
+  [
+    { id: 1, title: 'A', cover: null, episode: 3 },
+    { id: 4, title: 'D', cover: null, episode: 1 },
+  ]
+);

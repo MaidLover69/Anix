@@ -30,7 +30,7 @@ for (const bad of ['anix://anime/0', 'anix://anime/--1', 'anix://anime/-', 'anix
 }
 
 // anix://verify/<extension id>: only a plain extension id, never a URL or a path.
-assert.equal(parseVerifyLink('anix://verify/animepahe'), 'animepahe');
+assert.equal(parseVerifyLink('anix://verify/sample-ext'), 'sample-ext');
 assert.equal(parseVerifyLink('ANILILI://verify/My_ext-2/'), 'My_ext-2');
 assert.equal(parseVerifyLink('  anix://verify/abc?x=1  '), 'abc');
 assert.equal(parseVerifyLink(`anix://verify/${'a'.repeat(64)}`), 'a'.repeat(64));

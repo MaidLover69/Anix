@@ -112,7 +112,8 @@ pub async fn check_resolved_public(url: &Url) -> Result<(), String> {
 }
 
 /// Through a user proxy the proxy resolves the target's name, so `PublicResolver` never sees it:
-/// the name is resolved here first and refused when any answer is private. Checked for every
+/// the name is resolved here first and refused when any answer is private or the lookup fails
+/// (unless `NO_PROXY` covers the host). Checked for every
 /// target while a proxy is set (a host in `NO_PROXY` is then resolved twice, which is harmless).
 /// The lookup is bounded like a redirect hop's (`HOP_LOOKUP_BUDGET`, fail closed) and a public
 /// answer is remembered briefly, so the segments of one stream do not each wait for DNS. The proxy
@@ -160,8 +161,9 @@ fn remember_public(key: (String, u16)) {
 }
 
 /// Resolves `url`'s host with `lookup` (given up on after `budget`, which refuses the target) and
-/// refuses it when any answer is private; a lookup that fails is left to the connection that
-/// follows. A public answer is remembered for `PUBLIC_ANSWER_TTL`; a private or missing one never is.
+/// refuses it when any answer is private. For callers that send the request through the user's
+/// proxy: a lookup that fails refuses it too (`judge_proxied_answer`). A public answer is
+/// remembered for `PUBLIC_ANSWER_TTL`; a private or missing one never is.
 pub async fn check_target_resolved_with(
     url: &Url,
     budget: Duration,
@@ -180,13 +182,36 @@ pub async fn check_target_resolved_with(
         .await
         .map_err(|_| "the name lookup was interrupted".to_string())?
         .map_err(|reason| format!("could not check where {} leads: {}", host, reason))?;
+    judge_proxied_answer(&host, key, &answer)
+}
+
+/// Refuses `host` when any answer is private, and when there is no answer (the lookup failed)
+/// unless `NO_PROXY` covers the host: the proxy would resolve the name itself, perhaps to a
+/// private address, while a host in `NO_PROXY` is connected to directly through `PublicResolver`.
+fn judge_proxied_answer(host: &str, key: (String, u16), answer: &[SocketAddr]) -> Result<(), String> {
     if answer.iter().any(|addr| is_private_address(addr.ip())) {
         return Err(format!("private network access denied: {} resolves to a private address", host));
     }
-    if !answer.is_empty() {
-        remember_public(key);
+    if answer.is_empty() {
+        let no_proxy = std::env::var("NO_PROXY").or_else(|_| std::env::var("no_proxy")).unwrap_or_default();
+        if no_proxy_covers(&no_proxy, host) {
+            return Ok(());
+        }
+        return Err(format!("could not check where {} leads: the name lookup failed", host));
     }
+    remember_public(key);
     Ok(())
+}
+
+/// True when a `NO_PROXY` list sends `host` (a name, not an IP literal) past the proxy, by the
+/// rules reqwest uses: comma-separated names, each matching itself and its subdomains (a leading
+/// dot changes nothing), and `*` matching every host.
+pub fn no_proxy_covers(list: &str, host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    list.split(',').map(str::trim).filter(|entry| !entry.is_empty()).any(|entry| {
+        let entry = entry.trim_start_matches('.').to_ascii_lowercase();
+        entry == "*" || host == entry || host.ends_with(&format!(".{entry}"))
+    })
 }
 
 /// Longest a redirect hop waits for the name lookup that checks it, and how many such lookups
@@ -221,8 +246,8 @@ fn give_back_lookup_slot() {
 
 /// Runs `lookup` on a thread of its own and waits at most `budget` for it, including the wait for
 /// one of the `MAX_HOP_LOOKUPS` slots (a burst of ordinary lookups queues; only hung ones fill the
-/// slots for long). A lookup that fails gives no addresses (the connection that follows reports
-/// it); one that does not answer in time, or gets no slot in time, is an error.
+/// slots for long). A lookup that fails gives no addresses (callers decide what that means); one
+/// that does not answer in time, or gets no slot in time, is an error.
 pub fn addresses_within(
     budget: Duration,
     lookup: impl FnOnce() -> std::io::Result<Vec<SocketAddr>> + Send + 'static,
@@ -263,13 +288,7 @@ fn check_proxied_hop(url: &Url) -> Result<(), String> {
     }
     let addrs = addresses_within(HOP_LOOKUP_BUDGET, system_lookup(url))
         .map_err(|reason| format!("could not check where {} leads: {}", host, reason))?;
-    if addrs.iter().any(|addr| is_private_address(addr.ip())) {
-        return Err(format!("private network access denied: {} resolves to a private address", host));
-    }
-    if !addrs.is_empty() {
-        remember_public(key);
-    }
-    Ok(())
+    judge_proxied_answer(host, key, &addrs)
 }
 
 /// The app's resolver (DoH settings and all) with every private address taken out of the

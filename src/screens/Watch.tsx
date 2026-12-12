@@ -37,6 +37,7 @@ import { AUTO_PROVIDER, DEFAULT_SETTINGS, useFunMode, useMemeLevel, usePlayful, 
 import { watchPath } from '../hooks/watchProgress';
 import { useStreamProxyBase } from '../lib/streamProxy';
 import { describeStream, sourceLabel } from '../lib/languages';
+import type { SeenSubtitles } from '../lib/serverGroups';
 import { splitPlayFailure } from '../lib/playFailure';
 import { playsFromFile } from '../lib/playSource';
 import { episodeExists, parseAnimeId } from '../lib/routes';
@@ -60,7 +61,7 @@ import { askStillWatching, afterAutoAdvance } from '../lib/stillWatching';
 import { fallbackSecondsFor, resolveSkipModes } from '../lib/skipMode';
 import { sequelEntry } from '../lib/upNext';
 import type { OrderDetails } from '../lib/watchOrder';
-import type { AnimeDetails, CustomPlaylistItem, EpisodeItem } from '../types';
+import type { AnimeDetails, CustomPlaylistItem, EpisodeItem, SourcesResult } from '../types';
 import { canBack, leavesByGoingBack } from '../lib/tabs';
 import { goBack, useTabsStore } from '../stores/tabsStore';
 
@@ -472,6 +473,14 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
   const seenStreams = useRef<Record<string, string>>({});
   const servingDescription = servingProvider && !localRequested ? describeStream(sources, category) : null;
   if (servingProvider && servingDescription) seenStreams.current[`${servingProvider}:${category}`] = servingDescription;
+  // Whether it came with subtitle files, for the server list's burned-in / soft groups.
+  const seenSubtitles = useRef<Record<string, SeenSubtitles>>({});
+  if (servingProvider && sources && !localRequested) {
+    seenSubtitles.current[`${servingProvider}:${category}`] = {
+      tracks: sources.subtitles.length > 0,
+      variant: sources.streams[0]?.subtitle_variant,
+    };
+  }
 
   const proxyQuery = useStreamProxyBase();
   // The episode drawer's watched marks and progress bars, from the watch history.
@@ -789,6 +798,50 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       )
       .catch(() => lookedAhead.current.delete(marker));
   };
+
+  // "Try all servers again" in the server list: every server but the one playing, sites cooling
+  // down included, under the language preferences. A server that answers takes over through the
+  // same route change as a pick, so the player starts again at the saved place.
+  const [retryState, setRetryState] = useState<{ key: string; running: boolean; result: string | null } | null>(null);
+  const retryKey = `${anilistId}:${episodeNumber}:${category}`;
+  const retryKeyNow = useRef(retryKey);
+  retryKeyNow.current = retryKey;
+  const retry = retryState?.key === retryKey ? retryState : null;
+  const retryBusy = !!retry?.running || sourcesQuery.isFetching;
+  const retryAll = () => {
+    if (retryBusy) return;
+    const key = retryKey;
+    setRetryState({ key, running: true, result: null });
+    setLookup([]);
+    invoke<SourcesResult>('get_episode_sources', {
+      anilistId,
+      malId,
+      episodeNumber,
+      category,
+      titleRomaji,
+      provider: null,
+      retryAll: true,
+      exclude: servingProvider && !localRequested ? [servingProvider] : [],
+    })
+      .then((found) => {
+        const provider = found.provider;
+        if (retryKeyNow.current !== key) return;
+        if (!provider || found.streams.length === 0) {
+          setRetryState({ key, running: false, result: t('serverSelectDialog.retryNone') });
+          return;
+        }
+        // The answer is the entry the new route reads, so the server is not asked twice.
+        const request = { anilistId, malId, episodeNumber, category, titleRomaji, provider, fallbackToAny: false };
+        queryClient.setQueryData(episodeSourcesQuery(request).queryKey, found);
+        pickedProviders.current.add(provider);
+        setRouteChoice(category, provider);
+        setRetryState({ key, running: false, result: t('serverSelectDialog.retryNew', { name: providerLabel(provider) }) });
+      })
+      .catch(() => {
+        if (retryKeyNow.current === key) setRetryState({ key, running: false, result: t('serverSelectDialog.retryNone') });
+      });
+  };
+  const retryStatus = retry?.running ? [t('serverSelectDialog.askingEveryProvider'), ...lookupLines].join(' ') : retry?.result ?? null;
 
   // What the end card offers: the next episode, or at a finale (not an airing show) the sequel's first.
   const [sequel, setSequel] = useState<Sequel | null>(null);
@@ -1138,6 +1191,8 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
         initialCategory={category}
         activeProvider={servingProvider}
         streamFacts={seenStreams.current}
+        seenSubtitles={seenSubtitles.current}
+        retry={noPlugins ? undefined : { onRetry: retryAll, busy: retryBusy, status: retryStatus }}
         onSelectServer={handleSelectServer}
         container={container}
       />

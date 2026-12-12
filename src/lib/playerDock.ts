@@ -30,6 +30,13 @@ export function watchPathOf(pathname: string, search: string): string | null {
 }
 
 const pathnameOf = (path: string): string => path.split('?')[0];
+
+/**
+ * Tells one router move from the next. The key alone is not enough: hash history gives every
+ * entry without history state (the first page after a load, a hash set by hand or a deep link)
+ * the same key, "default".
+ */
+export const routeMark = (key: string, pathname: string, search: string): string => `${key}|${pathname}${search}`;
 const categoryOf = (path: string): string | null => new URLSearchParams(path.split('?')[1] ?? '').get('cat');
 
 /** What a watch party guest does when the host plays `target` (a watch path with its `cat`). */

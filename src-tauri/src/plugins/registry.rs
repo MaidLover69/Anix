@@ -194,6 +194,10 @@ pub struct PluginInfo {
     /// ISO 639-1 codes of the audio languages it serves dubs in: the manifest's
     /// `languages.dub`, or its `lang` when it has a dub.
     pub dub_languages: Vec<String>,
+    /// The countries it works in, as its repository tested them; `None` when not known.
+    pub regions: Option<Regions>,
+    /// `hard` (burned into the video), `soft` or `both`; `None` when not known.
+    pub subtitles: Option<String>,
     pub servers: Vec<String>,
     /// The plugin has settings of its own; see `get_plugin_config`.
     pub configurable: bool,
@@ -258,6 +262,12 @@ struct StoredPlugin {
     /// The manifest's `languages`, normalised; `None` when it declares none.
     #[serde(default)]
     languages: Option<Languages>,
+    /// The manifest's `regions`, normalised (`regions_from_manifest`).
+    #[serde(default)]
+    regions: Option<Regions>,
+    /// The manifest's `subtitles`, normalised (`subtitles_from_manifest`).
+    #[serde(default)]
+    subtitles: Option<String>,
     #[serde(default)]
     typescript: bool,
     repo_url: String,
@@ -290,6 +300,63 @@ impl StoredPlugin {
     fn effective_languages(&self) -> Languages {
         Languages::effective(self.languages.as_ref(), &self.lang, self.supports_dub)
     }
+}
+
+/// Where a plugin works, from its manifest's `regions`: ISO 3166-1 alpha-2 codes, upper case.
+/// Serialised as the manifest writes it: `{"only": […]}` or `{"except": […]}`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Regions {
+    /// Works only in these countries.
+    Only(Vec<String>),
+    /// Works everywhere except these countries.
+    Except(Vec<String>),
+}
+
+/// A `regions` list longer than this is not read at all (249 countries exist).
+pub const MAX_REGION_CODES: usize = 250;
+
+/// Every officially assigned ISO 3166-1 alpha-2 code.
+const ISO_3166_ALPHA2: &str = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ \
+BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ \
+CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET \
+FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU \
+ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY \
+MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM \
+PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW \
+SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ \
+UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
+
+/// The number of codes `regions` accepts (a test checks the list against it).
+pub fn known_region_count() -> usize {
+    ISO_3166_ALPHA2.split_whitespace().count()
+}
+
+/// The manifest's `regions`, normalised: exactly one of `only` / `except` with a list of at most
+/// `MAX_REGION_CODES` entries; codes trimmed and upper-cased, unknown ones and repeats dropped.
+/// Anything else (both keys, no valid code, wrong types) is `None`: not known, never an error.
+pub fn regions_from_manifest(manifest: &Value) -> Option<Regions> {
+    let regions = manifest.get("regions")?.as_object()?;
+    let (codes, kind): (&Value, fn(Vec<String>) -> Regions) = match (regions.get("only"), regions.get("except")) {
+        (Some(codes), None) => (codes, Regions::Only),
+        (None, Some(codes)) => (codes, Regions::Except),
+        _ => return None,
+    };
+    let codes = codes.as_array().filter(|codes| codes.len() <= MAX_REGION_CODES)?;
+    let mut valid: Vec<String> = Vec::new();
+    for code in codes.iter().filter_map(Value::as_str) {
+        let code = code.trim().to_ascii_uppercase();
+        if code.len() == 2 && ISO_3166_ALPHA2.split_whitespace().any(|known| known == code) && !valid.contains(&code) {
+            valid.push(code);
+        }
+    }
+    (!valid.is_empty()).then(|| kind(valid))
+}
+
+/// The manifest's `subtitles`: `hard`, `soft` or `both` (any case); anything else is `None`.
+pub fn subtitles_from_manifest(manifest: &Value) -> Option<String> {
+    let kind = manifest.get("subtitles")?.as_str()?.trim().to_ascii_lowercase();
+    matches!(kind.as_str(), "hard" | "soft" | "both").then_some(kind)
 }
 
 /// The manifest's `paused` reason, trimmed and kept short; `None` when it is missing or blank.
@@ -630,6 +697,8 @@ impl PluginRegistry {
                 supports_dub: plugin.supports_dub,
                 sub_languages: plugin.effective_languages().sub,
                 dub_languages: plugin.effective_languages().dub,
+                regions: plugin.regions.clone(),
+                subtitles: plugin.subtitles.clone(),
                 servers: plugin.servers.clone(),
                 configurable: plugin.user_config.as_ref().is_some_and(|config| !config.fields.is_empty()),
                 stale: plugin.stale,
@@ -1037,11 +1106,23 @@ impl PluginRegistry {
             }
             .await;
             match fetched {
-                Ok((url, manifest)) => wanted.push(Wanted {
-                    id,
-                    manifest,
-                    base: url,
-                }),
+                Ok((url, mut manifest)) => {
+                    // A community plugin's own manifest does not say where it works or how its
+                    // subtitles come; the repository that lists it does, in its index entry.
+                    if let Some(object) = manifest.as_object_mut() {
+                        for key in ["regions", "subtitles"] {
+                            match entry.get(key) {
+                                Some(value) => object.insert(key.to_string(), value.clone()),
+                                None => object.remove(key),
+                            };
+                        }
+                    }
+                    wanted.push(Wanted {
+                        id,
+                        manifest,
+                        base: url,
+                    })
+                }
                 Err(reason) => problems.push(format!("{}: {}", id, reason)),
             }
         }
@@ -1086,6 +1167,8 @@ impl PluginRegistry {
         stored.description = text_field(manifest, "description");
         stored.lang = text_field(manifest, "lang");
         stored.languages = Languages::from_manifest(manifest);
+        stored.regions = regions_from_manifest(manifest);
+        stored.subtitles = subtitles_from_manifest(manifest);
         stored.icon = manifest
             .get("icon")
             .and_then(Value::as_str)

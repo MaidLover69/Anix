@@ -12,7 +12,10 @@ import { BackupSection } from '../components/settings/BackupSection';
 import { ReleaseCheckSettings } from '../components/settings/ReleaseCheckSettings';
 import { LanguagePreferences } from '../components/settings/LanguagePreferences';
 import { AppLanguageRow } from '../components/setup/AppLanguage';
-import { audioOnlyLabel, pluginLanguageSummary } from '../lib/languages';
+import { audioOnlyLabel, languageLabel, pluginLanguageSummary } from '../lib/languages';
+import { countryOptions, groupBySubtitles, languageTabs, regionFromLocales, regionLine, servesLanguage, worksIn } from '../lib/pluginFilters';
+import { SubtitleBadge, subtitleKindLabel } from '../components/settings/SubtitleBadge';
+import { Tabs } from '../components/ui/Tabs';
 import { usePlayerStore } from '../stores/playerStore';
 import { resolveSkipModes } from '../lib/skipMode';
 import { HealthBadge, HealthDot, PluginDirectory, UpdateBadge } from '../components/settings/PluginTools';
@@ -83,6 +86,9 @@ const catalogueOptions = (): { value: CatalogueSource; label: string }[] => [
   { value: 'shikimori', label: 'Shikimori' },
   { value: 'comick', label: 'Comick' },
 ];
+
+/** The "Works in" choice that shows every plugin; region codes are two capitals, so it never clashes. */
+const ANY_COUNTRY = 'any';
 
 function isOneOf<T extends string>(value: unknown, options: { value: T }[]): value is T {
   return options.some((o) => o.value === value);
@@ -200,6 +206,7 @@ const PluginRow: React.FC<{
     .join(' · ');
   const languages = pluginLanguageSummary(plugin);
   const only = audioOnlyLabel(plugin);
+  const where = regionLine(plugin.regions, locale());
   const failed = plugin.status === 'error';
 
   return (
@@ -215,6 +222,7 @@ const PluginRow: React.FC<{
             {meta && <span className="text-xs text-text-muted select-text">{meta}</span>}
             <UpdateBadge update={update} name={name} />
             <HealthBadge state={health} />
+            <SubtitleBadge kind={plugin.subtitles} />
           </p>
           {plugin.description.trim() && (
             <p className="mt-0.5 line-clamp-2 text-xs leading-[18px] text-text-muted select-text">
@@ -224,6 +232,13 @@ const PluginRow: React.FC<{
           {(languages || only) && (
             <p className="mt-0.5 text-xs text-text-secondary select-text">
               {[languages, only].filter(Boolean).join(' · ')}
+            </p>
+          )}
+          {where && (
+            <p className="mt-0.5 text-xs text-text-secondary select-text">
+              {t(where.kind === 'only' ? 'settings.pluginOnlyIn' : 'settings.pluginExceptIn', {
+                countries: where.countries,
+              })}
             </p>
           )}
         </div>
@@ -322,6 +337,9 @@ const PluginsSection: React.FC = () => {
   const [configuring, setConfiguring] = useState<PluginInfo | null>(null);
   const settings = useSettings().data;
   const saveSettings = useSaveSettings();
+  const panelId = useId();
+  const [languageTab, setLanguageTab] = useState('all');
+  const [country, setCountry] = useState(ANY_COUNTRY);
 
   const handleAdd = (event: React.FormEvent) => {
     event.preventDefault();
@@ -411,8 +429,26 @@ const PluginsSection: React.FC = () => {
   const loading = reposQuery.isPending || pluginsQuery.isPending;
   const nothingAdded = repos.length === 0 && plugins.length === 0;
 
-  const pluginList = (list: PluginInfo[]) => (
-    <ul className="mt-3 flex flex-col gap-2">
+  // Language tabs and the "Works in" country narrow every list below; the user's languages come first.
+  const appLocale = locale();
+  const tabLanguages = languageTabs(
+    plugins,
+    [...(settings?.preferred_sub_languages ?? []), ...(settings?.preferred_dub_languages ?? [])],
+    languageLabel,
+    appLocale
+  );
+  const tab = tabLanguages.includes(languageTab) ? languageTab : 'all';
+  const countries = countryOptions(
+    plugins,
+    regionFromLocales(typeof navigator === 'undefined' ? [] : navigator.languages ?? [navigator.language]),
+    appLocale
+  );
+  const place = countries.some((c) => c.code === country) ? country : ANY_COUNTRY;
+  const shown = (plugin: PluginInfo) =>
+    servesLanguage(plugin, tab === 'all' ? null : tab) && worksIn(plugin, place === ANY_COUNTRY ? null : place);
+
+  const pluginRows = (list: PluginInfo[]) => (
+    <ul className="mt-2 flex flex-col gap-2">
       {list.map((plugin) => (
         <PluginRow
           key={plugin.id}
@@ -426,6 +462,20 @@ const PluginsSection: React.FC = () => {
       ))}
     </ul>
   );
+
+  const pluginList = (all: PluginInfo[]) => {
+    const list = all.filter(shown);
+    if (list.length === 0) return <p className="mt-2 text-xs text-text-muted">{t('settings.pluginNoMatch')}</p>;
+    const groups = groupBySubtitles(list);
+    // Headings only once some plugin says how its subtitles come.
+    if (!groups.some((group) => group.kind)) return <div className="mt-1">{pluginRows(list)}</div>;
+    return groups.map((group) => (
+      <section key={group.kind ?? 'unknown'} className="mt-3">
+        <h4 className="text-xs font-medium text-text-secondary">{subtitleKindLabel(group.kind)}</h4>
+        {pluginRows(group.plugins)}
+      </section>
+    ));
+  };
 
   return (
     <Section title={t('settingsLayout.plugins')} id="plugins">
@@ -571,6 +621,45 @@ const PluginsSection: React.FC = () => {
             </div>
           )}
 
+          {countries.length > 0 && (
+            <Row label={t('settings.pluginWorksIn')}>
+              {({ labelId }) => (
+                <CustomSelect
+                  aria-labelledby={labelId}
+                  className="w-52"
+                  value={place}
+                  onChange={setCountry}
+                  options={[
+                    { value: ANY_COUNTRY, label: t('settings.pluginAny') },
+                    ...countries.map((c) => ({ value: c.code, label: c.name })),
+                  ]}
+                />
+              )}
+            </Row>
+          )}
+
+          {tabLanguages.length > 1 && (
+            <div className="pt-1">
+              <Tabs
+                aria-label={t('settings.pluginLangs')}
+                panelId={panelId}
+                value={tab}
+                onChange={setLanguageTab}
+                tabs={[
+                  { value: 'all', label: t('settings.pluginAll') },
+                  ...tabLanguages.map((code) => ({ value: code, label: languageLabel(code) })),
+                ]}
+              />
+            </div>
+          )}
+
+          {/* The panel is no card itself: its repositories stay one card each, as before. */}
+          <div
+            role={tabLanguages.length > 1 ? 'tabpanel' : undefined}
+            id={panelId}
+            aria-labelledby={tabLanguages.length > 1 ? `${panelId}-${tab}` : undefined}
+            className="ui-settings-rows !border-0 !bg-transparent !px-0"
+          >
           {repos.map((repo) => {
             const own = plugins.filter((plugin) => plugin.repo_url === repo.url);
             return (
@@ -615,8 +704,6 @@ const PluginsSection: React.FC = () => {
             );
           })}
 
-          <PluginDirectory repos={repos} />
-
           {strayPlugins.length > 0 && (
             <div className="py-3">
               <p className="text-[13px] font-medium text-text-primary">{t('settings.otherPlugins')}</p>
@@ -624,6 +711,9 @@ const PluginsSection: React.FC = () => {
               {pluginList(strayPlugins)}
             </div>
           )}
+          </div>
+
+          <PluginDirectory repos={repos} />
         </>
       )}
 

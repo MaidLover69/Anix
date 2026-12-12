@@ -9,6 +9,7 @@ import { audioOnlyLabel } from '../../lib/languages';
 import { useUIStore } from '../../stores/uiStore';
 import { t } from '../../i18n';
 import type { PluginInfo } from '../../types';
+import { SubtitleBadge } from './SubtitleBadge';
 
 /** Plugin ids in the saved order; plugins it does not name follow in their own order. */
 export function orderPlugins(ids: string[], saved: string[] | undefined): string[] {
@@ -122,7 +123,10 @@ export const ServerOrder: React.FC<{ value: string[] | undefined; onChange: (ord
                 <GripVertical aria-hidden="true" className="h-4 w-4 flex-shrink-0 cursor-grab text-text-muted" />
                 <span className="w-5 text-xs tabular-nums text-text-muted">{i + 1}</span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[13px] text-text-primary">{name}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-[13px] text-text-primary">{name}</span>
+                    <SubtitleBadge kind={plugin.subtitles} />
+                  </span>
                   {(only || id === firstOn) && (
                     <span className="truncate text-[11px] text-text-muted">
                       {[id === firstOn ? t('serverOrder.triedFirst') : null, only].filter(Boolean).join(' · ')}

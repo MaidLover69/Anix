@@ -12,6 +12,11 @@ export interface DockSession {
   corner: boolean;
   /** A new number starts a new player; the old one unmounts and saves, as leaving Watch did. */
   generation: number;
+  /**
+   * In the corner: the pathname of the Watch page it left. That tab entry keeps naming it after
+   * the corner moved on (an auto-advance, a party follow), so going back there is the same player.
+   */
+  from?: string;
 }
 
 export interface DockInput {
@@ -21,12 +26,16 @@ export interface DockInput {
   playing: boolean;
   /** Settings › Player: keep playing in a corner when I leave the player. */
   cornerAllowed: boolean;
+  /** The move opened a new page (a link, Expand), not Back, Forward or a tab switch to an older one. */
+  pushed: boolean;
 }
 
 /** `/watch/<id>/<episode>` with a valid anime id and episode number: its pathname + search, else null. */
 export function watchPathOf(pathname: string, search: string): string | null {
-  const match = /^\/watch\/([^/]+)\/(\d+(?:\.\d+)?)$/.exec(pathname);
-  return match && parseAnimeId(match[1]) !== null ? pathname + search : null;
+  // The router also shows `/watch/21/3/` (one trailing slash) as that episode.
+  const path = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  const match = /^\/watch\/([^/]+)\/(\d+(?:\.\d+)?)$/.exec(path);
+  return match && parseAnimeId(match[1]) !== null ? path + search : null;
 }
 
 const pathnameOf = (path: string): string => path.split('?')[0];
@@ -64,11 +73,15 @@ export function nextDock(prev: DockSession | null, input: DockInput): DockSessio
   if (watchPath !== null) {
     if (!prev) return { path: watchPath, corner: false, generation: 1 };
     if (!prev.corner) return { ...prev, path: watchPath };
-    // Back from the corner to its own episode (Expand, or its tab): the same player carries on,
-    // with what it has chosen since (the tab may hold an older server or audio choice).
-    if (pathnameOf(prev.path) === pathnameOf(watchPath)) return { ...prev, corner: false };
+    // Back from the corner to its own episode (Expand, or its tab), or Back to the page it left:
+    // the same player carries on, with what it has chosen since (PlayerHost then puts its path in
+    // the tab, which may name an older episode, server or audio choice).
+    const target = pathnameOf(watchPath);
+    if (pathnameOf(prev.path) === target || (!input.pushed && prev.from === target)) {
+      return { path: prev.path, corner: false, generation: prev.generation };
+    }
     return { path: watchPath, corner: false, generation: prev.generation + 1 };
   }
   if (!prev || prev.corner) return prev;
-  return input.playing && input.cornerAllowed ? { ...prev, corner: true } : null;
+  return input.playing && input.cornerAllowed ? { ...prev, corner: true, from: pathnameOf(prev.path) } : null;
 }

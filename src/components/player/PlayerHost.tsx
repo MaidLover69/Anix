@@ -7,7 +7,7 @@
  * element is never out of the page when the browser checks whether to pause it.
  */
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useSettings } from '../../hooks/useSettings';
 import { nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
 import type { DockSession } from '../../lib/playerDock';
@@ -18,6 +18,9 @@ const PlayerSession = React.lazy(() => import('../../screens/Watch').then((m) =>
 let node: HTMLDivElement | null = null;
 let cornerPath: string | null = null;
 let moveSession: ((path: string) => void) | null = null;
+// Changing the language re-mounts the router and this host with it; the session carries over
+// (the player reloads at its saved place, so every text is drawn again in the new language).
+let kept: DockSession | null = null;
 
 /** True while the session plays in the corner (a watch party host is still in the player then). */
 export const playerInCorner = (): boolean => cornerPath !== null;
@@ -51,22 +54,33 @@ export interface PlayerHostLink {
   report: (playing: boolean, toggle: (() => void) | null) => void;
 }
 
-export const PlayerHost: React.FC = () => {
+/** `onClosed`: the corner was closed (a watch party host has then left the player). */
+export const PlayerHost: React.FC<{ onClosed: () => void }> = ({ onClosed }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const cornerAllowed = useSettings().data?.corner_player ?? true;
   const [playing, setPlaying] = useState(false);
   const toggle = useRef<(() => void) | null>(null);
-  const [session, setSession] = useState<DockSession | null>(null);
+  const [session, setSession] = useState<DockSession | null>(() => kept);
 
   // Follows the router in the same render, so the player is moved in the commit that removes
   // the Watch screen (a later commit could leave the video out of the page for a moment).
   const [seen, setSeen] = useState<string | null>(null);
   const mark = routeMark(location.key, location.pathname, location.search);
+  const watchPath = watchPathOf(location.pathname, location.search);
   if (mark !== seen) {
     setSeen(mark);
-    setSession(nextDock(session, { watchPath: watchPathOf(location.pathname, location.search), playing, cornerAllowed }));
+    setSession(nextDock(session, { watchPath, playing, cornerAllowed, pushed: navigationType === 'PUSH' }));
   }
+  // Docked again on a tab entry that names an older episode or choice: the tab shows what plays.
+  const stalePath = session && !session.corner && watchPath !== null && session.path !== watchPath ? session.path : null;
+  useLayoutEffect(() => {
+    if (stalePath !== null) navigate(stalePath, { replace: true });
+  }, [stalePath, navigate]);
+  useLayoutEffect(() => {
+    kept = session;
+  }, [session]);
 
   const corner = session?.corner ?? false;
   const cornerRef = useRef(corner);
@@ -78,7 +92,13 @@ export const PlayerHost: React.FC = () => {
     },
     [navigate]
   );
-  const close = useCallback(() => setSession(null), []);
+  const closed = useRef(onClosed);
+  closed.current = onClosed;
+  const close = useCallback(() => {
+    cornerPath = null; // the party check reads it before the layout effect would clear it
+    setSession(null);
+    closed.current();
+  }, []);
   const sessionPath = session?.path ?? null;
   useLayoutEffect(() => {
     cornerPath = corner ? sessionPath : null;

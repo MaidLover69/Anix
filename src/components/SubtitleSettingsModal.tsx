@@ -1,5 +1,5 @@
-import React from 'react';
-import { Check, RotateCcw } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { Check, ChevronDown, RotateCcw } from 'lucide-react';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { PanelSection, PlayerSidePanel } from './player/PlayerSidePanel';
@@ -10,7 +10,10 @@ import type { MediaTrackOption } from '../hooks/usePlayerEngine';
 import { usePlayerStore } from '../stores/playerStore';
 import { useSystemFonts } from '../hooks/useSystem';
 import { backgroundCss, fontFamilyCss } from '../lib/subtitleStyle';
-import { t } from '../i18n';
+import { splitTracks, trackName } from '../lib/tracks';
+import { exactLanguage, normalizeLanguage } from '../lib/languages';
+import { useLanguagePrefs } from '../hooks/useLanguagePrefs';
+import { locale, t } from '../i18n';
 import { Meme } from './meme/Meme';
 
 interface SubtitleSettingsModalProps {
@@ -64,6 +67,82 @@ const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   <h4 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">{children}</h4>
 );
 
+interface TrackRow {
+  id: string | number;
+  label: string;
+  lang?: string | null;
+  title?: string | null;
+  /** Small print after the name (format, "default"). */
+  note?: string;
+}
+
+/**
+ * One track menu: Off (when given), the wanted languages' tracks and the selected one, and
+ * the rest behind "+N more", which opens in place after the button (focus stays on it).
+ */
+function TrackList<Id extends string | number>({
+  label,
+  rows,
+  wanted,
+  selectedId,
+  onSelect,
+  offId,
+}: {
+  label: string;
+  rows: (TrackRow & { id: Id })[];
+  wanted: string[];
+  selectedId: Id;
+  onSelect: (id: Id) => void;
+  offId?: Id;
+}) {
+  const [open, setOpen] = useState(false);
+  const moreId = useId();
+  const lang = locale();
+  const { shown, more } = splitTracks(rows, wanted, selectedId, (row) => normalizeLanguage(row.lang) ?? normalizeLanguage(row.title));
+  const radio = (row: TrackRow & { id: Id }) => {
+    const selected = row.id === selectedId;
+    return (
+      <button
+        key={row.id}
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        onClick={() => onSelect(row.id)}
+        className={rowClass(selected)}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{row.id === offId ? row.label : trackName(row, lang, exactLanguage)}</span>
+          {row.note && <span className="flex-shrink-0 text-[11px] uppercase text-text-muted">{row.note}</span>}
+        </span>
+        {selected && <Check aria-hidden="true" className="h-4 w-4 flex-shrink-0" />}
+      </button>
+    );
+  };
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-col gap-1">
+      {offId !== undefined && radio({ id: offId, label: t('common.off') })}
+      {shown.map(radio)}
+      {more.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={moreId}
+            onClick={() => setOpen((value) => !value)}
+            className="flex h-8 w-full items-center gap-2 rounded-md px-3 text-start text-xs text-text-muted cursor-pointer transition-colors hover:bg-bg-input hover:text-text-primary"
+          >
+            <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+            {open ? t('subtitleSettingsModal.fewerTracks') : t('subtitleSettingsModal.moreTracks', { number: more.length })}
+          </button>
+          <div id={moreId} hidden={!open} className="flex flex-col gap-1">
+            {open && more.map(radio)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function formatDelay(delayMs: number): string {
   const seconds = (delayMs / 1000).toFixed(2);
   return t('subtitleSettingsModal.seconds', { value: delayMs > 0 ? `+${seconds}` : seconds });
@@ -108,6 +187,10 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
   const subtitleDelayMs = usePlayerStore((s) => s.subtitleDelayMs);
   const setSubtitleDelayMs = usePlayerStore((s) => s.setSubtitleDelayMs);
 
+  const prefs = useLanguagePrefs();
+  // A sub is Japanese audio by definition; the dub list ranks the rest.
+  const audioWanted = category === 'sub' ? ['ja', ...prefs.dub.filter((code) => code !== 'ja')] : prefs.dub;
+
   const setDelay = (delayMs: number) =>
     setSubtitleDelayMs(Math.max(-5000, Math.min(5000, Math.round(delayMs))));
 
@@ -116,42 +199,17 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
       <PanelSection title={t('subtitleSettingsModal.tracks')}>
             <section className="flex flex-col gap-2">
               <SectionLabel>{t('subtitleSettingsModal.subtitles')}</SectionLabel>
-              <div role="radiogroup" aria-label={t('subtitleSettingsModal.subtitleTrack')} className="flex flex-col gap-1">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedSubtitleId === SUBTITLES_OFF}
-                  onClick={() => onSelectSubtitle(SUBTITLES_OFF)}
-                  className={rowClass(selectedSubtitleId === SUBTITLES_OFF)}
-                >
-                  <span>{t('common.off')}</span>
-                  {selectedSubtitleId === SUBTITLES_OFF && (
-                    <Check aria-hidden="true" className="h-4 w-4 flex-shrink-0" />
-                  )}
-                </button>
-                {subtitles.map((option) => {
-                  const selected = option.id === selectedSubtitleId;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => onSelectSubtitle(option.id)}
-                      className={rowClass(selected)}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate">{option.label}</span>
-                        <span className="flex-shrink-0 text-[11px] uppercase text-text-muted">
-                          {option.format}
-                          {option.isDefault ? ` · ${t('subtitleSettingsModal.default')}` : ''}
-                        </span>
-                      </span>
-                      {selected && <Check aria-hidden="true" className="h-4 w-4 flex-shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
+              <TrackList
+                label={t('subtitleSettingsModal.subtitleTrack')}
+                rows={subtitles.map((option) => ({
+                  ...option,
+                  note: `${option.format}${option.isDefault ? ` · ${t('subtitleSettingsModal.default')}` : ''}`,
+                }))}
+                wanted={prefs.sub}
+                selectedId={selectedSubtitleId}
+                onSelect={onSelectSubtitle}
+                offId={SUBTITLES_OFF}
+              />
               {subtitles.length === 0 && (
                 <p className="text-xs text-text-muted">
                   {t('subtitleSettingsModal.noTracks')}
@@ -170,33 +228,14 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                 <SectionLabel>
                   <Meme spot="subSecond" plain={t('subtitleSettingsModal.secondSubtitle')} />
                 </SectionLabel>
-                <div role="radiogroup" aria-label={t('subtitleSettingsModal.secondSubtitleTrack')} className="flex flex-col gap-1">
-                  {[{ id: SUBTITLES_OFF, label: t('common.off'), format: '', isDefault: false }, ...secondarySubtitles].map(
-                    (option) => {
-                      const selected = option.id === selectedSecondaryId;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          onClick={() => onSelectSecondary(option.id)}
-                          className={rowClass(selected)}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <span className="truncate">{option.label}</span>
-                            {option.format && (
-                              <span className="flex-shrink-0 text-[11px] uppercase text-text-muted">
-                                {option.format}
-                              </span>
-                            )}
-                          </span>
-                          {selected && <Check aria-hidden="true" className="h-4 w-4 flex-shrink-0" />}
-                        </button>
-                      );
-                    }
-                  )}
-                </div>
+                <TrackList
+                  label={t('subtitleSettingsModal.secondSubtitleTrack')}
+                  rows={secondarySubtitles.map((option) => ({ ...option, note: option.format }))}
+                  wanted={prefs.sub}
+                  selectedId={selectedSecondaryId}
+                  onSelect={onSelectSecondary}
+                  offId={SUBTITLES_OFF}
+                />
               </section>
             )}
 
@@ -218,24 +257,13 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                 />
               </div>
               {audioTracks.length > 1 && (
-                <div role="radiogroup" aria-label={t('subtitleSettingsModal.audioTrack')} className="flex flex-col gap-1">
-                  {audioTracks.map((track) => {
-                    const selected = track.id === selectedAudioTrackId;
-                    return (
-                      <button
-                        key={track.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() => onSelectAudioTrack(track.id)}
-                        className={rowClass(selected)}
-                      >
-                        <span className="truncate">{track.label}</span>
-                        {selected && <Check aria-hidden="true" className="h-4 w-4 flex-shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                <TrackList
+                  label={t('subtitleSettingsModal.audioTrack')}
+                  rows={audioTracks}
+                  wanted={audioWanted}
+                  selectedId={selectedAudioTrackId}
+                  onSelect={onSelectAudioTrack}
+                />
               )}
             </section>
       </PanelSection>

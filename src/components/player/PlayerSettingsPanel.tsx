@@ -1,4 +1,5 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
+import type { RefObject } from 'react';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
 import { PanelSection, PlayerSidePanel } from './PlayerSidePanel';
@@ -24,6 +25,8 @@ import {
   SKIP_KINDS,
 } from '../../lib/skipMode';
 import type { SkipKind, SkipMode } from '../../lib/skipMode';
+import { onlyQuality } from '../../lib/tracks';
+import { fetchMpvStats } from '../../hooks/useEmbeddedMpv';
 import { t, type TKey } from '../../i18n';
 import { Meme, type MemeSpot } from '../meme/Meme';
 
@@ -95,6 +98,8 @@ interface PlayerSettingsPanelProps {
   /** Empty unless the stream offers a choice. */
   qualityOptions: PlayerMenuOption[];
   quality: string;
+  /** The web player's `<video>`: its height names the one quality of a stream without a choice. */
+  videoRef?: RefObject<HTMLVideoElement>;
   onQualityChange: (value: string) => void;
   soundMode: SoundMode;
   onSoundModeChange: (mode: SoundMode) => void;
@@ -120,6 +125,7 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   qualityOptions,
   quality,
   onQualityChange,
+  videoRef,
   soundMode,
   onSoundModeChange,
   extras,
@@ -160,6 +166,21 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
   const custom = customOpen || !isFixedSpeed(rate);
   const speed = custom ? CUSTOM : String(rate);
   const typedSpeed = typed === null ? null : parseCustomSpeed(typed);
+  // A stream without a choice of quality: the height it plays at, read when the panel opens.
+  const single = isOpen && qualityOptions.length === 0;
+  const [onlyHeight, setOnlyHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (!single) return;
+    let alive = true;
+    if (engine === 'mpv') {
+      fetchMpvStats()
+        .then((stats) => alive && setOnlyHeight(stats.height))
+        .catch(() => alive && setOnlyHeight(null));
+    } else setOnlyHeight(videoRef?.current?.videoHeight ?? null);
+    return () => {
+      alive = false;
+    };
+  }, [single, engine, videoRef]);
 
   return (
     <PlayerSidePanel isOpen={isOpen} onClose={onClose} title={<Meme spot="setBtn" plain={t('common.settings')} />} subtitle={t('playerSettingsPanel.subtitle')} container={container}>
@@ -211,6 +232,14 @@ export const PlayerSettingsPanel: React.FC<PlayerSettingsPanelProps> = ({
             />
           )}
         </div>
+        {qualityOptions.length === 0 && (
+          <div className="flex flex-col gap-1">
+            <p className="text-[13px] text-text-secondary">{t('playerSettingsPanel.quality')}</p>
+            <p className="flex h-9 w-full items-center rounded-md bg-accent-tint px-3 text-[13px] text-accent-300">
+              {t('playerSettingsPanel.onlyQuality', { quality: onlyQuality(onlyHeight) ?? t('common.auto') })}
+            </p>
+          </div>
+        )}
         {qualityOptions.length > 0 && (
           <div className="flex flex-col gap-1" role="radiogroup" aria-label={t('playerSettingsPanel.quality')}>
             <p className="text-[13px] text-text-secondary">{t('playerSettingsPanel.quality')}</p>

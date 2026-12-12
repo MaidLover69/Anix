@@ -1227,6 +1227,8 @@
   "playerEngineSettings.selfTestNotRun": "Aún no se ha hecho (se hace una vez en segundo plano mientras no se reproduce nada).",
   "playerEngineSettings.selfTestPassed": "Superada el {date}: se permite la decodificación completa por GPU y mpv la usa en los formatos que admite tu controlador gráfico.",
   "playerEngineSettings.unknownError": "error desconocido",
+  "playerEngineSettings.cornerPlayer": "Seguir reproduciendo en una esquina al salir del reproductor",
+  "playerEngineSettings.cornerPlayerHint": "Al abrir otra página, el vídeo sigue en una caja pequeña en una esquina de la ventana. Arrástrala a otra esquina o usa sus botones.",
   "playerInput.copyFailed": "No se pudo copiar al portapapeles",
   "playerInput.ending": "Ending",
   "playerInput.jumpedTo": "Saltó al {percent} %",
@@ -2474,5 +2476,11 @@
   "undo.undo": "Deshacer",
   "undo.removedFromList": "{title} quitado de tu lista",
   "undo.removedDownload": "Descarga quitada: {name}",
-  "shortcuts.playAlt": "Reproducir o pausar (tecla alternativa)"
+  "shortcuts.playAlt": "Reproducir o pausar (tecla alternativa)",
+  "cornerFrame.label": "Reproductor en esquina",
+  "cornerFrame.play": "Reproducir",
+  "cornerFrame.pause": "Pausa",
+  "cornerFrame.expand": "Volver al reproductor completo",
+  "cornerFrame.nextCorner": "Mover a la siguiente esquina",
+  "cornerFrame.close": "Cerrar el reproductor en esquina"
 }

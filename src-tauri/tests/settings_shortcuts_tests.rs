@@ -48,3 +48,25 @@ fn settings_keep_an_unknown_new_key_through_the_save_path_and_a_file_without_it_
     assert!(without_key.get("start_page").is_none());
     assert_eq!(without_key["theme"], "dark");
 }
+
+#[test]
+fn settings_keep_corner_player_false_through_the_save_path_and_a_file_without_it_loads() {
+    // Arrange
+    let dir = std::env::temp_dir().join(format!("anix-settings-corner-player-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+
+    // Act: an unknown key passes `save_settings` untouched; `false` must not be dropped as "unset".
+    let stored = json!({ "theme": "dark" });
+    let mut incoming = json!({ "theme": "dark", "corner_player": false });
+    anix_lib::accounts::store::keep_stored_account_keys(&stored, &mut incoming);
+    write_settings_file(&path, &incoming).unwrap();
+    let with_key = read_settings_file(&path).unwrap();
+    write_settings_file(&path, &json!({ "theme": "dark" })).unwrap();
+    let without_key = read_settings_file(&path).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Assert
+    assert_eq!(with_key["corner_player"], false);
+    assert!(without_key.get("corner_player").is_none());
+}

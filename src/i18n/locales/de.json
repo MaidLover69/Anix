@@ -1191,6 +1191,8 @@
   "playerEngineSettings.selfTestNotRun": "Noch nicht gelaufen (läuft einmal im Hintergrund, während nichts abgespielt wird).",
   "playerEngineSettings.selfTestPassed": "Bestanden am {date}: Volle GPU-Dekodierung ist erlaubt, und mpv nutzt sie für die Formate, die dein Grafiktreiber unterstützt.",
   "playerEngineSettings.unknownError": "unbekannter Fehler",
+  "playerEngineSettings.cornerPlayer": "In einer Ecke weiterspielen, wenn ich den Player verlasse",
+  "playerEngineSettings.cornerPlayerHint": "Öffnest du eine andere Seite, läuft das Video in einem kleinen Fenster in einer Ecke weiter. Zieh es in eine andere Ecke oder nutze seine Schaltflächen.",
   "playerInput.copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen",
   "playerInput.ending": "Ending",
   "playerInput.jumpedTo": "Gesprungen auf {percent} %",
@@ -2386,5 +2388,11 @@
   "undo.undo": "Rückgängig",
   "undo.removedFromList": "{title} aus deiner Liste entfernt",
   "undo.removedDownload": "Download entfernt: {name}",
-  "shortcuts.playAlt": "Wiedergabe/Pause (zweite Taste)"
+  "shortcuts.playAlt": "Wiedergabe/Pause (zweite Taste)",
+  "cornerFrame.label": "Eck-Player",
+  "cornerFrame.play": "Wiedergabe",
+  "cornerFrame.pause": "Pause",
+  "cornerFrame.expand": "Zurück zum großen Player",
+  "cornerFrame.nextCorner": "In die nächste Ecke verschieben",
+  "cornerFrame.close": "Eck-Player schließen"
 }

@@ -919,3 +919,35 @@ console.log('stall watchdog: ok');
   assert.equal(localSource(''), null);
   assert.equal(localSource('https://cdn.example/v.mp4'), null);
 }
+
+// Corner player (#12): where the playback session goes when the router moves.
+{
+  const { nextDock, watchPathOf } = await import('../src/lib/playerDock.ts');
+  assert.equal(watchPathOf('/watch/21/3', '?cat=dub'), '/watch/21/3?cat=dub');
+  assert.equal(watchPathOf('/watch/-100000021/12.5', ''), '/watch/-100000021/12.5', 'stand-in ids and half episodes');
+  assert.equal(watchPathOf('/watch/abc/3', ''), null, 'not an anime id');
+  assert.equal(watchPathOf('/watch/21/x', ''), null, 'not an episode');
+  assert.equal(watchPathOf('/detail/21', ''), null);
+
+  const at = (watchPath, playing = true, cornerAllowed = true) => ({ watchPath, playing, cornerAllowed });
+  const docked = nextDock(null, at('/watch/21/3?cat=sub'));
+  assert.deepEqual(docked, { path: '/watch/21/3?cat=sub', corner: false, generation: 1 }, 'opening Watch docks a new session');
+  assert.equal(nextDock(null, at(null)), null, 'nothing plays on other pages');
+
+  // Moving inside the player (next episode, other server) keeps the same session.
+  assert.deepEqual(nextDock(docked, at('/watch/21/4?cat=sub')), { path: '/watch/21/4?cat=sub', corner: false, generation: 1 });
+
+  // Leaving Watch: the corner only while playing and allowed; otherwise playback stops as before.
+  const corner = nextDock(docked, at(null));
+  assert.deepEqual(corner, { ...docked, corner: true }, 'leaving while playing goes to the corner');
+  assert.equal(nextDock(docked, at(null, false)), null, 'leaving while paused or loading stops');
+  assert.equal(nextDock(docked, at(null, true, false)), null, 'the setting is off: leaving stops');
+
+  // In the corner: browsing keeps it, paused or not.
+  assert.equal(nextDock(corner, at(null, false)), corner, 'browsing keeps the corner');
+  // Expand (or its tab) docks the same player; its own choices win over an older tab entry.
+  assert.deepEqual(nextDock(corner, at('/watch/21/3?cat=dub&prov=x')), { ...docked, corner: false }, 'same episode: same player');
+  // Another episode opened from the catalogue starts a new player, as opening Watch did.
+  assert.deepEqual(nextDock(corner, at('/watch/99/1')), { path: '/watch/99/1', corner: false, generation: 2 });
+  assert.deepEqual(nextDock(corner, at('/watch/21/4?cat=sub')), { path: '/watch/21/4?cat=sub', corner: false, generation: 2 }, 'another episode of the same title');
+}

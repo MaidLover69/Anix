@@ -9,7 +9,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSettings } from '../../hooks/useSettings';
-import { nextDock, watchPathOf } from '../../lib/playerDock';
+import { nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
 import type { DockSession } from '../../lib/playerDock';
 
 // The player's code loads with the Watch screen, not at start.
@@ -61,9 +61,10 @@ export const PlayerHost: React.FC = () => {
 
   // Follows the router in the same render, so the player is moved in the commit that removes
   // the Watch screen (a later commit could leave the video out of the page for a moment).
-  const [seenKey, setSeenKey] = useState<string | null>(null);
-  if (location.key !== seenKey) {
-    setSeenKey(location.key);
+  const [seen, setSeen] = useState<string | null>(null);
+  const mark = routeMark(location.key, location.pathname, location.search);
+  if (mark !== seen) {
+    setSeen(mark);
     setSession(nextDock(session, { watchPath: watchPathOf(location.pathname, location.search), playing, cornerAllowed }));
   }
 

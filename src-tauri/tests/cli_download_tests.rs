@@ -166,6 +166,26 @@ async fn queueing_an_episode_whose_row_failed_takes_that_row_instead_of_adding_a
 }
 
 #[tokio::test]
+async fn a_queue_that_fails_later_gives_a_taken_over_failed_row_back_instead_of_deleting_it() {
+    let pool = pool().await;
+    let owner = MINE.to_string();
+    db::create_download(&pool, &DownloadRecord { anilist_id: 154587, episode_num: 3.0, category: "sub".into(), ..plain("broken", 3.0) }).await.unwrap();
+    db::update_download_status(&pool, "broken", "FAILED", None, None, None, None, Some("HTTP 403")).await.unwrap();
+    // The next episode's new row cannot be written.
+    sqlx::query("CREATE TRIGGER no_new_rows BEFORE INSERT ON downloads BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let result = queue_episodes(&pool, &frieren(), &[3, 4], false, None, "best", &owner).await;
+
+    assert!(result.unwrap_err().contains("disk full"));
+    assert_eq!(db::get_all_downloads(&pool).await.unwrap().len(), 1, "the failed row is kept");
+    assert_eq!(status(&pool, "broken").await, "FAILED");
+    assert_eq!(owner_of(&pool, "broken").await, None, "released for the app's Try again");
+}
+
+#[tokio::test]
 async fn the_list_is_numbered_oldest_first_and_stays_in_that_order() {
     let pool = pool().await;
     for (id, at) in [("c", 30), ("a", 10), ("b", 20)] {

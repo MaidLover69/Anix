@@ -1340,6 +1340,38 @@ impl ProviderManager {
         preferred_provider: Option<&str>,
         excluded: &[String],
     ) -> Result<SourcesResult, AppError> {
+        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, preferred_provider, excluded, false)
+            .await
+    }
+
+    /// "Try all servers again" in the player: every provider but those in `excluded` (the one
+    /// playing), under the same language tiers, with sites that are cooling down after a failed
+    /// connection asked in the same race as the rest instead of after it.
+    pub async fn retry_sources_for_episode(
+        &self,
+        anilist_id: i64,
+        mal_id: Option<i64>,
+        episode_number: f64,
+        category_str: &str,
+        title_romaji: Option<String>,
+        excluded: &[String],
+    ) -> Result<SourcesResult, AppError> {
+        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, None, excluded, true)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)] // the lookup's own arguments plus the exclusions and the cooldown switch
+    async fn lookup_sources(
+        &self,
+        anilist_id: i64,
+        mal_id: Option<i64>,
+        episode_number: f64,
+        category_str: &str,
+        title_romaji: Option<String>,
+        preferred_provider: Option<&str>,
+        excluded: &[String],
+        ignore_cooldowns: bool,
+    ) -> Result<SourcesResult, AppError> {
         note_lookup();
         let inner = &self.inner;
         let lineup = inner.lineup();
@@ -1426,6 +1458,7 @@ impl ProviderManager {
             // tried when nothing else in it delivers, so a retry never runs out of providers.
             let (first_wave, second_wave): (Vec<usize>, Vec<usize>) = match preferred {
                 Some(_) => (tier.members.clone(), Vec::new()),
+                None if ignore_cooldowns => (tier.members.clone(), Vec::new()),
                 None => tier
                     .members
                     .iter()

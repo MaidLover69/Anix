@@ -15,6 +15,7 @@ import { PlayerProgressLine } from './PlayerTimeline';
 import { EpisodeActionsMenu } from '../EpisodeActionsMenu';
 import type { MenuAction } from '../EpisodeActionsMenu';
 import { subtitleSizeFor } from '../../lib/corner';
+import { hasOwnSubtitleTracks } from '../../lib/serverGroups';
 import { cycleAbLoop, loopJump, NO_LOOP } from '../../lib/abLoop';
 import type { AbLoop } from '../../lib/abLoop';
 import { nudge, signedSeconds } from '../../lib/playerKeys';
@@ -156,6 +157,8 @@ export interface VideoPlayerProps {
   corner?: boolean;
   /** Whether it plays, and how to play or pause it from outside (null once this player is gone). */
   onPlayback?: (playing: boolean, toggle: (() => void) | null) => void;
+  /** Whether the stream has subtitle tracks of its own (HLS renditions, mpv's tracks), for the server list. */
+  onOwnSubtitles?: (has: boolean) => void;
 }
 
 interface ExternalPlayerProgress {
@@ -277,6 +280,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   notify,
   corner = false,
   onPlayback,
+  onOwnSubtitles,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const queryClient = useQueryClient();
@@ -414,6 +418,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const subtitles = isMpv
     ? { options: mpvEngine.subtitleOptions, selectedId: mpvEngine.selectedSubtitle, select: mpvEngine.selectSubtitle }
     : webSubtitles;
+  const ownSubtitles = hasOwnSubtitleTracks(subtitles.options);
+  useEffect(() => onOwnSubtitles?.(ownSubtitles), [onOwnSubtitles, ownSubtitles]);
   const selectSubtitle = subtitles.select;
   selectSubtitleRef.current = selectSubtitle;
 

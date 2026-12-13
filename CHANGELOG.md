@@ -5,14 +5,14 @@
 Watch from a terminal with `anix --cli`, keep a video playing in a corner while you browse, tabs, and many fixes.
 
 ### Command line
-- **`anix --cli`** works without a window, also next to an open Anix. With no command it asks what to watch: search, pick a title, an episode and sub or dub, and the episode plays in mpv or VLC. Streams come from your enabled extensions in your language order, like in the app.
+- **`anix --cli`** works without a window, also next to an open Anix. With no command it asks what to watch: search, pick a title, an episode and sub or dub, and the episode plays in mpv or VLC. Playback comes from your enabled plugins in your language order, like in the app.
 - Commands: `play <title> -e <list>` (episode lists like `1`, `1-5`, `1-3,7` or `all`; `--id` for an AniList id), `continue`, `history`, `watching`, `ne` (new episodes of the titles you have the bell on), `d <title> -e <list>` (download), `downloads [retry|cancel <n>]`, `mark <title> -e <list> watched|unwatched`, `bell <title> on|off`, `schedule [--today|--week]`, `ext list|on|off|refresh|add|remove|test|verify` and `completions fish|bash|zsh`. `--help` works on every level, `--json` gives machine-readable output.
 - Progress is saved like in the app: with mpv as it plays, with VLC by a "Mark episode watched?" question at the end (`--yes` / `--no` answer it). List updates for AniList, MyAnimeList and Comick are sent the next time Anix starts.
 - Pickers use fzf when it is installed (`--no-fzf` or `ANIX_CLI_FZF=0` turns it off), numbered menus otherwise. The prompts are translated like the app.
 - Downloads from the command line show up in Anix › Downloads; Ctrl+C stops them and leaves them there to retry.
 - Inside the Flatpak the command line cannot start a player on your system, so it prints the player command instead.
 - A site that needs a check cannot be used from the terminal: `ext verify <id>` opens the check in Anix, and those titles play in Anix.
-- Exit codes: 0 ok, 1 failed, 2 usage, 3 nothing found, 4 site needs Verify, 5 no extension enabled, 6 player not installed.
+- Exit codes: 0 ok, 1 failed, 2 usage, 3 nothing found, 4 site needs Verify, 5 no plugin enabled, 6 player not installed.
 
 ### Testing tools
 - **`anix --cli dev …`** for testing and bug reports: `--profile <dir>` keeps every folder inside a scratch folder, `dev selftest` runs offline checks in a temporary profile, `dev doctor` shows versions, folders and tools, `dev bundle <file>` writes a redacted report, `dev seed` fills a scratch profile with sample data, and `dev app` starts and drives the real app in a scratch profile. These commands only read, or write inside a scratch profile, and never print logins.
@@ -33,16 +33,16 @@ Watch from a terminal with `anix --cli`, keep a video playing in a corner while 
 - Anix also remembers the **playback speed** per show, next to the audio track, subtitle track and subtitle delay.
 - **Track menus** list your preferred languages first, with the rest under "+N more", and show full language names (Japanese, English) instead of codes, for the audio track, the subtitles and the second subtitles.
 - A stream with **one quality** shows the resolution it plays at.
-- The **server list** groups servers by burned-in subtitles (part of the picture) and switchable subtitles. When an extension does not say, a sub stream without subtitle tracks is marked "Probably burnt in". **Try all servers again** asks every server once more, also the ones that failed a moment ago.
-- **Verify links**: `anix://verify/<extension id>` asks Anix to open an extension's site check. It always asks you first and only works for an installed extension that is switched on.
+- The **server list** groups servers by burned-in subtitles (part of the picture) and switchable subtitles. When a plugin does not say, a sub stream without subtitle tracks is marked "Probably burnt in". **Try all servers again** asks every server once more, also the ones that failed a moment ago.
+- **Verify links**: `anix://verify/<plugin id>` asks Anix to open a plugin's site check. It always asks you first and only works for an installed plugin that is switched on.
 
-### Extensions
-- **Settings › Plugins** has a tab per language, a "Works in" choice that hides extensions known not to work in your country, and a badge for burned-in or switchable subtitles, also in Settings › Sources. Extensions can say where they work (`regions`) and what subtitles they have (`subtitles`) in their manifest.
+### Plugins
+- **Settings › Plugins** has a tab per language, a "Works in" choice that hides plugins known not to work in your country, and a badge for burned-in or switchable subtitles, also in Settings › Sources. Plugins can say where they work (`regions`) and what subtitles they have (`subtitles`) in their manifest.
 
 ### Fixes
 - No more camera or microphone prompt: every Anix window refuses camera and microphone access.
-- Extensions work again when a proxy is set in `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, also when they all ask at once.
-- An extension with deeply nested TypeScript no longer crashes Anix, and one that loads many pages has a memory limit; the error says why.
+- Plugins work again when a proxy is set in `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, also when they all ask at once.
+- A plugin with deeply nested TypeScript no longer crashes Anix, and one that loads many pages has a memory limit; the error says why.
 - The in-app browser used for site checks no longer opens addresses on your own network, and opens only for a request the site refused.
 - With embedded mpv, the black-picture safety net fires again, and the next stream after a failed one starts where the failed one stopped.
 - A second launch of Anix no longer answers the running one's open questions (the player check, the fast drawing trial) or resets its crash count; this also works in the Flatpak.
@@ -54,7 +54,7 @@ Watch from a terminal with `anix --cli`, keep a video playing in a corner while 
 - Player: the next episode starts after a replay, the sequel is offered only after the last episode, "Still watching?" closes when the episode changes, the sleep timer shows the right time from the first second, a typed bookmark label is kept when adding fails, <kbd>Shift</kbd> + digit jumps (AZERTY), and subtitle lines with missing fields are skipped.
 - The tray's "tomorrow" is right across New Year, an external mpv started with episode sync no longer reads Anix's keyboard input, and the subtitle font list is read with your system's own libraries.
 - Playlists whose address redirects play the right variants, and bookmarks are no longer doubled when a title's id mapping changes back.
-- `serde_json` 1.0.157 fixes three advisories (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), one of them a stack overflow on deeply nested JSON from a site or extension list.
+- `serde_json` 1.0.157 fixes three advisories (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), one of them a stack overflow on deeply nested JSON from a site or plugin list.
 - React Router 7 replaces React Router 6, which had four published advisories (GHSA-wrjc-x8rr-h8h6, GHSA-337j-9hxr-rhxg, GHSA-7m2v-44vx-v55w, GHSA-x8j4-g9rr-8j87) and no fixed 6.x release. The update window, a card's quick look, the poster menu and added Home rows now load when first used, so start-up loads slightly less than before.
 
 ## 1.4.4
@@ -68,7 +68,7 @@ A big player update: more control over subtitles, the end of an episode, the pic
 
 ### Subtitles
 - More subtitle style options: text colour (also a custom colour), background on or off with its own colour and opacity, and any font installed on your system. In the embedded player they apply to SRT and WebVTT subtitles, and ASS subtitles keep their own look; the web player shows every subtitle as plain text, so they apply to all.
-- **Subtitle kind for Japanese audio** (Settings › Sources): prefer switchable subtitles, prefer burnt-in subtitles, or no preference. Streams of the kind you pick are tried first, also across extensions; your languages still come first and nothing is left out.
+- **Subtitle kind for Japanese audio** (Settings › Sources): prefer switchable subtitles, prefer burnt-in subtitles, or no preference. Streams of the kind you pick are tried first, also across plugins; your languages still come first and nothing is left out.
 - Load a subtitle file (.srt, .vtt, .ass, .ssa) from the subtitle menu.
 - Jump to the previous or next subtitle line (<kbd>;</kbd> / <kbd>'</kbd>), and fix the timing in one press: "This line starts now" (<kbd>Y</kbd>) or "Next line starts now" (<kbd>Shift</kbd> + <kbd>Y</kbd>).
 - <kbd>C</kbd> turns subtitles on or off, <kbd>Z</kbd> / <kbd>Shift</kbd> + <kbd>Z</kbd> moves them 0.1 s, <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>Shift</kbd> + <kbd>G</kbd> changes their size and <kbd>R</kbd> / <kbd>T</kbd> their height.
@@ -111,7 +111,7 @@ A big player update: more control over subtitles, the end of an episode, the pic
 A milder safe mode after crashes, and a newer SQLite library.
 
 ### Safe mode
-- After two starts in a row that did not exit cleanly, safe mode now turns off only WebKit's DMA-BUF renderer (`WEBKIT_DISABLE_DMABUF_RENDERER=1`). Compositing is turned off only after three or more in a row. The web player, the skipped extension refresh at start and the screen that is not reopened work as before.
+- After two starts in a row that did not exit cleanly, safe mode now turns off only WebKit's DMA-BUF renderer (`WEBKIT_DISABLE_DMABUF_RENDERER=1`). Compositing is turned off only after three or more in a row. The web player, the skipped plugin refresh at start and the screen that is not reopened work as before.
 - Settings › System says when the DMA-BUF renderer is off because of safe mode.
 - A variable you set yourself is never changed, and a normal start removes only what safe mode set.
 
@@ -133,10 +133,10 @@ Faster, sturdier downloads, more player and download settings, and more ways to 
 
 ### Downloads
 - Episodes download several pieces at a time, and a piece that fails is tried again by itself (waiting as long as the host asks), so a season downloads with no manual Try again. A host that refuses too many connections gets fewer, and Anix remembers that.
-- An expired stream link is renewed from the extension and the download carries on with the pieces it already has. Every piece is checked before the episode is put together, so an error page or a cut-off file is fetched again instead of ending up in the video.
+- An expired stream link is renewed from the plugin and the download carries on with the pieces it already has. Every piece is checked before the episode is put together, so an error page or a cut-off file is fetched again instead of ending up in the video.
 - Large single files download in parts and resume where they stopped, also after a restart.
 - The download list shows the speed and the time left. New in Settings › Downloads: **Downloads at once** (1 to 3, 1 by default) and a **Speed limit** for all downloads together.
-- A queued download that fails is tried again by itself, up to three times in all (after half a minute, then after two minutes), each time with another stream: first the other servers of the same extension, then the next extension, always in the same sub or dub and your language order. While it waits it shows "Trying another stream (2 of 3)" and frees its place for other episodes. A full disk or a folder that cannot be written is not tried again.
+- A queued download that fails is tried again by itself, up to three times in all (after half a minute, then after two minutes), each time with another stream: first the other servers of the same plugin, then the next plugin, always in the same sub or dub and your language order. While it waits it shows "Trying another stream (2 of 3)" and frees its place for other episodes. A full disk or a folder that cannot be written is not tried again.
 - The player's Download button now queues the episode like every other download.
 - When a download ends up on a stream of another quality (a retry, or the closest one to your choice), the file name and the download list show the quality that was saved.
 - A host that cannot be reached is looked up through DNS over HTTPS when that is on Automatic.
@@ -194,13 +194,13 @@ A small update for stability, speed and interface fixes.
 
 ### Local Watch Together (Beta)
 - Local network watch parties: synchronize playback with up to 8 peers over your local Wi-Fi or LAN. The host manages play, pause, seeking, and episode progression while guest clients stay locked in step.
-- Peer-to-peer local synchronization: sync coordination occurs strictly peer-to-peer over your local network without external cloud relays or telemetry. Each participant resolves media independently from their own local library or configured extensions.
+- Peer-to-peer local synchronization: sync coordination occurs strictly peer-to-peer over your local network without external cloud relays or telemetry. Each participant resolves media independently from their own local library or configured plugins.
 - Beta status: currently validated in multi-instance local environments; community feedback and reports for multi-device network setups are welcome via GitHub and Codeberg issue trackers.
 
 ### User Interface & Visual Design
 - Fluid navigation & reactive highlights: dynamic sliding highlight bars in sidebars and tabs, cards featuring elevation animations and adaptive ambient cover glow, and smooth peek previews over media cards.
 - Comprehensive UI overhaul: refined views across Catalogue, Media Details, Player, Library, Schedule, Transfers, Notification Center (grouped into Today and Earlier), and Settings.
-- Modular extension health indicators: installed extensions display latency and operational status indicators derived from the latest diagnostics.
+- Modular plugin health indicators: installed plugins display latency and operational status indicators derived from the latest diagnostics.
 - Clear player controls: primary video player action controls include descriptive text labels, and initial application onboarding is streamlined into a 3-step walkthrough.
 - Configurable visual style layers: introduced Meme Mode (Settings › Appearance) with three discrete tiers: Low (standard clean UI, default), Medium (gamified progression indicators, watch streak counters, and contextual notifications), and High (thematic anime character artwork and quotes across views, retaining full accessibility tooltips, semantic screen-reader text, and comprehensive rights attributions in Settings › About). Assets are bundled locally with zero remote fetches.
 - Accessibility & motion preferences: full support for reduced-motion system preferences, right-to-left (RTL) locales, and a new "Fewer effects" toggle to disable blur and background glow on low-power devices.
@@ -210,7 +210,7 @@ A small update for stability, speed and interface fixes.
 - NVIDIA hardware decoding (NVDEC): integrated NVDEC decoding support in the embedded mpv engine for accelerated video playback on supported NVIDIA hardware.
 - Safe Mode recovery: if two consecutive application starts terminate abnormally, Anix automatically launches in Safe Mode (using the web-based player engine, disabling hardware acceleration, and clearing previous route state). Normal clean termination resets Safe Mode.
 - Native window fullscreen: fullscreen switching transitions through the parent desktop window, preventing WebKitGTK 2.50 fullscreen crashes on Ubuntu 22.04 and 24.04 while keeping embedded mpv rendering intact.
-- Stream fallback & extension diagnostics: media loading displays real-time resolution feedback across active extensions, with automatic fallback options if a connection fails.
+- Stream fallback & plugin diagnostics: media loading displays real-time resolution feedback across active plugins, with automatic fallback options if a connection fails.
 - Trailing index MP4 playback: local MP4 files with trailing metadata atoms/index tables play directly in the embedded engine without falling back to the web player.
 - Startup race condition resolution: opening a player immediately upon application launch no longer falls back to the web engine while embedded mpv initializes.
 
@@ -238,7 +238,7 @@ A small update for stability, speed and interface fixes.
 - SSRF prevention in transfer managers: hardened media download routines strictly reject private, loopback, and local network IPs across requests, HTTP redirects, and playlist manifests.
 - Process lifecycle management: terminating Anix from a terminal shell cleanly reaps all child worker processes and active downloads.
 - Storage monitoring: proactive disk space checks provide actionable low-storage warnings instead of opaque write failures.
-- Extension registry safeguards: repository maintainers can flag unstable extension revisions as paused, preventing broken updates from interrupting client environments while preserving working local installs.
+- Plugin registry safeguards: repository maintainers can flag unstable plugin revisions as paused, preventing broken updates from interrupting client environments while preserving working local installs.
 
 ## 1.3.2
 
@@ -263,13 +263,13 @@ A small update for stability, speed and interface fixes.
 - Expanded media container support: both local library scanning and download workflows now recognize `.m4v`, `.mov`, `.ts`, and `.flv` video containers alongside `.mp4`, `.mkv`, and `.webm`.
 - Process lifecycle management: cleanly reaps external media player (mpv/VLC) and file-manager child processes upon termination to eliminate zombie processes.
 
-### Modular Extension System & Security
-- Extension retention during network failures: failed repository syncs no longer uninstall extensions; existing local versions and user configurations remain active and are marked as update-pending in Settings › Plugins.
-- Strict language matching fallback: extensions with unspecified languages are evaluated after explicitly matched language providers when strict language filtering is enabled.
-- Instant extension state updates: enabling, disabling, or adding extension repositories applies immediately without requiring an application restart.
-- Adaptive provider timeouts: extensions respect declared execution budgets, and endpoints that repeatedly timeout enter a temporary cooldown to preserve UI responsiveness.
+### Modular Plugin System & Security
+- Plugin retention during network failures: failed repository syncs no longer uninstall plugins; existing local versions and user configurations remain active and are marked as update-pending in Settings › Plugins.
+- Strict language matching fallback: plugins with unspecified languages are evaluated after explicitly matched language providers when strict language filtering is enabled.
+- Instant plugin state updates: enabling, disabling, or adding plugin repositories applies immediately without requiring an application restart.
+- Adaptive provider timeouts: plugins respect declared execution budgets, and endpoints that repeatedly timeout enter a temporary cooldown to preserve UI responsiveness.
 - Web session recycling: in-app webview verification sessions use LRU (least-recently-used) recycling, ensuring session verification remains responsive across numerous providers.
-- Local network isolation (SSRF protection): extension-provided URLs and stream links are strictly validated to prevent resolving to private, loopback, or local network addresses, protecting the local environment.
+- Local network isolation (SSRF protection): plugin-provided URLs and stream links are strictly validated to prevent resolving to private, loopback, or local network addresses, protecting the local environment.
 
 ### Catalogue & User Interface
 - Precise catalogue availability status: unlisted titles display clear "Not Found" notices rather than generic offline warnings, and offline views only trigger when all catalogue sources are unreachable (displaying cached data when available).
@@ -350,8 +350,8 @@ A small update for stability, speed and interface fixes.
 ### Offline Media & Downloads
 - Dedicated Downloads management screen, custom storage folder picker, disk capacity meter, language tagging, automated transfer resumption on launch, and status notifications.
 
-### Modular Extension System
-- Per-extension custom configuration panels, automated background health checks, and changelog visibility for extension updates.
+### Modular Plugin System
+- Per-plugin custom configuration panels, automated background health checks, and changelog visibility for plugin updates.
 - Detailed, user-friendly diagnostic messages on stream playback issues, language badges across all provider listings, and draggable stream server prioritization.
 - Built-in DNS-over-HTTPS fallback for enhanced privacy and network reliability, resilient connection timeouts, and automatic retry handling.
 
@@ -404,7 +404,7 @@ A small update for stability, speed and interface fixes.
 - Launch on desktop startup option.
 - Offline mode: cached home, anime details, search results, and schedule display when network or AniList is unreachable.
 - Hardware video decoding check in Settings › System.
-- Extension management: health check testing, update checking, and curated provider lists.
+- Plugin management: health check testing, update checking, and curated provider lists.
 
 ## 1.1.0
 
@@ -414,28 +414,28 @@ A small update for stability, speed and interface fixes.
   still open the app.
 - Your data moves with it. The first time Anix starts it finds an Anilili install and renames
   its folders: `~/.local/share/anilili` → `~/.local/share/anix` (database, downloads,
-  extensions, log), `~/.config/anilili` → `~/.config/anix` (settings), `~/.cache/anilili` →
+  plugins, log), `~/.config/anilili` → `~/.config/anix` (settings), `~/.cache/anilili` →
   `~/.cache/anix`, and `~/.local/share/io.anilili.linux` → `~/.local/share/io.anix.app` (player
   preferences and site sessions). History, watchlist, playlists, downloads, settings,
-  installed extensions and sign-ins carry over. Nothing that already exists under the new
+  installed plugins and sign-ins carry over. Nothing that already exists under the new
   names is overwritten, what was done is written to the log, and the app starts even when
   something could not be moved. Close Anilili before the first start of Anix.
-- Extensions written for Anilili run unchanged: the `$anilili` helpers are also available as
+- Plugins written for Anilili run unchanged: the `$anilili` helpers are also available as
   `$anix`.
 
 ### Updates
 - The update check now reads the latest version from the project website instead of GitHub,
   and the download button opens the website's download page.
 
-### Extensions
-- An extension list can be hosted on Google Drive. Share links (`…/file/d/<id>/view`,
+### Plugins
+- A plugin list can be hosted on Google Drive. Share links (`…/file/d/<id>/view`,
   `…/open?id=<id>`, `…/uc?id=<id>`) are accepted, and so is a web address that redirects to
   one; the shared file itself is downloaded.
 - When Drive answers with a page instead of the file (sign-in, download quota or virus-scan
   notice) the app says "Google Drive did not return the file" with the reason, and the
-  extensions already installed stay as they are.
+  plugins already installed stay as they are.
 - A list can name itself: `{ "name": "…", "plugins": [ … ] }` is accepted next to a bare array.
-- Code that comes inline in a list is replaced whenever it changes, even when the extension's
+- Code that comes inline in a list is replaced whenever it changes, even when the plugin's
   version number stays the same.
 
 ### Themes
@@ -446,8 +446,8 @@ A small update for stability, speed and interface fixes.
 
 ### Plugins
 - Verification helper: when a provider requires human interaction or session verification, an in-app window allows completing the verification and maintaining the active session.
-- Seanime compatibility: `{{field}}` placeholders from a plugin's `userConfig` are filled with
-  the saved value or the default, and `$scannerUtils` is available, so more community plugins
+- Plugin settings: `{{field}}` placeholders from a plugin's `userConfig` are filled with
+  the saved value or the default, and `$scannerUtils` is available, so more plugins
   load.
 - Unreachable or invalid video endpoints are cleanly handled with specific error statuses.
 
@@ -456,18 +456,17 @@ A small update for stability, speed and interface fixes.
 
 ## 1.0.2
 
-### Streaming sources are plugins
-- The app no longer contains any streaming source. Sources are JavaScript plugins in Seanime's
-  `onlinestream-provider` format, run in a sandboxed engine and installed from a repository
-  link in **Settings → Plugins**, each with its own on/off switch.
-- Added repositories are re-read at every launch and with **Refresh all**.
+### Sources are plugins
+- The app itself contains no video source. Online playback comes from optional JavaScript plugins that you add yourself,
+  run in a sandboxed engine and installed from a link in **Settings → Plugins**, each with its own on/off switch.
+- Added plugin lists are re-read at every launch and with **Refresh all**.
 - With no plugin enabled the app still shows anime and episodes and says what is missing.
 
 ### Playback
 - Streams and subtitles are fetched through a local proxy that adds required headers.
 - Rebuilt player: loading and error states, fallback to the next stream, resume, working
   server, subtitle, audio and quality selection, subtitle delay, SRT and ASS subtitles.
-- AppImage builds bundle the media plugins they need.
+- AppImage builds bundle the GStreamer media libraries they need.
 
 ### Library, accounts and notifications
 - Watch history is kept per episode (existing history is migrated).

@@ -22,11 +22,10 @@
 
 ## Contents
 
-- [Promo video](#promo-video)
 - [Screenshots](#screenshots)
 - [Features](#features)
 - [Installation](#installation)
-- [Extensions](#extensions)
+- [Plugins](#plugins)
 - [Command Line](#command-line)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [Built With](#built-with)
@@ -34,25 +33,17 @@
 
 ---
 
-## Promo video
-
-<p align="center">
-  <a href="screenshots/anix-promo.mp4"><img src="screenshots/promo-poster.jpg" alt="Anix promo video: click to play" width="720" /></a>
-  <br />
-  <a href="screenshots/anix-promo.mp4"><b>▶ Watch the promo (1 min)</b></a>
-</p>
-
-<sub>Music: “Play Now” by Cleyton Kauffman (CC0). Voice: Qwen3-TTS. The anime shown belongs to its rights holders and appears only to demonstrate the app.</sub>
-
 ## Screenshots
 
-| Home | Anime Page |
+| Home | Anime page |
 | :---: | :---: |
 | ![Home](screenshots/home.png) | ![Anime page](screenshots/detail.png) |
-| **Player** | **Discover** |
-| ![Player](screenshots/player.png) | ![Discover](screenshots/discover.png) |
-| **Schedule** | **Settings** |
-| ![Schedule](screenshots/schedule.png) | ![Settings](screenshots/settings.png) |
+| **Player** | **Corner player** |
+| ![Player](screenshots/player.png) | ![Corner player](screenshots/corner-player.png) |
+| **Discover** | **Schedule** |
+| ![Discover](screenshots/discover.png) | ![Schedule](screenshots/schedule.png) |
+| **Library** | **Settings** |
+| ![Library](screenshots/library.png) | ![Settings](screenshots/settings.png) |
 
 ---
 
@@ -62,6 +53,7 @@
 - **AniList Catalogue**: Comprehensive home, discover, and search views with detailed metadata, episode lists, character information, and recommendations.
 - **Theme Songs & Metadata**: Opening and ending theme listings and episode markers.
 - **Quick Peek**: Instant hover previews for anime titles across catalogue grids.
+- **New Episodes Row**: With episode bells on, Home shows the followed shows that have episodes you have not watched yet.
 - **Surprise Me**: One-click random title discovery.
 - **Collections**: Save a Discover search (genres, studio, season and more) as a smart collection, or a whole franchise in watch order. Collections show a collage of their covers.
 
@@ -80,6 +72,8 @@
 ### Video Player & Audio Controls
 - **Integrated Player**: Hardware-accelerated video playback with subtitle customisation (ASS, SRT and WebVTT; for plain subtitles any system font, size, text and background colour; timing delay and line-by-line sync for all), subtitle files from your computer, and a preference for switchable or burnt-in subtitles with Japanese audio.
 - **Speed & Resolution**: Speed steps from 0.5× to 3×, a custom speed up to 4×, and a default speed for every episode. Pick the streaming and download resolution (Auto, 1080p, 720p, 480p or 360p).
+- **Track Menus**: Audio and subtitle menus list your preferred languages first, with full language names (Japanese, English) instead of codes. A stream with one quality shows its resolution.
+- **Server List**: Servers are grouped by burned-in subtitles and switchable subtitles, and "Try all servers again" asks every server once more.
 - **Secondary Subtitles**: Display two subtitle tracks simultaneously (e.g. learning languages) with secondary subtitles positioned at the top of the screen.
 - **Subtitle Drag & Drop**: Drop subtitle files directly onto the player window.
 - **AniSkip**: Automatic or one-click skip for opening and ending sequences.
@@ -116,20 +110,19 @@
 
 ---
 
-## Extensions
+## Plugins
 
-Anix features a modular plugin architecture supporting JavaScript extensions for custom community providers and metadata resolvers.
+Anix includes no video of its own. It plays your own local files. Online playback works only through optional plugins that you choose and add yourself from a link. Only use sources you are allowed to watch.
 
-- **Sandboxed Execution**: Extensions execute within an isolated QuickJS JavaScript engine without direct access to system files or OS processes.
-- **Seanime Provider Compatibility**: Extensions follow the standard `onlinestream-provider` format.
-- **Language Preferences**: Configurable priority for subtitle and audio dub languages (Settings › Sources).
-- **Easy Management**: Add, enable, test, or configure provider links directly in **Settings → Plugins**.
+- **Sandboxed**: Plugins run in an isolated QuickJS JavaScript engine without access to your files or other programs.
+- **Your choice**: Add a plugin from a link in **Settings › Plugins**, then switch it on or off, test it or configure it, one by one.
+- **Language order**: Set the priority for subtitle and dub languages in Settings › Sources.
 
 ---
 
 ## Command Line
 
-`anix --cli` plays from a terminal, without a window, also while Anix is open. It uses the same extensions, language order, watch history and downloads as the app. With the AppImage, run it as `./Anix_1.5.0_amd64.AppImage --cli …` or link it once into your `PATH` (`ln -s "$PWD/Anix_1.5.0_amd64.AppImage" ~/.local/bin/anix`). In the Flatpak (`flatpak run io.anix.app --cli …`) it prints the player command instead of starting the player.
+`anix --cli` plays from a terminal, without a window, also while Anix is open. It uses the same plugins, language order, watch history and downloads as the app. With the AppImage, run it as `./Anix_1.5.0_amd64.AppImage --cli …` or link it once into your `PATH` (`ln -s "$PWD/Anix_1.5.0_amd64.AppImage" ~/.local/bin/anix`). In the Flatpak (`flatpak run io.anix.app --cli …`) it prints the player command instead of starting the player.
 
 ```bash
 anix --cli                          # search, pick a title, an episode and sub or dub
@@ -141,7 +134,9 @@ anix --cli schedule --today         # what airs today for your bells and Watchin
 anix --cli completions fish > ~/.config/fish/completions/anix.fish
 ```
 
-Also: `history`, `watching`, `downloads`, `mark`, `bell` and `ext` (list, switch, test and verify extensions). `--help` works on every command, and `--json` prints machine-readable output. Pickers use [fzf](https://github.com/junegunn/fzf) when it is installed. Progress is saved as you watch in mpv; with VLC, Anix asks at the end whether to mark the episode watched. List updates for your trackers are sent the next time Anix starts.
+![anix --cli in a terminal](screenshots/cli.png)
+
+Also: `history`, `watching`, `downloads`, `mark`, `bell` and `ext` (manage plugins: list, switch on or off, add, test and verify). `--help` works on every command, and `--json` prints machine-readable output. Pickers use [fzf](https://github.com/junegunn/fzf) when it is installed. Progress is saved as you watch in mpv; with VLC, Anix asks at the end whether to mark the episode watched. List updates for your trackers are sent the next time Anix starts.
 
 | Exit code | Meaning |
 | :---: | :--- |
@@ -149,8 +144,8 @@ Also: `history`, `watching`, `downloads`, `mark`, `bell` and `ext` (list, switch
 | 1 | Failed |
 | 2 | Wrong usage |
 | 3 | Nothing found |
-| 4 | The site needs a check in Anix (Verify) |
-| 5 | No extension enabled |
+| 4 | The source needs a check in Anix (Verify) |
+| 5 | No plugin enabled |
 | 6 | Player not installed |
 
 `anix --cli dev …` holds testing and debugging tools for contributors (scratch profiles, a self-test, a redacted bug-report bundle); see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -162,7 +157,7 @@ Also: `history`, `watching`, `downloads`, `mark`, `bell` and `ext` (list, switch
 Packages for Linux are available from the project website: <https://anix-linux.vercel.app/download>, [Codeberg Releases](https://codeberg.org/MaidLover69/Anix/releases), and [GitHub Releases](https://github.com/MaidLover69/Anix/releases).
 
 - **Direct Cloud Downloads:**
-  - **[Google Drive Folder](https://drive.google.com/drive/folders/1U6_kpB45iJxYZrEwfbt4n66TnssdH5-W?usp=sharing)** — Contains all Anix 1.4 packages (AppImage, DEB, RPM, Flatpak) and extension files.
+  - **[Google Drive Folder](https://drive.google.com/drive/folders/1U6_kpB45iJxYZrEwfbt4n66TnssdH5-W?usp=sharing)** — Contains all Anix 1.5 packages (AppImage, DEB, RPM, Flatpak) and plugin files.
   - **[MEGA Alternative Folder](https://mega.nz/folder/7ExSlB6R#qA3pX6jIo6TIZXkXdvtnVg)** — Alternative mirror containing all Anix application packages.
 - **Releases:** Download AppImage (Classic & Modern), DEB, RPM, or Flatpak from [Codeberg Releases](https://codeberg.org/MaidLover69/Anix/releases) or [GitHub Releases](https://github.com/MaidLover69/Anix/releases).
 - **Arch User Repository (AUR):** Available via `anix-bin`.
@@ -212,7 +207,7 @@ From 1.3.0 on, videos play in an embedded mpv player by default (Settings › Pl
 
 | Item | Location |
 | :--- | :--- |
-| Database, watch history, extensions, log, downloads (by default) | `~/.local/share/anix/` |
+| Database, watch history, plugins, log, downloads (by default) | `~/.local/share/anix/` |
 | Settings (and account logins, readable only by you) | `~/.config/anix/settings.json` |
 | Image cache, seek-bar previews | `~/.cache/anix/` |
 

@@ -55,3 +55,23 @@ export function groupBySubtitles<T>(items: T[], kindOf: (item: T) => ServerKind 
       .map((entry) => ({ item: entry.item, guess: entry.kind?.guess ?? false })),
   })).filter((group) => group.items.length > 0);
 }
+
+/** Whether the stream carries subtitle tracks of its own: hls.js renditions (`hls:`) or the video's tracks in mpv (`mpv:`). */
+export function hasOwnSubtitleTracks(options: { id: string }[]): boolean {
+  return options.some((option) => option.id.startsWith('hls:') || option.id.startsWith('mpv:'));
+}
+
+/** Where "Try all servers again" was started, and where the player is when its answer comes. */
+export interface RetryPlace {
+  /** The player session is still open (not closed by Back or the corner's close). */
+  open: boolean;
+  /** The session's route, choice of server and audio included. */
+  route: string;
+  /** The server playing. */
+  serving: string | null;
+}
+
+/** An answer only takes over the place it was asked for: same open session, route and server. */
+export function retryStillWanted(started: RetryPlace, now: RetryPlace): boolean {
+  return now.open && now.route === started.route && now.serving === started.serving;
+}

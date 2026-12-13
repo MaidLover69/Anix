@@ -2,7 +2,7 @@
 // Wave 9 D: the player's server list grouped by subtitle kind (pure rules).
 //   node --experimental-strip-types scripts/server-groups-test.mjs
 import assert from 'node:assert/strict';
-import { groupBySubtitles, manifestSubtitles, serverKind } from '../src/lib/serverGroups.ts';
+import { groupBySubtitles, hasOwnSubtitleTracks, manifestSubtitles, retryStillWanted, serverKind } from '../src/lib/serverGroups.ts';
 
 // The manifest field: only hard, soft and both count; anything else is unknown.
 for (const value of ['hard', 'soft', 'both']) assert.equal(manifestSubtitles(value), value);
@@ -47,5 +47,21 @@ assert.deepEqual(groupBySubtitles(['a', 'e'], (name) => kinds[name]), [
 assert.equal(groupBySubtitles(['x', 'y'], () => ({ kind: 'unknown', guess: false })), null);
 assert.equal(groupBySubtitles(['x', 'y'], () => null), null);
 assert.equal(groupBySubtitles([], () => null), null);
+
+// The stream's own subtitle tracks: hls.js renditions or mpv's tracks; provider files, dropped files and Off are not.
+assert.equal(hasOwnSubtitleTracks([{ id: 'off' }, { id: 'hls:0' }]), true);
+assert.equal(hasOwnSubtitleTracks([{ id: 'mpv:3' }]), true);
+assert.equal(hasOwnSubtitleTracks([{ id: 'off' }, { id: 'ext:0' }, { id: 'file:0' }]), false);
+assert.equal(hasOwnSubtitleTracks([]), false);
+
+// "Try all servers again": the answer is dropped once the player closed, moved or changed server.
+const place = { open: true, route: '/watch/21/1?cat=sub#sub', serving: 'a' };
+assert.equal(retryStillWanted(place, { ...place }), true);
+assert.equal(retryStillWanted(place, { ...place, open: false }), false, 'closed (Back, corner closed)');
+assert.equal(retryStillWanted(place, { ...place, route: '/watch/21/1?cat=sub&prov=b#sub' }), false, 'a server picked by hand');
+assert.equal(retryStillWanted(place, { ...place, route: '/watch/21/2?cat=sub#sub' }), false, 'another episode');
+assert.equal(retryStillWanted(place, { ...place, route: '/watch/21/1?cat=sub#dub' }), false, 'another audio');
+assert.equal(retryStillWanted(place, { ...place, serving: 'c' }), false, 'another server took over');
+assert.equal(retryStillWanted({ ...place, serving: null }, { ...place, serving: null }), true, 'nothing played before or after');
 
 console.log('server-groups-test: ok');

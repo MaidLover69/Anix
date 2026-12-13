@@ -9,7 +9,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useSettings } from '../../hooks/useSettings';
-import { nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
+import { movedTo, nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
 import type { DockSession } from '../../lib/playerDock';
 
 // The player's code loads with the Watch screen, not at start.
@@ -73,7 +73,7 @@ export const PlayerHost: React.FC<{ onClosed: () => void }> = ({ onClosed }) => 
     setSeen(mark);
     setSession(nextDock(session, { watchPath, playing, cornerAllowed, pushed: navigationType === 'PUSH' }));
   }
-  // Docked again on a tab entry that names an older episode or choice: the tab shows what plays.
+  // Docked on a URL that leaves out the audio or extension, or on one of its own older entries: the tab shows what plays.
   const stalePath = session && !session.corner && watchPath !== null && session.path !== watchPath ? session.path : null;
   useLayoutEffect(() => {
     if (stalePath !== null) navigate(stalePath, { replace: true });
@@ -85,10 +85,11 @@ export const PlayerHost: React.FC<{ onClosed: () => void }> = ({ onClosed }) => 
   const corner = session?.corner ?? false;
   const cornerRef = useRef(corner);
   cornerRef.current = corner;
+  // The session takes the path first, so the router move it makes is its own (not a new player).
   const hostNavigate = useCallback(
     (path: string) => {
-      if (cornerRef.current) setSession((s) => s && { ...s, path });
-      else navigate(path, { replace: true });
+      setSession((s) => s && movedTo(s, path));
+      if (!cornerRef.current) navigate(path, { replace: true });
     },
     [navigate]
   );

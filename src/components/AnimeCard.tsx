@@ -1,12 +1,11 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Link, useViewTransitionState } from 'react-router-dom';
+import { Link, useViewTransitionState } from 'react-router';
 import { Bookmark } from 'lucide-react';
 import clsx from 'clsx';
 import { ShimmerImage } from './ShimmerImage';
 import type { Media } from '../types';
 import { useWatchlist, useToggleWatchlist } from '../hooks/useLibrary';
-import { QuickPeekCard, useQuickPeek } from './QuickPeek';
-import { PosterContextMenu } from './PosterContextMenu';
+import { useQuickPeek } from './QuickPeek';
 import { hexToChannels } from './AmbientGlow';
 import { prefersLessMotion } from '../lib/motion';
 import { t } from '../i18n';
@@ -21,6 +20,11 @@ interface AnimeCardProps {
   /** The quick look on hover and keyboard focus (on by default). */
   peek?: boolean;
 }
+
+// The poster menu loads on its first right-click, which keeps it out of the start-up file.
+const PosterContextMenu = React.lazy(() => import('./PosterContextMenu').then((m) => ({ default: m.PosterContextMenu })));
+// The quick look loads on first use, which keeps it out of the start-up file.
+const QuickPeekCard = React.lazy(() => import('./QuickPeekCard').then((m) => ({ default: m.QuickPeekCard })));
 
 const BADGE_CLASS =
   'rounded-sm bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold leading-[14px] text-white';
@@ -237,23 +241,29 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           <Bookmark aria-hidden="true" className={clsx('h-4 w-4', inWatchlist && 'fill-current')} />
         </button>
 
-        {peekOpen && <QuickPeekCard id={peekId} media={media} title={title} />}
+        {peekOpen && (
+          <React.Suspense fallback={null}>
+            <QuickPeekCard id={peekId} media={media} title={title} />
+          </React.Suspense>
+        )}
       </div>
 
       {menuAt && (
-        <PosterContextMenu
-          target={{
-            id: media.id,
-            title,
-            cover: coverUrl,
-            format: media.format,
-            averageScore: media.average_score,
-          }}
-          status={listEntry?.status ?? null}
-          at={menuAt}
-          onClose={() => setMenuAt(null)}
-          returnFocusTo={linkRef.current}
-        />
+        <React.Suspense fallback={null}>
+          <PosterContextMenu
+            target={{
+              id: media.id,
+              title,
+              cover: coverUrl,
+              format: media.format,
+              averageScore: media.average_score,
+            }}
+            status={listEntry?.status ?? null}
+            at={menuAt}
+            onClose={() => setMenuAt(null)}
+            returnFocusTo={linkRef.current}
+          />
+        </React.Suspense>
       )}
     </div>
   );

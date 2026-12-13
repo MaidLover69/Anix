@@ -2,16 +2,18 @@
  *  the play button, and a thin bar along the bottom. The picture resumes the episode, the title
  *  opens the anime page, and right-click (or Shift+F10) opens the poster menu. */
 import React, { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { Play } from 'lucide-react';
 import { CoverThumb } from './library/CoverThumb';
-import { PosterContextMenu } from './PosterContextMenu';
 import { categoryLabel, episodeLabel, watchedPercent } from './library/format';
 import { distinctEpisodeTitle, isHistoryEntryFinished, watchPath } from '../hooks/watchProgress';
 import { useWatchlist } from '../hooks/useLibrary';
 import { t } from '../i18n';
 import { useHighModule } from './meme/Meme';
 import type { HistoryEntry } from '../types';
+
+// The poster menu loads on its first right-click, which keeps it out of the start-up file.
+const PosterContextMenu = React.lazy(() => import('./PosterContextMenu').then((m) => ({ default: m.PosterContextMenu })));
 
 export const ContinueCard: React.FC<{ entry: HistoryEntry; className?: string }> = ({ entry, className = '' }) => {
   const linkRef = useRef<HTMLAnchorElement>(null);
@@ -99,13 +101,15 @@ export const ContinueCard: React.FC<{ entry: HistoryEntry; className?: string }>
       {episodeTitle && <span className="-mt-1.5 truncate text-xs text-text-muted">{episodeTitle}</span>}
 
       {menuAt && (
-        <PosterContextMenu
-          target={{ id: entry.anilist_id, title: entry.title, cover: entry.cover, format: null, averageScore: null }}
-          status={watchlist.find((w) => w.anilist_id === entry.anilist_id)?.status ?? null}
-          at={menuAt}
-          onClose={() => setMenuAt(null)}
-          returnFocusTo={linkRef.current}
-        />
+        <React.Suspense fallback={null}>
+          <PosterContextMenu
+            target={{ id: entry.anilist_id, title: entry.title, cover: entry.cover, format: null, averageScore: null }}
+            status={watchlist.find((w) => w.anilist_id === entry.anilist_id)?.status ?? null}
+            at={menuAt}
+            onClose={() => setMenuAt(null)}
+            returnFocusTo={linkRef.current}
+          />
+        </React.Suspense>
       )}
     </div>
   );

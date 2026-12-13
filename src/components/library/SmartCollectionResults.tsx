@@ -3,7 +3,7 @@
  * (first page, same order and size as Discover), with a way to open the same search in Discover.
  */
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { SearchX, SlidersHorizontal } from 'lucide-react';
 import { AnimeCard } from '../AnimeCard';
 import { SkeletonCard } from '../SkeletonCard';

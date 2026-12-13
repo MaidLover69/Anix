@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { canBack, canForward, previousPathOf } from '../lib/tabs';
 import { registerNavigator, routerMoved, useTabsStore } from '../stores/tabsStore';
 

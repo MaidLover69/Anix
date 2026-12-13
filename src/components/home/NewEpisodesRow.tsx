@@ -1,6 +1,6 @@
 /** Home's "New episodes" row: belled titles with an aired episode not watched yet. Loaded on demand. */
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { CoverThumb } from '../library/CoverThumb';

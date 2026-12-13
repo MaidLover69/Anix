@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { RouterProvider } from 'react-router-dom';
+import { RouterProvider } from 'react-router/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { router } from './router';
 import { useThemeSync } from './hooks/useTheme';
@@ -50,7 +50,9 @@ const LocalizedApp: React.FC = () => {
     if (settingsLoaded) void applyLanguageSetting(appLanguage);
   }, [settingsLoaded, appLanguage]);
   const lang = useLocale();
-  return <RouterProvider key={lang} router={router} />;
+  // React Router 6 timing: router updates are not wrapped in startTransition, so tabs and the
+  // corner player see a new route in the same render as their own state.
+  return <RouterProvider key={lang} router={router} useTransitions={false} />;
 };
 
 /** Mounts the setup dialog only while `needsSetup` holds; the dialog keeps its own other conditions. */

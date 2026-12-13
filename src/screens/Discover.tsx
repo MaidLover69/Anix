@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { Search, ChevronLeft, ChevronRight, ChevronDown, X, SearchX, Dices, History, Check, EyeOff, Info, SlidersHorizontal, BookmarkPlus } from 'lucide-react';

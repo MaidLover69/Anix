@@ -55,6 +55,7 @@ Watch from a terminal with `anix --cli`, keep a video playing in a corner while 
 - The tray's "tomorrow" is right across New Year, an external mpv started with episode sync no longer reads Anix's keyboard input, and the subtitle font list is read with your system's own libraries.
 - Playlists whose address redirects play the right variants, and bookmarks are no longer doubled when a title's id mapping changes back.
 - `serde_json` 1.0.157 fixes three advisories (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), one of them a stack overflow on deeply nested JSON from a site or extension list.
+- React Router 7 replaces React Router 6, which had four published advisories (GHSA-wrjc-x8rr-h8h6, GHSA-337j-9hxr-rhxg, GHSA-7m2v-44vx-v55w, GHSA-x8j4-g9rr-8j87) and no fixed 6.x release. The update window, a card's quick look, the poster menu and added Home rows now load when first used, so start-up loads slightly less than before.
 
 ## 1.4.4
 

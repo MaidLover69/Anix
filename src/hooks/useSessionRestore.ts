@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { getCurrent } from '@tauri-apps/plugin-deep-link';
 import { useSettings } from './useSettings';
 import { useEmbeddedMpvStatus } from './useEmbeddedMpvStatus';

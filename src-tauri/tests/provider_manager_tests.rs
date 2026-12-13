@@ -295,12 +295,12 @@ fn first_playlist_entry_skips_tags_and_blanks() {
 fn failures_are_grouped_by_reason() {
     let failures = vec![
         ("bonk".to_string(), "timed out".to_string()),
-        ("AniBD".to_string(), "HTTP 403 from example.org".to_string()),
+        ("SiteK".to_string(), "HTTP 403 from example.org".to_string()),
         ("kiwi".to_string(), "timed out".to_string()),
     ];
     assert_eq!(
         summarize_failures(&failures),
-        "bonk, kiwi: timed out; AniBD: HTTP 403 from example.org"
+        "bonk, kiwi: timed out; SiteK: HTTP 403 from example.org"
     );
     assert_eq!(summarize_failures(&[]), "");
 }
@@ -914,11 +914,11 @@ fn failure_reasons_are_classified() {
         ("Vidmoly: not found on vidmoly.biz; Rumble: no Rumble player for this episode", Removed),
         ("the video was removed from Voe", Removed),
         (
-            "no supported player for this episode; this extension can't read the video hosts waaw.ac, fs.d-ld.net",
-            UnreadableHost("waaw.ac, fs.d-ld.net".to_string()),
+            "no supported player for this episode; this extension can't read the video hosts host-a.example, fs.host-b.example",
+            UnreadableHost("host-a.example, fs.host-b.example".to_string()),
         ),
         ("search timed out", TooSlow),
-        ("connection failed (uqload.com: Connection reset by peer (os error 104))", Unreachable),
+        ("connection failed (host-c.example: Connection reset by peer (os error 104))", Unreachable),
         ("anime not found", NotListed),
         ("episode 99 not listed", NotListed),
         ("findEpisodeServer returned something odd", Other),
@@ -940,7 +940,7 @@ fn the_reason_shown_is_the_one_the_user_can_act_on() {
         FailureKind::Verification
     );
     assert_eq!(main_failure(&[]), FailureKind::Other);
-    assert!(explain_failure(&FailureKind::UnreadableHost("waaw.ac".into()), &Category::Sub).contains("waaw.ac"));
+    assert!(explain_failure(&FailureKind::UnreadableHost("host-a.example".into()), &Category::Sub).contains("host-a.example"));
 }
 
 #[tokio::test]

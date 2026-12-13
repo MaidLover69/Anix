@@ -222,7 +222,7 @@ fn repository_links_resolve_to_index_addresses() {
     );
     assert!(index_candidates("https://").is_err());
 
-    assert!(valid_plugin_id("gojo-wtf_2"));
+    assert!(valid_plugin_id("site-n_2"));
     for bad in ["", "../x", "a/b", "a b", "a.b", "é", &"x".repeat(65)] {
         assert!(!valid_plugin_id(bad), "{}", bad);
     }
@@ -234,8 +234,8 @@ fn sub_and_dub_servers_are_told_apart_by_name() {
     let gg = names(&["GG-SUB", "GG-DUB"]);
     assert_eq!(servers_for(&gg, &Category::Sub), names(&["GG-SUB"]));
     assert_eq!(servers_for(&gg, &Category::Dub), names(&["GG-DUB"]));
-    let plain = names(&["kickassanime", "default", "icarus"]);
-    assert_eq!(servers_for(&plain, &Category::Dub), names(&["default", "kickassanime", "icarus"]));
+    let plain = names(&["sited", "default", "icarus"]);
+    assert_eq!(servers_for(&plain, &Category::Dub), names(&["default", "sited", "icarus"]));
     assert_eq!(servers_for(&[], &Category::Sub), names(&["default"]));
     assert_eq!(servers_for(&names(&["Dubbed"]), &Category::Sub), names(&["Dubbed"]));
 }

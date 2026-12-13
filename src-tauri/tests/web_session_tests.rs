@@ -41,7 +41,7 @@ const CLOUDFLARE_BLOCK_PAGE: &str = r#"<!DOCTYPE html>
   <div id="cf-wrapper">
     <div id="cf-error-details" class="cf-error-details-wrapper">
       <h1 data-translate="block_headline">Sorry, you have been blocked</h1>
-      <h2 class="cf-subheadline"><span data-translate="unable_to_access">You are unable to access</span> miruro.bz</h2>
+      <h2 class="cf-subheadline"><span data-translate="unable_to_access">You are unable to access</span> sitea.example</h2>
     </div>
   </div>
   <script>(function(){var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';})();</script>
@@ -49,10 +49,10 @@ const CLOUDFLARE_BLOCK_PAGE: &str = r#"<!DOCTYPE html>
 </html>"#;
 
 /// Head of Cloudflare's interactive check (HTTP 403 with `cf-mitigated: challenge`).
-const CLOUDFLARE_CHALLENGE_PAGE: &str = r#"<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta name="robots" content="noindex,nofollow"><meta http-equiv="content-security-policy" content="default-src &#39;none&#39;; connect-src &#39;self&#39; https://challenges.cloudflare.com"></head><body><div class="main-wrapper" role="main"><noscript>Enable JavaScript and cookies to continue</noscript></div><script nonce="x">(function(){window._cf_chl_opt = {cvId: '3',cZone: 'animepahe.pw',cType: 'managed'};var a = document.createElement('script');a.src = '/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=1';})();</script></body></html>"#;
+const CLOUDFLARE_CHALLENGE_PAGE: &str = r#"<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta name="robots" content="noindex,nofollow"><meta http-equiv="content-security-policy" content="default-src &#39;none&#39;; connect-src &#39;self&#39; https://challenges.cloudflare.com"></head><body><div class="main-wrapper" role="main"><noscript>Enable JavaScript and cookies to continue</noscript></div><script nonce="x">(function(){window._cf_chl_opt = {cvId: '3',cZone: 'sitej.pw',cType: 'managed'};var a = document.createElement('script');a.src = '/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=1';})();</script></body></html>"#;
 
 /// A page of the site itself, which loads the protection's scripts like every proxied page.
-const ORDINARY_SITE_PAGE: &str = r#"<!doctype html><html lang="en"><head><title>Miruro · Watch Anime</title></head><body><div id="root"></div><script>(function(){var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.head.appendChild(a);})();</script></body></html>"#;
+const ORDINARY_SITE_PAGE: &str = r#"<!doctype html><html lang="en"><head><title>SiteA · Watch Anime</title></head><body><div id="root"></div><script>(function(){var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.head.appendChild(a);})();</script></body></html>"#;
 
 fn headers(pairs: &[(&str, &str)]) -> HashMap<String, String> {
     pairs.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()
@@ -202,7 +202,7 @@ fn request_script_keeps_hostile_input_inside_its_literals() {
 
 #[test]
 fn request_script_asks_only_its_own_origin() {
-    let script = request_script("key", "https://www.miruro.bz", &WebRequest::get("/api/secure/pipe?e=abc"));
+    let script = request_script("key", "https://www.sitea.example", &WebRequest::get("/api/secure/pipe?e=abc"));
     // The request address is the page's origin plus a path, and the page must be on it.
     assert!(script.contains("if(location.origin!==o){finish({elsewhere:String(location.origin)});return}"));
     assert!(script.contains("fetch(o+\"/api/secure/pipe?e=abc\","));
@@ -716,19 +716,19 @@ async fn without_an_app_handle_every_operation_reports_it() {
     assert_eq!(opened.unwrap_err().reason(), "the in-app browser is not available");
     assert!(web_session::verification_status().is_empty());
 
-    assert_eq!(web_session::window_label("miruro"), "site-miruro");
+    assert_eq!(web_session::window_label("sitea"), "site-sitea");
     assert_eq!(web_session::window_label("Anime Pahe.pw"), "site-Anime_20_Pahe_2e_pw");
-    assert_eq!(web_session::window_title("Miruro"), "Verify to continue — Miruro");
+    assert_eq!(web_session::window_title("SiteA"), "Verify to continue — SiteA");
 }
 
 #[test]
 fn the_verification_error_says_what_is_needed() {
     let err = AppError::VerificationRequired {
-        site: "miruro".to_string(),
-        origin: "https://www.miruro.bz".to_string(),
+        site: "sitea".to_string(),
+        origin: "https://www.sitea.example".to_string(),
     };
     assert_eq!(err.reason(), "needs verification");
-    assert_eq!(err.to_string(), "miruro needs verification");
+    assert_eq!(err.to_string(), "sitea needs verification");
     assert!(!err.is_connection_failure());
 }
 
@@ -1125,12 +1125,12 @@ fn only_origins_are_remembered_across_restarts() {
 
 #[test]
 fn a_site_is_named_by_the_plugins_that_use_it() {
-    assert_eq!(label_with_owners("anikai.to", &["AnimeKai".to_string()]), "AnimeKai (anikai.to)");
+    assert_eq!(label_with_owners("sitel.example", &["SiteL".to_string()]), "SiteL (sitel.example)");
     assert_eq!(
         label_with_owners("cdn.example", &["One".to_string(), "Two".to_string()]),
         "One, Two (cdn.example)"
     );
-    assert_eq!(label_with_owners("anikai.to", &[]), "anikai.to");
+    assert_eq!(label_with_owners("sitel.example", &[]), "sitel.example");
 }
 
 // ---------------------------------------------------------------- what a failed request means
@@ -1255,7 +1255,7 @@ fn a_document_is_told_from_a_check_page_by_what_only_check_pages_carry() {
     assert_eq!(document_barrier("", CLOUDFLARE_BLOCK_PAGE), Some(Barrier::Block));
     assert_eq!(document_barrier("DDoS-Guard", "<html></html>"), Some(Barrier::Challenge));
     // The site's own page loads the protection's script without being a check page.
-    assert_eq!(document_barrier("Miruro · Watch Anime", ORDINARY_SITE_PAGE), None);
+    assert_eq!(document_barrier("SiteA · Watch Anime", ORDINARY_SITE_PAGE), None);
     assert_eq!(document_barrier("", r#"{"data":[{"title":"One Piece"}]}"#), None);
     assert_eq!(document_barrier("", ""), None);
 
@@ -1294,7 +1294,7 @@ const out = {{
   challenge: look("https://site.example", "Just a moment...", {challenge}),
   untitled: look("https://site.example", "", {challenge}),
   block: look("https://site.example", "Attention Required! | Cloudflare", {block}),
-  site: look("https://site.example", "Miruro", {site}),
+  site: look("https://site.example", "SiteA", {site}),
   json: look("https://site.example", "", "{{\"data\":[]}}"),
   elsewhere: look("https://ads.example", "Just a moment...", ""),
   nomarkup: look("https://site.example", "Just a moment...", null),

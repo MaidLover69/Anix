@@ -491,11 +491,11 @@ fn stream_is_chosen_by_wanted_quality() {
 
 #[test]
 fn unknown_provider_names_fall_back_to_auto() {
-    let known = ["bonk", "kiwi", "KickAssAnime", "AniBD"];
+    let known = ["bonk", "kiwi", "SiteD", "SiteK"];
 
     assert_eq!(preferred_provider("kiwi", &known), Some("kiwi"));
     assert_eq!(preferred_provider("  kiwi ", &known), Some("kiwi"));
-    assert_eq!(preferred_provider("kickassanime", &known), Some("KickAssAnime"), "spelled as the manager does");
+    assert_eq!(preferred_provider("sited", &known), Some("SiteD"), "spelled as the manager does");
     assert_eq!(preferred_provider("auto", &known), None);
     assert_eq!(preferred_provider("AUTO", &known), None);
     assert_eq!(preferred_provider("", &known), None);

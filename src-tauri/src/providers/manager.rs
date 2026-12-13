@@ -451,7 +451,7 @@ fn report(query: &AnimeQuery, episode: f64, category: &Category, provider: &str,
 }
 
 /// Joins per-provider failure reasons into one line, listing providers that failed for the same
-/// reason together: `"Miruro, AniZone: timed out; AniBD: HTTP 403 from example.org"`.
+/// reason together: `"SiteA, SiteB: timed out; SiteK: HTTP 403 from example.org"`.
 pub fn summarize_failures(failures: &[(String, String)]) -> String {
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
     for (name, reason) in failures {

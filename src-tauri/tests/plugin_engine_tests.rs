@@ -600,10 +600,30 @@ async fn community_payloads_load_and_report_their_settings() {
     eprintln!("loaded {} JavaScript and {} TypeScript community providers", javascript, typescript);
 }
 
+/// The `https://host` a provider's code names most often: the site it reads.
+fn main_origin(code: &str) -> Option<String> {
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (start, _) in code.match_indices("https://") {
+        let rest = &code[start..];
+        let end = rest[8..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-')).map_or(rest.len(), |i| i + 8);
+        *counts.entry(&rest[..end]).or_default() += 1;
+    }
+    counts.into_iter().max_by_key(|(origin, n)| (*n, std::cmp::Reverse(*origin))).map(|(origin, _)| origin.to_string())
+}
+
+#[test]
+fn the_main_origin_is_the_address_a_provider_names_most() {
+    let code = r#"const base = "https://www.site.example"; fetch(`https://www.site.example/search/?q=${q}`); // https://cdn.example/x.js
+fetch("https://www.site.example/series/" + id);"#;
+    assert_eq!(main_origin(code).as_deref(), Some("https://www.site.example"));
+    assert_eq!(main_origin("no address"), None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_community_provider_searches_a_site() {
     let plugins = community_plugins();
-    let Some((_, payload)) = plugins.iter().find(|(manifest, _)| manifest["id"] == "animegg") else {
+    // The community provider whose pages use the markup this fake site serves.
+    let Some((_, payload)) = plugins.iter().find(|(_, payload)| payload.contains("anm_det_pop")) else {
         eprintln!("skipped: the Seanime reference repositories are not next to the app");
         return;
     };
@@ -619,9 +639,10 @@ async fn a_community_provider_searches_a_site() {
         _ => Resp::status(404),
     })
     .await;
-    assert!(payload.contains("https://www.animegg.org"));
-    let local = payload.replace("https://www.animegg.org", &site.base());
-    let engine = runtime("animegg", &local);
+    let origin = main_origin(payload).expect("the provider names its site");
+    let local = payload.replace(&origin, &site.base());
+    assert!(local.contains(&site.base()), "the site address was swapped for the fake site");
+    let engine = runtime("community", &local);
 
     let hits = engine
         .call("search", &[json!({ "query": "One Piece", "dub": false, "media": { "id": 21 } })], Duration::from_secs(5), SessionUse::Existing)
@@ -772,7 +793,7 @@ async fn community_placeholders_are_replaced_by_their_defaults() {
         checked.push(id.to_ascii_lowercase());
     }
     checked.sort();
-    assert_eq!(checked, ["animekai", "animeunity", "gojowtf"]);
+    assert_eq!(checked.len(), 3, "providers with settings in their code: {checked:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -9,9 +9,14 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
 
-fn extension(id: &str) -> Option<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/src").join(id).join("provider.js");
-    std::fs::read_to_string(&path).ok()
+/// The code of the first first-party extension (by folder name) that contains every one of `parts`.
+fn extension_with(parts: &[&str]) -> Option<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/src");
+    let mut dirs: Vec<_> = std::fs::read_dir(root).ok()?.flatten().map(|e| e.path()).collect();
+    dirs.sort();
+    dirs.into_iter()
+        .filter_map(|dir| std::fs::read_to_string(dir.join("provider.js")).ok())
+        .find(|code| parts.iter().all(|part| code.contains(part)))
 }
 
 fn fixture(name: &str) -> Value {
@@ -20,8 +25,8 @@ fn fixture(name: &str) -> Value {
 }
 
 #[tokio::test]
-async fn latanime_reads_filemoon_through_its_byse_api() {
-    let Some(ext_code) = extension("latanime") else {
+async fn an_extension_reads_filemoon_through_its_byse_api() {
+    let Some(ext_code) = extension_with(&["_byse(", "_serverOf(url)"]) else {
         eprintln!("skipped: plugins repository is not next to the app");
         return;
     };
@@ -31,7 +36,7 @@ async fn latanime_reads_filemoon_through_its_byse_api() {
         _ => Resp::status(404),
     })
     .await;
-    let plugin = runtime("latanime", &ext_code);
+    let plugin = runtime("host-reader", &ext_code);
     let call = |method: &'static str, args: Vec<Value>| {
         let plugin = plugin.clone();
         async move { plugin.call(method, &args, Duration::from_secs(10), SessionUse::Existing).await }

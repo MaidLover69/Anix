@@ -127,29 +127,29 @@ async fn first_stream(manager: &ProviderManager) -> (String, String) {
 #[tokio::test]
 async fn the_source_starts_on_the_wanted_resolution() {
     english_ui();
-    let lineup = vec![site("hianime", "en", &["1080p", "720p", "360p"])];
+    let lineup = vec![site("sitec", "en", &["1080p", "720p", "360p"])];
     let manager = ProviderManager::with_providers_and_languages(lineup.clone(), LanguagePrefs::default())
         .with_streaming_resolution("720");
-    assert_eq!(first_stream(&manager).await.1, "https://hianime.example/720p.m3u8");
+    assert_eq!(first_stream(&manager).await.1, "https://sitec.example/720p.m3u8");
 
     let manager = ProviderManager::with_providers_and_languages(lineup.clone(), LanguagePrefs::default())
         .with_streaming_resolution("480");
-    assert_eq!(first_stream(&manager).await.1, "https://hianime.example/360p.m3u8", "closest lower");
+    assert_eq!(first_stream(&manager).await.1, "https://sitec.example/360p.m3u8", "closest lower");
 
     let auto = ProviderManager::with_providers_and_languages(lineup, LanguagePrefs::default()).with_streaming_resolution("auto");
-    assert_eq!(first_stream(&auto).await.1, "https://hianime.example/1080p.m3u8", "auto keeps the provider's order");
+    assert_eq!(first_stream(&auto).await.1, "https://sitec.example/1080p.m3u8", "auto keeps the provider's order");
 }
 
 #[tokio::test]
 async fn language_still_comes_before_resolution() {
     english_ui();
     // Spanish is wanted first; its only stream is 1080p. The English site has 720p, but is not used.
-    let lineup = vec![site("hianime", "en", &["720p"]), site("latanime", "es", &["1080p"])];
+    let lineup = vec![site("sitec", "en", &["720p"]), site("sitef", "es", &["1080p"])];
     let prefs = LanguagePrefs { sub: vec!["es".into(), "en".into()], dub: vec!["en".into()], ..LanguagePrefs::default() };
     let manager = ProviderManager::with_providers_and_languages(lineup, prefs).with_streaming_resolution("720");
     let (provider, url) = first_stream(&manager).await;
-    assert_eq!(provider, "latanime");
-    assert_eq!(url, "https://latanime.example/1080p.m3u8");
+    assert_eq!(provider, "sitef");
+    assert_eq!(url, "https://sitef.example/1080p.m3u8");
 }
 
 #[test]
@@ -270,21 +270,21 @@ fn variant_manager(lineup: Vec<Arc<dyn AnimeProvider>>, prefs: LanguagePrefs, se
 #[tokio::test]
 async fn the_variant_preference_applies_to_subs_only_and_after_language() {
     english_ui();
-    let one: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(VariantSite { name: "hianime", language: "en" })];
+    let one: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(VariantSite { name: "sitec", language: "en" })];
     let prefs = LanguagePrefs::default;
-    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "soft"), "sub").await.1, "https://hianime.example/soft.m3u8");
-    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "hard"), "sub").await.1, "https://hianime.example/hard.m3u8");
-    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "none"), "sub").await.1, "https://hianime.example/hard.m3u8", "provider order");
-    assert_eq!(first_of(&variant_manager(one, prefs(), "soft"), "dub").await.1, "https://hianime.example/hard.m3u8", "a dub is untouched");
+    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "soft"), "sub").await.1, "https://sitec.example/soft.m3u8");
+    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "hard"), "sub").await.1, "https://sitec.example/hard.m3u8");
+    assert_eq!(first_of(&variant_manager(one.clone(), prefs(), "none"), "sub").await.1, "https://sitec.example/hard.m3u8", "provider order");
+    assert_eq!(first_of(&variant_manager(one, prefs(), "soft"), "dub").await.1, "https://sitec.example/hard.m3u8", "a dub is untouched");
 
     // Spanish is wanted first: its source plays even though the English one has the preferred kind.
     let two: Vec<Arc<dyn AnimeProvider>> = vec![
-        Arc::new(VariantSite { name: "hianime", language: "en" }),
-        Arc::new(VariantSite { name: "latanime", language: "es" }),
+        Arc::new(VariantSite { name: "sitec", language: "en" }),
+        Arc::new(VariantSite { name: "sitef", language: "es" }),
     ];
     let spanish = LanguagePrefs { sub: vec!["es".into(), "en".into()], ..LanguagePrefs::default() };
     let (provider, url) = first_of(&variant_manager(two, spanish, "soft"), "sub").await;
-    assert_eq!((provider.as_str(), url.as_str()), ("latanime", "https://latanime.example/soft.m3u8"));
+    assert_eq!((provider.as_str(), url.as_str()), ("sitef", "https://sitef.example/soft.m3u8"));
 }
 
 /// A site whose streams all have one subtitle kind.
@@ -319,14 +319,14 @@ async fn the_variant_preference_picks_a_later_provider_of_that_kind() {
     english_ui();
     let lineup = || -> Vec<Arc<dyn AnimeProvider>> {
         vec![
-            Arc::new(OneKindSite { name: "anizone", kind: "s-sub" }),
-            Arc::new(OneKindSite { name: "xanime", kind: "h-sub" }),
+            Arc::new(OneKindSite { name: "siteb", kind: "s-sub" }),
+            Arc::new(OneKindSite { name: "siteh", kind: "h-sub" }),
         ]
     };
     let prefs = LanguagePrefs::default;
-    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "hard"), "sub").await.0, "xanime", "the burnt-in source wins");
-    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "soft"), "sub").await.0, "anizone");
-    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "none"), "sub").await.0, "anizone", "provider order");
-    let only_soft: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(OneKindSite { name: "anizone", kind: "s-sub" })];
-    assert_eq!(first_of(&variant_manager(only_soft, prefs(), "hard"), "sub").await.0, "anizone", "nothing is left out");
+    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "hard"), "sub").await.0, "siteh", "the burnt-in source wins");
+    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "soft"), "sub").await.0, "siteb");
+    assert_eq!(first_of(&variant_manager(lineup(), prefs(), "none"), "sub").await.0, "siteb", "provider order");
+    let only_soft: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(OneKindSite { name: "siteb", kind: "s-sub" })];
+    assert_eq!(first_of(&variant_manager(only_soft, prefs(), "hard"), "sub").await.0, "siteb", "nothing is left out");
 }

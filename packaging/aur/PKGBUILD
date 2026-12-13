@@ -35,7 +35,7 @@ conflicts=('anix')
 options=('!strip' '!debug')
 source=("https://github.com/MaidLover69/Anix/releases/download/v${pkgver}/Anix_${pkgver}_amd64.deb"
         "LICENSE-${pkgver}::https://raw.githubusercontent.com/MaidLover69/Anix/v${pkgver}/LICENSE")
-sha256sums=('457fd05980f48aa8e3ed60e9d8662e8f2cc74278cdbfe78bfa0a697171af578f'
+sha256sums=('307d936e6c6e513da6427728c69726b9857238339e923e46fe363b585f623aa6'
             '18b58b87a6862f3651243d210089290c8c329583702b76710d5685c2545edde2')
 
 package() {

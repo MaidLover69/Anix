@@ -95,10 +95,13 @@ function TrackList<Id extends string | number>({
   onSelect: (id: Id) => void;
   offId?: Id;
 }) {
-  const [open, setOpen] = useState(false);
+  // While the list is open the split keeps the selection it opened with, so a track picked
+  // from "+N more" stays where it is (moving it would remount the button and drop focus).
+  const [openedWith, setOpenedWith] = useState<{ id: Id } | null>(null);
+  const open = openedWith !== null;
   const moreId = useId();
   const lang = locale();
-  const { shown, more } = splitTracks(rows, wanted, selectedId, (row) => normalizeLanguage(row.lang) ?? normalizeLanguage(row.title));
+  const { shown, more } = splitTracks(rows, wanted, openedWith?.id ?? selectedId, (row) => normalizeLanguage(row.lang) ?? normalizeLanguage(row.title));
   const radio = (row: TrackRow & { id: Id }) => {
     const selected = row.id === selectedId;
     return (
@@ -128,7 +131,7 @@ function TrackList<Id extends string | number>({
             type="button"
             aria-expanded={open}
             aria-controls={moreId}
-            onClick={() => setOpen((value) => !value)}
+            onClick={() => setOpenedWith(open ? null : { id: selectedId })}
             className="flex h-8 w-full items-center gap-2 rounded-md px-3 text-start text-xs text-text-muted cursor-pointer transition-colors hover:bg-bg-input hover:text-text-primary"
           >
             <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />

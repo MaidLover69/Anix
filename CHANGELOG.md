@@ -24,13 +24,20 @@ Watch from a terminal with `anix --cli`, keep a video playing in a corner while 
 - **UI zoom** from 80 % to 150 % (<kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>Ctrl</kbd> + <kbd>-</kbd> / <kbd>Ctrl</kbd> + <kbd>0</kbd>, or Settings › Appearance). A narrow window lowers it so the layout always fits.
 - **Editable shortcuts** (Settings › Shortcuts): change, clear or reset any key of the app and the player. A key that is already used is refused with the action that uses it, and the <kbd>?</kbd> list shows your keys.
 - **Undo** after removing a title from your list or a download: the removal waits for the toast.
+- **New episodes on Home**: with episode bells on, a row under the banner shows the followed shows that have episodes you have not watched yet.
 - <kbd>Esc</kbd> in the player cancels the skip countdown, closes a panel, leaves fullscreen, then goes to the anime's page.
 
 ### Player
 - **Corner player**: leave the player while an episode plays and it keeps playing in a small box in a corner of the window, in both players. Drag it to another corner or use its buttons (play or pause, next corner, back to the full player, close). Its subtitles get smaller, a dialog hides it, and a watch party goes on. Settings › Playback › "Keep playing in a corner when I leave the player" (on by default).
 - **Seek-bar previews** for local files: a picture of the moment under the pointer. They need ffmpeg and are made once per file in the background (cache folder, 300 MB at most).
 - Anix also remembers the **playback speed** per show, next to the audio track, subtitle track and subtitle delay.
+- **Track menus** list your preferred languages first, with the rest under "+N more", and show full language names (Japanese, English) instead of codes, for the audio track, the subtitles and the second subtitles.
+- A stream with **one quality** shows the resolution it plays at.
+- The **server list** groups servers by burned-in subtitles (part of the picture) and switchable subtitles. When an extension does not say, a sub stream without subtitle tracks is marked "Probably burnt in". **Try all servers again** asks every server once more, also the ones that failed a moment ago.
 - **Verify links**: `anix://verify/<extension id>` asks Anix to open an extension's site check. It always asks you first and only works for an installed extension that is switched on.
+
+### Extensions
+- **Settings › Plugins** has a tab per language, a "Works in" choice that hides extensions known not to work in your country, and a badge for burned-in or switchable subtitles, also in Settings › Sources. Extensions can say where they work (`regions`) and what subtitles they have (`subtitles`) in their manifest.
 
 ### Fixes
 - No more camera or microphone prompt: every Anix window refuses camera and microphone access.

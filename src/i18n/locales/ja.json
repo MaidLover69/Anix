@@ -1956,6 +1956,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "動画をデコードできませんでした",
   "usePlayerEngine.videoNetworkError": "ネットワークエラーのため、動画の読み込みが止まりました",
+  "usePlayerEngine.soundOutputFailed": "音声出力が止まりました（オーディオサーバーが接続を閉じました）。もう一度お試しください",
   "usePlayerEngine.videoNotSupported": "動画を読み込めなかったか、形式に対応していません",
   "usePlayerEngine.videoPlayFailed": "動画を再生できませんでした",
   "usePlaylists.noStream": "ストリームが返されませんでした",

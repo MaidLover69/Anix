@@ -2112,6 +2112,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "La vidéo n’a pas pu être décodée",
   "usePlayerEngine.videoNetworkError": "La vidéo a cessé de se charger à cause d’une erreur réseau",
+  "usePlayerEngine.soundOutputFailed": "La sortie audio a cessé de fonctionner (le serveur audio a fermé la connexion). Réessaie",
   "usePlayerEngine.videoNotSupported": "La vidéo n’a pas pu être chargée, ou son format n’est pas pris en charge",
   "usePlayerEngine.videoPlayFailed": "La vidéo n’a pas pu être lue",
   "usePlaylists.noStream": "Aucun flux renvoyé",

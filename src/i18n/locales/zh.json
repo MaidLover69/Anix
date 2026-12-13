@@ -1956,6 +1956,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "无法解码视频",
   "usePlayerEngine.videoNetworkError": "由于网络错误，视频停止加载",
+  "usePlayerEngine.soundOutputFailed": "声音输出停止工作（音频服务器关闭了连接）。请重试",
   "usePlayerEngine.videoNotSupported": "无法加载视频，或不支持其格式",
   "usePlayerEngine.videoPlayFailed": "无法播放视频",
   "usePlaylists.noStream": "未返回视频流",

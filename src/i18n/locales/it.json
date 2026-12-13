@@ -2112,6 +2112,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "Impossibile decodificare il video",
   "usePlayerEngine.videoNetworkError": "Il video ha smesso di caricarsi per un errore di rete",
+  "usePlayerEngine.soundOutputFailed": "L’uscita audio ha smesso di funzionare (il server audio ha chiuso la connessione). Riprova",
   "usePlayerEngine.videoNotSupported": "Impossibile caricare il video, oppure il suo formato non è supportato",
   "usePlayerEngine.videoPlayFailed": "Impossibile riprodurre il video",
   "usePlaylists.noStream": "Nessuno stream restituito",

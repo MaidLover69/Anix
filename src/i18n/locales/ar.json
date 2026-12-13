@@ -2346,6 +2346,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "تعذّر فك ترميز الفيديو",
   "usePlayerEngine.videoNetworkError": "توقف تحميل الفيديو بسبب خطأ في الشبكة",
+  "usePlayerEngine.soundOutputFailed": "توقف إخراج الصوت عن العمل (أغلق خادم الصوت الاتصال). حاول مرة أخرى",
   "usePlayerEngine.videoNotSupported": "تعذّر تحميل الفيديو، أو أن صيغته غير مدعومة",
   "usePlayerEngine.videoPlayFailed": "تعذّر تشغيل الفيديو",
   "usePlaylists.noStream": "لم يُرجَع أي بث",

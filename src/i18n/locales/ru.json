@@ -2190,6 +2190,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "Не удалось декодировать видео",
   "usePlayerEngine.videoNetworkError": "Видео перестало загружаться из-за ошибки сети",
+  "usePlayerEngine.soundOutputFailed": "Вывод звука перестал работать (аудиосервер закрыл соединение). Попробуйте ещё раз",
   "usePlayerEngine.videoNotSupported": "Не удалось загрузить видео, или его формат не поддерживается",
   "usePlayerEngine.videoPlayFailed": "Не удалось воспроизвести видео",
   "usePlaylists.noStream": "Поток не получен",

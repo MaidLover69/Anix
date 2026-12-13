@@ -28,7 +28,8 @@ jobs:
           tool: cargo-audit
 
       - name: Rust advisories
-        run: cargo audit --file src-tauri/Cargo.lock
+        # RUSTSEC-2026-0620: not reachable on stable Rust (CONSTRAINTS.md › Exceptions, E3).
+        run: cargo audit --file src-tauri/Cargo.lock --ignore RUSTSEC-2026-0620
 
       - name: npm advisories (shipped packages only)
         run: npm audit --omit=dev --audit-level=high

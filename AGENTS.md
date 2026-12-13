@@ -226,7 +226,7 @@ only; add `--json` for machine-readable output. `anix --cli dev <command> --help
 - **Inspect:** `dev doctor [--net]`, `dev paths`, `dev log [-f]`, `dev settings` (logins removed),
   `dev db info|check|dump` (read-only), `dev bundle <file>` (gzip JSON for a bug report, redacted; look inside before
   sharing it).
-- **Exercise one area:** `dev ext list|test|health|repo` (the `plugin_run` example's code, which stays a thin
+- **Exercise one area:** `dev ext list|test|run|health|repo` (`test` takes `--anilist`, `--year`, `--episodes`, `--alt`; `run <manifest> <command> …` is the `plugin_run` example's code, which stays a thin
   wrapper), `dev catalogue search "<q>" [--source s] [--down a,b]` (outage simulation for that command only),
   `dev schedule` (what the release checker would announce; writes nothing), `dev notify-test`. The exact player
   command line: `anix --cli play <title> -e 1 --player print`.

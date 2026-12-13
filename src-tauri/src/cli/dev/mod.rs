@@ -54,9 +54,10 @@ pub async fn run(dev: Dev, out: Out, scratch: Option<selftest::Scratch>) -> i32 
         },
         Dev::Db(command) => db::run(command, out).await,
         Dev::ExtList => ext::list_active(out),
-        Dev::ExtTest { target, title, episode, dub, allow_local } => {
-            ext::test(&target, &title, episode, dub, allow_local).await
+        Dev::ExtTest { target, title, episode, dub, allow_local, lookup } => {
+            ext::test_with(&target, &title, episode, dub, allow_local, &lookup).await
         }
+        Dev::ExtRun(words) => ext::run_words(&words).await,
         Dev::ExtHealth { jobs } => ext::health(jobs, out).await,
         Dev::ExtRepo(link) => ext::repo(&link).await,
         Dev::CatalogueSearch { query, source, down } => catalogue::run(&query, source, &down, out).await,

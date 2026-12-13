@@ -762,6 +762,11 @@ export interface PluginRepo {
 
 export type PluginStatus = 'ready' | 'disabled' | 'error';
 
+/** A plugin's manifest `regions`: works only in these countries, or everywhere except these. */
+export type PluginRegions = { only: string[] } | { except: string[] };
+
+export type PluginSubtitles = 'hard' | 'soft' | 'both';
+
 /** A streaming plugin (`list_plugins`). Its `id` is the provider key used everywhere else. */
 export interface PluginInfo {
   id: string;
@@ -780,6 +785,10 @@ export interface PluginInfo {
   sub_languages: string[];
   /** ISO 639-1 codes of the audio languages it serves dubs in. */
   dub_languages: string[];
+  /** The countries it works in (ISO 3166-1 alpha-2), as its repository tested them; null when not known. */
+  regions: PluginRegions | null;
+  /** How its subtitles come: `hard` = burned into the video; null when not known. */
+  subtitles: PluginSubtitles | null;
   servers: string[];
   /** The plugin has settings of its own (`get_plugin_config`). */
   configurable: boolean;

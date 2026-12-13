@@ -2,6 +2,7 @@
 //! run over the installed extensions. English output only.
 
 use super::plugin_run::{self, Options};
+use crate::cli::args::Lookup;
 use crate::cli::ext as user_ext;
 use crate::cli::out::{self, Out, EXIT_FAILED, EXIT_NO_EXTENSION, EXIT_OK, EXIT_USAGE};
 use crate::models::AnimeQuery;
@@ -63,10 +64,34 @@ fn is_file_target(target: &str) -> bool {
 /// `ext test`: a manifest or payload file runs through the shared runner; an installed id runs the
 /// same play path on the installed provider.
 pub async fn test(target: &str, title: &str, episode: f64, dub: bool, allow_local: bool) -> i32 {
+    test_with(target, title, episode, dub, allow_local, &Lookup::default()).await
+}
+
+/// `dev ext run`: the words go to the shared runner as they are.
+pub async fn run_words(words: &[String]) -> i32 {
+    match plugin_run::parse(words) {
+        Ok(options) => plugin_run::run(options).await,
+        Err(stop) => {
+            let reason = match stop {
+                plugin_run::Stop::Usage(Some(r)) | plugin_run::Stop::Fail(r) => r,
+                plugin_run::Stop::Usage(None) => plugin_run::USAGE.to_string(),
+            };
+            out::error(&reason);
+            EXIT_USAGE
+        }
+    }
+}
+
+/// [`test`] with what the extension is told about the title (media.id, year, episode count, other names).
+pub async fn test_with(target: &str, title: &str, episode: f64, dub: bool, allow_local: bool, lookup: &Lookup) -> i32 {
     if is_file_target(target) {
         let mut options = Options::new(vec![target.to_string(), "play".to_string(), title.to_string(), episode.to_string()]);
         options.dub = dub;
         options.allow_local = allow_local;
+        options.year = lookup.year;
+        options.episodes = lookup.episodes;
+        options.anilist = lookup.anilist;
+        options.alt = lookup.alt.clone();
         return plugin_run::run(options).await;
     }
     if allow_local {
@@ -84,7 +109,10 @@ pub async fn test(target: &str, title: &str, episode: f64, dub: bool, allow_loca
         out::error(&format!("'{}' is not an installed, enabled extension (see: anix --cli dev ext list)", target));
         return EXIT_USAGE;
     };
-    let query = AnimeQuery::new(0, None, Some(title));
+    let mut query = AnimeQuery::new(lookup.anilist, None, Some(title));
+    lookup.alt.iter().for_each(|alt| query.add_title(alt));
+    query.year = lookup.year;
+    query.episodes = lookup.episodes;
     match plugin_run::play(&*provider, &query, episode, dub).await {
         Ok(sources) => {
             println!("{}", serde_json::to_string_pretty(&sources).unwrap_or_default());

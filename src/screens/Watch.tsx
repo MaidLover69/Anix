@@ -37,7 +37,7 @@ import { AUTO_PROVIDER, DEFAULT_SETTINGS, useFunMode, useMemeLevel, usePlayful, 
 import { watchPath } from '../hooks/watchProgress';
 import { useStreamProxyBase } from '../lib/streamProxy';
 import { describeStream, sourceLabel } from '../lib/languages';
-import type { SeenSubtitles } from '../lib/serverGroups';
+import { retryStillWanted, type RetryPlace, type SeenSubtitles } from '../lib/serverGroups';
 import { splitPlayFailure } from '../lib/playFailure';
 import { playsFromFile } from '../lib/playSource';
 import { episodeExists, parseAnimeId } from '../lib/routes';
@@ -473,14 +473,26 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
   const seenStreams = useRef<Record<string, string>>({});
   const servingDescription = servingProvider && !localRequested ? describeStream(sources, category) : null;
   if (servingProvider && servingDescription) seenStreams.current[`${servingProvider}:${category}`] = servingDescription;
-  // Whether it came with subtitle files, for the server list's burned-in / soft groups.
+  // Whether it came with subtitles (files, or tracks of the stream's own the player found), for
+  // the server list's burned-in / soft groups.
   const seenSubtitles = useRef<Record<string, SeenSubtitles>>({});
-  if (servingProvider && sources && !localRequested) {
-    seenSubtitles.current[`${servingProvider}:${category}`] = {
-      tracks: sources.subtitles.length > 0,
+  const withOwnTracks = useRef(new Set<string>());
+  const servingKey = servingProvider && sources && !localRequested ? `${servingProvider}:${category}` : null;
+  if (servingKey && sources) {
+    seenSubtitles.current[servingKey] = {
+      tracks: sources.subtitles.length > 0 || withOwnTracks.current.has(servingKey),
       variant: sources.streams[0]?.subtitle_variant,
     };
   }
+  const handleOwnSubtitles = useCallback(
+    (has: boolean) => {
+      const entry = servingKey ? seenSubtitles.current[servingKey] : undefined;
+      if (!has || !servingKey || !entry) return;
+      withOwnTracks.current.add(servingKey);
+      seenSubtitles.current[servingKey] = { ...entry, tracks: true };
+    },
+    [servingKey]
+  );
 
   const proxyQuery = useStreamProxyBase();
   // The episode drawer's watched marks and progress bars, from the watch history.
@@ -804,13 +816,22 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
   // same route change as a pick, so the player starts again at the saved place.
   const [retryState, setRetryState] = useState<{ key: string; running: boolean; result: string | null } | null>(null);
   const retryKey = `${anilistId}:${episodeNumber}:${category}`;
-  const retryKeyNow = useRef(retryKey);
-  retryKeyNow.current = retryKey;
+  // Where the player is now; an answer for another place (closed, other route or server) is dropped.
+  const place = (open: boolean): RetryPlace => ({ open, route: `${pathname}?${search}#${category}`, serving: servingProvider });
+  const placeNow = useRef(place(true));
+  placeNow.current = place(placeNow.current.open);
+  useEffect(() => {
+    placeNow.current = { ...placeNow.current, open: true };
+    return () => {
+      placeNow.current = { ...placeNow.current, open: false };
+    };
+  }, []);
   const retry = retryState?.key === retryKey ? retryState : null;
   const retryBusy = !!retry?.running || sourcesQuery.isFetching;
   const retryAll = () => {
     if (retryBusy) return;
     const key = retryKey;
+    const started = placeNow.current;
     setRetryState({ key, running: true, result: null });
     setLookup([]);
     invoke<SourcesResult>('get_episode_sources', {
@@ -825,7 +846,11 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
     })
       .then((found) => {
         const provider = found.provider;
-        if (retryKeyNow.current !== key) return;
+        if (!placeNow.current.open) return;
+        if (!retryStillWanted(started, placeNow.current)) {
+          setRetryState(null);
+          return;
+        }
         if (!provider || found.streams.length === 0) {
           setRetryState({ key, running: false, result: t('serverSelectDialog.retryNone') });
           return;
@@ -838,7 +863,8 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
         setRetryState({ key, running: false, result: t('serverSelectDialog.retryNew', { name: providerLabel(provider) }) });
       })
       .catch(() => {
-        if (retryKeyNow.current === key) setRetryState({ key, running: false, result: t('serverSelectDialog.retryNone') });
+        if (!placeNow.current.open) return;
+        setRetryState(retryStillWanted(started, placeNow.current) ? { key, running: false, result: t('serverSelectDialog.retryNone') } : null);
       });
   };
   const retryStatus = retry?.running ? [t('serverSelectDialog.askingEveryProvider'), ...lookupLines].join(' ') : retry?.result ?? null;
@@ -1076,6 +1102,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
           externalPlayer={settings.external_player === 'vlc' ? 'vlc' : 'mpv'}
           corner={corner}
           onPlayback={link.report}
+          onOwnSubtitles={handleOwnSubtitles}
           engineKind={useMpv ? 'mpv' : 'web'}
           onEngineFail={handleMpvFail}
           // Waits for the desktop status, so the Flatpak never tries to start mpv or VLC.

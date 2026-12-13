@@ -977,11 +977,11 @@ console.log('stall watchdog: ok');
   assert.equal(nextDock(advancedDocked, back('/watch/21/3?cat=sub')), advancedDocked, 'Forward/Back to its own stale entry while docked: same player');
 
   // Hash moves (POP) to another anime, audio or extension (the ext-lab repros): a new player.
-  const anizone = nextDock(null, at('/watch/113415/1?cat=sub&prov=anizone'));
-  const left = nextDock(anizone, at(null));
-  assert.deepEqual(nextDock(left, back('/watch/113415/1?cat=dub&prov=kickassanime')), { path: '/watch/113415/1?cat=dub&prov=kickassanime', corner: false, generation: 2 }, 'from the corner: dub + KickAssAnime plays');
-  assert.deepEqual(nextDock(anizone, back('/watch/113415/1?cat=sub&prov=kickassanime')), { path: '/watch/113415/1?cat=sub&prov=kickassanime', corner: false, generation: 2 }, 'docked: another extension');
-  assert.equal(nextDock(nextDock(anizone, at(null, false)), back('/watch/113415/1?cat=dub&prov=kickassanime')).path, '/watch/113415/1?cat=dub&prov=kickassanime', 'left paused (or corner off): a fresh player');
+  const extA = nextDock(null, at('/watch/113415/1?cat=sub&prov=ext-a'));
+  const left = nextDock(extA, at(null));
+  assert.deepEqual(nextDock(left, back('/watch/113415/1?cat=dub&prov=ext-b')), { path: '/watch/113415/1?cat=dub&prov=ext-b', corner: false, generation: 2 }, 'from the corner: dub + ext-b plays');
+  assert.deepEqual(nextDock(extA, back('/watch/113415/1?cat=sub&prov=ext-b')), { path: '/watch/113415/1?cat=sub&prov=ext-b', corner: false, generation: 2 }, 'docked: another extension');
+  assert.equal(nextDock(nextDock(extA, at(null, false)), back('/watch/113415/1?cat=dub&prov=ext-b')).path, '/watch/113415/1?cat=dub&prov=ext-b', 'left paused (or corner off): a fresh player');
   const frieren = nextDock(null, at('/watch/154587/1?cat=sub'));
   assert.deepEqual(nextDock(frieren, back('/watch/182255/1?cat=sub', true)), { path: '/watch/182255/1?cat=sub', corner: false, generation: 2 }, 'docked: another anime');
   assert.deepEqual(nextDock(frieren, back('/watch/154587/2?cat=dub', true)), { path: '/watch/154587/2?cat=dub', corner: false, generation: 2 }, 'docked: another episode');

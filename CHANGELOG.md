@@ -54,6 +54,7 @@ Watch from a terminal with `anix --cli`, keep a video playing in a corner while 
 - Player: the next episode starts after a replay, the sequel is offered only after the last episode, "Still watching?" closes when the episode changes, the sleep timer shows the right time from the first second, a typed bookmark label is kept when adding fails, <kbd>Shift</kbd> + digit jumps (AZERTY), and subtitle lines with missing fields are skipped.
 - The tray's "tomorrow" is right across New Year, an external mpv started with episode sync no longer reads Anix's keyboard input, and the subtitle font list is read with your system's own libraries.
 - Playlists whose address redirects play the right variants, and bookmarks are no longer doubled when a title's id mapping changes back.
+- `serde_json` 1.0.157 fixes three advisories (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), one of them a stack overflow on deeply nested JSON from a site or extension list.
 
 ## 1.4.4
 

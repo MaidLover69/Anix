@@ -631,9 +631,11 @@
 
 /* Paper: a halftone fade in two corners, clear in the middle where the reading happens. */
 :root[data-theme="comic"] .ui-app {
-  background-image:
+  /* A variable, so the mpv corner rule in global.css can put the same paper back. */
+  --comic-paper:
     linear-gradient(135deg, rgb(255 249 229 / 0) 0%, rgb(255 249 229) 26%, rgb(255 249 229) 78%, rgb(255 249 229 / 0) 100%),
     radial-gradient(rgb(206 32 32 / 0.34) 1.6px, transparent 2px);
+  background-image: var(--comic-paper);
   background-size: auto, 11px 11px;
 }
 

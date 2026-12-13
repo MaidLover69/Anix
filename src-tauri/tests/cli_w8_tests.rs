@@ -47,6 +47,8 @@ fn text_output_of_untrusted_names_and_errors_carries_no_control_sequences() {
         configurable: false,
         stale: false,
         paused: None,
+        regions: None,
+        subtitles: None,
     };
     let line = plugin_line("en", &plugin);
     assert!(!line.contains('\x1b') && !line.contains('\x07'), "{:?}", line);

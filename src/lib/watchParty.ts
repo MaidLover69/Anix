@@ -89,6 +89,15 @@ export function durationDifferenceMs(hostMs: number | null | undefined, ownSecon
   return Math.abs(diff) > DURATION_MISMATCH_MS ? diff : null;
 }
 
+/**
+ * Where a player is, in ms, for its last report. The engine's teardown empties the media element
+ * (position 0, readyState 0) before the party's cleanup runs, so a closing host reports the last
+ * position it saw instead.
+ */
+export function reportPositionMs(readyState: number, currentTime: number, lastSeen: number): number {
+  return Math.round((readyState > 0 ? currentTime : lastSeen) * 1000);
+}
+
 /** The offset after one step up or down, kept within ±`MAX_OFFSET_MS`. */
 export function stepOffset(offsetMs: number, direction: 1 | -1): number {
   return Math.max(-MAX_OFFSET_MS, Math.min(MAX_OFFSET_MS, offsetMs + direction * OFFSET_STEP_MS));

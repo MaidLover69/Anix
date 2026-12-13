@@ -41,11 +41,11 @@ fn dev_ext_commands_parse() {
     assert_eq!(dev(&["dev", "ext", "list"]), Dev::ExtList);
     assert_eq!(
         dev(&["dev", "ext", "test", "sample-ext", "One Piece", "1"]),
-        Dev::ExtTest { target: "sample-ext".into(), title: "One Piece".into(), episode: 1.0, dub: false, allow_local: false }
+        Dev::ExtTest { target: "sample-ext".into(), title: "One Piece".into(), episode: 1.0, dub: false, allow_local: false, lookup: Default::default() }
     );
     assert_eq!(
         dev(&["dev", "ext", "test", "./manifest.json", "Frieren", "2.5", "--dub", "--allow-local"]),
-        Dev::ExtTest { target: "./manifest.json".into(), title: "Frieren".into(), episode: 2.5, dub: true, allow_local: true }
+        Dev::ExtTest { target: "./manifest.json".into(), title: "Frieren".into(), episode: 2.5, dub: true, allow_local: true, lookup: Default::default() }
     );
     assert_eq!(dev(&["dev", "ext", "health"]), Dev::ExtHealth { jobs: 2 });
     assert_eq!(dev(&["dev", "ext", "health", "--jobs", "4"]), Dev::ExtHealth { jobs: 4 });

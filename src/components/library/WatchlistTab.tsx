@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { Bookmark, ListFilter } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Button, Chip, EmptyState, ErrorState } from '../ui';

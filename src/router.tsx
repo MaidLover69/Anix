@@ -7,7 +7,7 @@ import {
   useNavigate,
   useNavigationType,
   useParams,
-} from 'react-router-dom';
+} from 'react-router';
 import { onOpenUrl, getCurrent } from '@tauri-apps/plugin-deep-link';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -16,15 +16,15 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/Toast';
-import { UpdateDialog } from './components/UpdateDialog';
 import { EngineConfirmDialog } from './components/player/EngineConfirmDialog';
 import { FastDrawingConfirmDialog } from './components/FastDrawingConfirmDialog';
 import { PlayerHost } from './components/player/PlayerHost';
 import { Button } from './components/ui/Button';
 import { EmptyState } from './components/ui/EmptyState';
 import { usePluginEvents } from './hooks/usePlugins';
-import { usePartyFollow } from './hooks/useWatchParty';
-import { usePlayful } from './hooks/useSettings';
+import { usePartyFollow } from './hooks/usePartyFollow';
+import { useCheckUpdate, usePlayful, useSaveSettings, useSettings } from './hooks/useSettings';
+import { shouldPromptUpdate } from './lib/version';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useSessionRestore } from './hooks/useSessionRestore';
 import { useShortcutSync } from './hooks/useShortcuts';
@@ -59,12 +59,46 @@ const CommandPalette = React.lazy(() =>
 const Downloads = React.lazy(() => import('./screens/Downloads').then((m) => ({ default: m.Downloads })));
 // The sign-in dialog loads when it is first opened (Modal renders nothing while closed anyway).
 const AuthDialog = React.lazy(() => import('./components/AuthDialog').then((m) => ({ default: m.AuthDialog })));
+const UpdateDialog = React.lazy(() => import('./components/UpdateDialog').then((m) => ({ default: m.UpdateDialog })));
 const BulkDownloadDialog = React.lazy(() =>
   import('./components/BulkDownloadDialog').then((m) => ({ default: m.BulkDownloadDialog })),
 );
 
 // The URL the app was launched with is delivered once; later mounts must not replay it.
 let launchUrlHandled = false;
+
+/** How often a pending update window looks for a moment with no other dialog open. */
+const PROMPT_RETRY_MS = 3000;
+
+/**
+ * Opens the update window by itself for a newer release; true once it has been opened, so the
+ * window (loaded on first use) stays mounted and keeps an install's progress.
+ */
+function useUpdatePrompt(): boolean {
+  const updateDialogOpen = useUIStore((s) => s.updateDialogOpen);
+  const setUpdateDialogOpen = useUIStore((s) => s.setUpdateDialogOpen);
+  const latest = useCheckUpdate().data?.version;
+  const settings = useSettings().data;
+  const saveSettings = useSaveSettings().mutate;
+  const path = useLocation().pathname;
+  const prompted = settings?.update_prompted_version;
+  // A newer release opens this window once by itself, when no other dialog (setup, player
+  // check) is showing and not over the player. Settings › About can still open it any time.
+  useEffect(() => {
+    if (!settings || updateDialogOpen || !shouldPromptUpdate(latest, prompted, path)) return;
+    const timer = window.setInterval(() => {
+      if (document.querySelector('[role="dialog"]')) return;
+      window.clearInterval(timer);
+      saveSettings({ update_prompted_version: latest });
+      setUpdateDialogOpen(true);
+    }, PROMPT_RETRY_MS);
+    return () => window.clearInterval(timer);
+  }, [settings, latest, prompted, path, updateDialogOpen, saveSettings, setUpdateDialogOpen]);
+
+  const [opened, setOpened] = React.useState(false);
+  if (updateDialogOpen && !opened) setOpened(true);
+  return opened;
+}
 
 const AppLayout: React.FC = () => {
   const location = useLocation();
@@ -77,6 +111,7 @@ const AppLayout: React.FC = () => {
   // A watch party guest goes wherever the host's episode is.
   const partyCheck = usePartyFollow();
 
+  const updateOpened = useUpdatePrompt();
   const commandPaletteOpen = useUIStore((s) => s.commandPaletteOpen);
   const playful = usePlayful();
   const setCommandPaletteOpen = useUIStore((s) => s.setCommandPaletteOpen);
@@ -254,7 +289,11 @@ const AppLayout: React.FC = () => {
           <BulkDownloadDialog />
         </React.Suspense>
       )}
-      <UpdateDialog />
+      {updateOpened && (
+        <React.Suspense fallback={null}>
+          <UpdateDialog />
+        </React.Suspense>
+      )}
       <EngineConfirmDialog />
       <FastDrawingConfirmDialog />
       <VerifyLinkDialog target={verifyTarget} onOpen={openVerify} onCancel={finishVerify} />

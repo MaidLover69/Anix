@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import clsx from 'clsx';
 import { Modal } from './ui/Modal';

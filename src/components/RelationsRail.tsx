@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { scrollBehavior } from '../lib/motion';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ShimmerImage } from './ShimmerImage';
 import { Button } from './ui/Button';

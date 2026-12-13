@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import clsx from 'clsx';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { invoke } from '@tauri-apps/api/core';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { CustomSelect } from '../CustomSelect';

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { Puzzle } from 'lucide-react';
 import clsx from 'clsx';
 import { Button } from './ui/Button';

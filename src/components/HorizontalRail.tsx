@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { scrollBehavior } from '../lib/motion';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnimeCard } from './AnimeCard';
 import { SkeletonCard } from './SkeletonCard';

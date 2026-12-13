@@ -1,5 +1,5 @@
 import React, { useId, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { BarChart3, Compass, Flame } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';

@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useId, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { Minus, Plus } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';

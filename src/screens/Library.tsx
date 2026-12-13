@@ -1,5 +1,5 @@
 import React from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useWatchlist, useWatchHistory } from '../hooks/useLibrary';
 import { useAllDownloads } from '../hooks/useDownloads';
 import { usePlaylists } from '../hooks/usePlaylists';

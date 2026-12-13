@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router';
 import { PlayerPlaylistDrawer } from '../components/PlayerPlaylistDrawer';
 import { ServerSelectDialog } from '../components/ServerSelectDialog';
 import { PlayerFeedback } from '../components/player/PlayerFeedback';

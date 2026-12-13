@@ -2,7 +2,7 @@ import React from 'react';
 import { HardDrive, Info, WifiOff } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { useDataDiskLow, useOfflineStatus } from '../hooks/useSystem';
 import { locale, t } from '../i18n';
 import { Meme, useHighModule } from './meme/Meme';

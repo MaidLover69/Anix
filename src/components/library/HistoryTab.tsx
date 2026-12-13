@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { Compass, History, Play } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, Spinner } from '../ui';

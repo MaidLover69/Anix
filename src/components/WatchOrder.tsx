@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { scrollBehavior } from '../lib/motion';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import clsx from 'clsx';
 import { BookmarkPlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ShimmerImage } from './ShimmerImage';

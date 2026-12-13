@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { FileUp, ListVideo, Plus, X } from 'lucide-react';
 import { Button, EmptyState, ErrorState, Spinner, errorMessage } from './ui';
 import { useImportPlaylist, usePlaylists, type ImportResult } from '../hooks/usePlaylists';

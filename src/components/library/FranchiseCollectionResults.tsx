@@ -4,7 +4,7 @@
  * every catalogue down) it says so instead of showing a short list as if it were complete.
  */
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ListOrdered } from 'lucide-react';
 import { ShimmerImage } from '../ShimmerImage';
 import { Spinner } from '../ui/Spinner';

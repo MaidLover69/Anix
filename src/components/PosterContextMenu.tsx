@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { LIST_STATUS_OPTIONS, listStatusLabel, useSetListStatus } from '../hooks/useLibrary';
 import { useUIStore } from '../stores/uiStore';
 import { EpisodeActionsMenu, type MenuAction } from './EpisodeActionsMenu';

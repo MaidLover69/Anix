@@ -7,7 +7,7 @@
  * element is never out of the page when the browser checks whether to pause it.
  */
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSettings } from '../../hooks/useSettings';
 import { movedTo, nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
 import type { DockSession } from '../../lib/playerDock';

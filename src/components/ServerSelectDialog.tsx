@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { RotateCw, Server } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { SegmentedControl } from './ui/SegmentedControl';

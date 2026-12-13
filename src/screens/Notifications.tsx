@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { Bell, CheckCheck, DownloadCloud, Radio, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Button, EmptyState, ErrorState, SegmentedControl, Spinner, errorMessage } from '../components/ui';

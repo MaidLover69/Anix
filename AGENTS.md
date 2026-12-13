@@ -37,7 +37,7 @@ React/TS UI (src/)  ──invoke()──▶  Tauri 2 commands (src-tauri/src/com
    downloads/   local_library.rs   embedded_mpv/ (libmpv, loaded at run time)
 ```
 
-- **Frontend:** React 18, react-router 6, @tanstack/react-query 5, zustand 5, Tailwind 3, Vite 6, hls.js.
+- **Frontend:** React 18, react-router 7, @tanstack/react-query 5, zustand 5, Tailwind 3, Vite 6, hls.js.
 - **Backend:** Rust 2021 with Tauri 2, tokio, reqwest, sqlx (SQLite, WAL), rquickjs, oxc (TS → JS), tiny_http, zbus (MPRIS).
 - **IPC:** the UI calls `#[tauri::command]`s through one hook per area in `src/hooks/useX.ts`, wrapped in react-query.
 - **Network:** all HTTP goes through the shared clients in `src-tauri/src/clients/http.rs`, where DNS-over-HTTPS applies.
@@ -69,7 +69,7 @@ React/TS UI (src/)  ──invoke()──▶  Tauri 2 commands (src-tauri/src/com
 | `src-tauri/src/embedded_mpv/` | libmpv player (`ffi` dlopen, GTK GL layer, `policy`, `selftest`, `inspect`: the fixed stats and chapter list the page may read) |
 | `src-tauri/src/stream_proxy.rs` | Loopback media proxy |
 | `src-tauri/src/thumbnails.rs` | Seek-bar sprite sheets for local files (ffmpeg, cache `thumbs/` 300 MB); `seek_thumbnails` returns them as data URLs because the CSP `img-src` allows no loopback |
-| `src-tauri/src/party/` | LAN watch party: `lan.rs` (LAN interfaces only, mDNS `_anix-party._tcp`, port 47830), `secure.rs` (SPAKE2 join code, ChaCha20-Poly1305 frames), `protocol.rs` (strict messages, no URLs or paths), `session.rs` (host/guest, join lock, rate limits), `sync.rs` (clock offset). UI: `src/hooks/useWatchParty.ts`, `src/lib/watchParty.ts`, `src/components/party/` |
+| `src-tauri/src/party/` | LAN watch party: `lan.rs` (LAN interfaces only, mDNS `_anix-party._tcp`, port 47830), `secure.rs` (SPAKE2 join code, ChaCha20-Poly1305 frames), `protocol.rs` (strict messages, no URLs or paths), `session.rs` (host/guest, join lock, rate limits), `sync.rs` (clock offset). UI: `src/hooks/useWatchParty.ts` (the player's half), `src/hooks/usePartyFollow.ts` (follows the host from any screen), `src/lib/watchParty.ts`, `src/components/party/` |
 | `src-tauri/src/web_session.rs` | In-app webview sessions for the user's site verification |
 | `src-tauri/src/screenshots.rs` | Player screenshots into Pictures/Anix: the backend picks the folder and a sanitised name, never overwrites |
 | `src-tauri/src/commands/fonts.rs` | System font families (fontconfig) for the subtitle font choice |

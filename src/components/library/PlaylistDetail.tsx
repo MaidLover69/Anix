@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { ArrowLeft, Download, FileDown, ListVideo, Play, Trash2, X } from 'lucide-react';
 import { Button, EmptyState, ErrorState, Modal, Spinner, errorMessage } from '../ui';
 import {

@@ -1,6 +1,6 @@
 import { NotifyBell } from '../components/NotifyBell';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft, Play, DownloadCloud, Video, SearchX, HardDrive, Image as ImageIcon } from 'lucide-react';
 import { ShimmerImage } from '../components/ShimmerImage';
 import { SavedImg } from '../components/SavedImg';

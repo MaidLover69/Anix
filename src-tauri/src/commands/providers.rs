@@ -258,19 +258,21 @@ pub async fn get_episode_sources(
     category: String,
     title_romaji: Option<String>,
     provider: Option<String>,
+    // "Try all servers again": ask every provider but `exclude`, cooling-down sites included.
+    retry_all: Option<bool>,
+    exclude: Option<Vec<String>>,
 ) -> Result<SourcesResult, String> {
-    state
-        .provider_manager
-        .get_sources_for_episode(
-            anilist_id,
-            mal_id,
-            episode_number,
-            &category,
-            title_romaji,
-            provider.as_deref(),
-        )
-        .await
-        .map_err(|e| e.to_string())
+    let manager = &state.provider_manager;
+    let lookup = if retry_all == Some(true) {
+        manager
+            .retry_sources_for_episode(anilist_id, mal_id, episode_number, &category, title_romaji, &exclude.unwrap_or_default())
+            .await
+    } else {
+        manager
+            .get_sources_for_episode(anilist_id, mal_id, episode_number, &category, title_romaji, provider.as_deref())
+            .await
+    };
+    lookup.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

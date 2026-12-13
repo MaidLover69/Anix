@@ -161,6 +161,8 @@ struct MockProvider {
     /// The titles of every listing request, in order.
     titles_seen: Mutex<Vec<String>>,
     paused: bool,
+    /// Returned by the first listing request only; later ones answer as `listing` says.
+    first_listing_error: Mutex<Option<AppError>>,
 }
 
 impl MockProvider {
@@ -176,6 +178,7 @@ impl MockProvider {
             source_calls: AtomicUsize::new(0),
             titles_seen: Mutex::new(Vec::new()),
             paused: false,
+            first_listing_error: Mutex::new(None),
         }
     }
 
@@ -215,6 +218,9 @@ impl AnimeProvider for MockProvider {
     async fn get_episodes(&self, query: &AnimeQuery) -> Result<ProviderData, AppError> {
         self.list_calls.fetch_add(1, Ordering::SeqCst);
         self.titles_seen.lock().unwrap().extend(query.titles.iter().cloned());
+        if let Some(err) = self.first_listing_error.lock().unwrap().take() {
+            return Err(err);
+        }
         match &self.listing {
             Listing::Fail(err) => Err(err.clone()),
             Listing::Hang => {
@@ -668,6 +674,46 @@ async fn an_unreachable_site_is_deprioritised_but_never_locked_out() {
         assert_eq!(listed.len(), 1);
     }
     assert_eq!(flaky.list_calls(), 2);
+}
+
+#[tokio::test]
+async fn trying_all_servers_again_asks_a_cooling_down_site_at_once_and_skips_the_excluded_one() {
+    // Arrange: "back" fails to connect once (its site cools down), then answers; "up" always answers.
+    let host = host_with_good_stream().await;
+    let back = MockProvider::new("back", Ok(vec![hls(host.url("/hls/master.m3u8"))]));
+    *back.first_listing_error.lock().unwrap() = Some(AppError::Unreachable("back.example: connection refused".into()));
+    let back = Arc::new(back);
+    let up = Arc::new(MockProvider::new("up", Ok(vec![hls(host.url("/hls/master.m3u8"))])));
+    let manager = manager_of(&[back.clone(), up.clone()]);
+    let first = sources(&manager, 1.0, "sub", None).await.expect("a source");
+    assert_eq!(first.provider.as_deref(), Some("up"));
+    assert_eq!(back.list_calls(), 1);
+
+    // A plain lookup leaves the cooling-down site for after the race, which "up" wins.
+    let plain = sources(&manager, 1.0, "sub", None).await.expect("a source");
+    assert_eq!(plain.provider.as_deref(), Some("up"));
+    assert_eq!(back.list_calls(), 1);
+
+    // Act: try all servers again, nothing excluded.
+    let retried = manager
+        .retry_sources_for_episode(21, Some(21), 1.0, "sub", Some("One Piece".to_string()), &[])
+        .await
+        .expect("a source");
+
+    // Assert: the cooling-down site was asked in the same race and, first in order, won it.
+    assert_eq!(retried.provider.as_deref(), Some("back"));
+    assert_eq!(back.list_calls(), 2);
+
+    // The server playing now is left out; with every server left out there is nobody to ask.
+    let other = manager
+        .retry_sources_for_episode(21, Some(21), 1.0, "sub", Some("One Piece".to_string()), &["back".to_string()])
+        .await
+        .expect("a source");
+    assert_eq!(other.provider.as_deref(), Some("up"));
+    let none = manager
+        .retry_sources_for_episode(21, Some(21), 1.0, "sub", None, &["back".to_string(), "up".to_string()])
+        .await;
+    assert!(matches!(none, Err(AppError::SourcesUnavailable(ref m)) if m == anix_lib::providers::manager::NO_OTHER_PROVIDER_MESSAGE), "{:?}", none.err());
 }
 
 #[tokio::test(start_paused = true)]

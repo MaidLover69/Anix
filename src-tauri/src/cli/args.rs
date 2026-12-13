@@ -134,7 +134,8 @@ Needs --profile <scratch dir> and a display. One app per profile.\nIf calls fail
     ("dev bundle", "usage: anix --cli dev bundle <file>", "Writes the doctor report, versions, folders and the last 500 log lines, redacted, as one gzip file of JSON\nfor a bug report. Refuses to overwrite a file. Look inside before sharing it."),
     ("dev ext", "usage: anix --cli dev ext <list|test|health|repo> [args]", "  list                      installed extensions\n  test <id|manifest> \"<title>\" <episode> [--dub] [--allow-local]\n                            the app's play path through one extension, streams verified (an installed id needs a scratch profile)\n  health [--jobs N]         the test search through every enabled extension (default 2 at once)\n  repo <link>               install a list into a scratch folder and print what it holds\nA file:// list needs ANIX_DEV_PLUGIN_REPOS=1. For the player command line see: anix --cli play ... --player print"),
     ("dev ext list", "usage: anix --cli dev ext list [--json]", "Installed extensions of the active profile: id, name, version, state."),
-    ("dev ext test", "usage: anix --cli dev ext test <id|manifest.json> \"<title>\" <episode> [--dub] [--allow-local] [--json]", "Same as examples/plugin_run play. An id names an installed, enabled extension; a path names a manifest or payload file.\nPrints the sources as JSON; \"verified: ...\" on stderr means a stream answered.\n  --allow-local   let a manifest's fetch reach localhost and private addresses (not for installed ids)"),
+    ("dev ext test", "usage: anix --cli dev ext test <id|manifest.json> \"<title>\" <episode> [--dub] [--anilist <id>] [--year <n>] [--episodes <n>] [--alt <title>]... [--allow-local] [--json]", "Same as examples/plugin_run play. An id names an installed, enabled extension; a path names a manifest or payload file.\nPrints the sources as JSON; \"verified: ...\" on stderr means a stream answered.\n  --anilist <id>  AniList id put into media.id (default 0), for extensions that look titles up by id\n  --year <n>, --episodes <n>, --alt <title>  year, episode count and other known titles (--alt may repeat)\n  --allow-local   let a manifest's fetch reach localhost and private addresses (not for installed ids)"),
+    ("dev ext run", "usage: anix --cli dev ext run <manifest.json|payload.js|payload.ts> <command> [args...] [options]", "The plugin_run example inside the app: raw plugin calls and the app's own path, printed as JSON.\ncommands: settings | search <title> | episodes <id> | server <episode json> [server] | list <title> | play <title> <episode> | repo <link>\noptions: --dub --year <n> --episodes <n> --anilist <id> --alt <title> --media <json> --payload <file> --timeout <s> --allow-local --quiet\nA manifest path needs no profile; the plugin's console goes to stderr."),
     ("dev ext health", "usage: anix --cli dev ext health [--jobs N] [--json]", "The test search, like Settings > Plugins > Test, through every enabled extension, N at once (default 2); one line each:\nworking, nothing, verify or error. Exit 0 when none failed, 1 when one did, 5 when none is enabled.\nFor a verified play use dev ext test. Needs a scratch profile (--profile <dir> made by dev profile new)."),
     ("dev ext repo", "usage: anix --cli dev ext repo <link>", "Installs an extension list into a scratch folder the way Settings does and prints what it holds.\nA file:// link needs ANIX_DEV_PLUGIN_REPOS=1."),
     ("dev catalogue", "usage: anix --cli dev catalogue search \"<query>\" [--source <name>] [--down <a,b>]", "  search   ask the catalogues in order; says which one answered, how long it took and which are paused"),
@@ -155,6 +156,15 @@ pub enum Db {
     Dump { table: String, limit: usize },
 }
 
+/// What `dev ext test` tells the extension about the title: media.id, year, episode count, other names.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Lookup {
+    pub year: Option<i32>,
+    pub episodes: Option<i32>,
+    pub anilist: i64,
+    pub alt: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Dev {
     ProfileNew(PathBuf),
@@ -169,7 +179,9 @@ pub enum Dev {
     App(AppCmd),
     Bundle(PathBuf),
     ExtList,
-    ExtTest { target: String, title: String, episode: f64, dub: bool, allow_local: bool },
+    ExtTest { target: String, title: String, episode: f64, dub: bool, allow_local: bool, lookup: Lookup },
+    /// The words after `dev ext run`, as `plugin_run` takes them.
+    ExtRun(Vec<String>),
     ExtHealth { jobs: usize },
     ExtRepo(String),
     CatalogueSearch { query: String, source: Option<crate::catalogue::Source>, down: Vec<crate::catalogue::Source> },
@@ -618,7 +630,7 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
         words.push(word);
     }
     // The longest prefix of words that names a command level.
-    let path = ["dev db dump", "dev db info", "dev db check", "dev profile new", "dev profile rm", "dev ext list", "dev ext test", "dev ext health", "dev ext repo", "dev catalogue search"]
+    let path = ["dev db dump", "dev db info", "dev db check", "dev profile new", "dev profile rm", "dev ext list", "dev ext test", "dev ext run", "dev ext health", "dev ext repo", "dev catalogue search"]
         .iter()
         .chain(["dev profile", "dev db", "dev doctor", "dev paths", "dev log", "dev settings", "dev selftest"].iter())
         .chain(["dev app start", "dev app go", "dev app eval", "dev app invoke", "dev app shot", "dev app stop"].iter())
@@ -646,13 +658,21 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
     let dev = match path {
         "dev profile" => return Err(err(path, "new or rm is needed")),
         "dev db" => return Err(err(path, "info, check or dump is needed")),
-        "dev ext" => return Err(err(path, "list, test, health or repo is needed")),
+        "dev ext" => return Err(err(path, "list, test, run, health or repo is needed")),
         "dev catalogue" => return Err(err(path, "search is needed")),
         "dev ext list" | "dev notify-test" => {
             rest.positionals(path, 0)?;
             if path == "dev ext list" { Dev::ExtList } else { Dev::NotifyTest }
         }
         "dev ext test" => dev_ext_test(rest, path)?,
+        "dev ext run" => {
+            // The words are plugin_run's own; its parser says what is wrong with them.
+            crate::cli::dev::plugin_run::parse(&rest.items).map_err(|stop| match stop {
+                crate::cli::dev::plugin_run::Stop::Usage(Some(reason)) | crate::cli::dev::plugin_run::Stop::Fail(reason) => err(path, reason),
+                crate::cli::dev::plugin_run::Stop::Usage(None) => err(path, "a manifest or payload file and a command are needed"),
+            })?;
+            Dev::ExtRun(rest.items)
+        }
         "dev ext health" => {
             let jobs = rest.number(path, "--jobs", 2)?;
             if jobs == 0 {
@@ -753,10 +773,23 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
 
 fn dev_ext_test(mut rest: Rest, path: &str) -> Result<Dev, UsageError> {
     let (dub, allow_local) = (rest.flag(&["--dub"]), rest.flag(&["--allow-local"]));
+    let whole = |value: Option<String>, name: &str| -> Result<Option<i32>, UsageError> {
+        value.map(|v| v.parse::<i32>().map_err(|_| err(path, format!("{} needs a whole number, not '{}'", name, v)))).transpose()
+    };
+    let year = whole(rest.value(path, "--year")?, "--year")?;
+    let episodes = whole(rest.value(path, "--episodes")?, "--episodes")?;
+    let anilist = match rest.value(path, "--anilist")? {
+        None => 0,
+        Some(v) => v.parse::<i64>().map_err(|_| err(path, format!("--anilist needs a whole number, not '{}'", v)))?,
+    };
+    let mut alt = Vec::new();
+    while let Some(name) = rest.value(path, "--alt")? {
+        alt.push(name);
+    }
     let mut words = rest.positionals(path, 3)?.into_iter();
     let (target, title, number) = (words.next().unwrap_or_default(), words.next().unwrap_or_default(), words.next().unwrap_or_default());
     let episode = number.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0).ok_or_else(|| err(path, format!("'{}' is not an episode number", number)))?;
-    Ok(Dev::ExtTest { target, title, episode, dub, allow_local })
+    Ok(Dev::ExtTest { target, title, episode, dub, allow_local, lookup: Lookup { year, episodes, anilist, alt } })
 }
 
 fn dev_catalogue_search(mut rest: Rest, path: &str) -> Result<Dev, UsageError> {

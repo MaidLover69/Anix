@@ -1607,6 +1607,15 @@
   "settings.pluginListFailed": "Die Plugin-Liste konnte nicht geladen werden: {error}",
   "settings.pluginPaused": "Von seiner Liste pausiert: {reason}. Die automatische Wahl überspringt es; du kannst es weiterhin als Server wählen.",
   "settings.pluginStale": "Die neueste Version konnte bei der letzten Aktualisierung nicht installiert werden, daher bleibt die installierte Version erhalten.",
+  "settings.pluginLangs": "Sprachen",
+  "settings.pluginAll": "Alle",
+  "settings.pluginNoMatch": "Keine passenden Plugins.",
+  "settings.pluginWorksIn": "Funktioniert in",
+  "settings.pluginAny": "Überall",
+  "settings.pluginOnlyIn": "Funktioniert nur in: {countries}",
+  "settings.pluginExceptIn": "Funktioniert nicht in: {countries}",
+  "settings.pluginSubsBoth": "Beide Untertitelarten",
+  "settings.pluginSubsUnknown": "Unbekannt",
   "settings.pluginsInstalled": {
     "one": "{count} Plugin installiert.",
     "other": "{count} Plugins installiert."

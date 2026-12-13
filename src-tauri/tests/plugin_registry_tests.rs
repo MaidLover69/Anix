@@ -5,7 +5,10 @@ mod plugin_support;
 use anix_lib::error::AppError;
 use anix_lib::models::Category;
 use anix_lib::plugins::provider::servers_for;
-use anix_lib::plugins::registry::{index_candidates, valid_plugin_id, DriveEndpoints, PluginRegistry, RegistryOptions};
+use anix_lib::plugins::registry::{
+    index_candidates, known_region_count, regions_from_manifest, subtitles_from_manifest, valid_plugin_id, DriveEndpoints,
+    PluginRegistry, Regions, RegistryOptions, MAX_REGION_CODES,
+};
 use anix_lib::providers::manager::{ProviderManager, NO_PLUGIN_MESSAGE};
 use anix_lib::web_session::SiteSession;
 use plugin_support::{FakeSession, NoSession, Req, Resp, Site};
@@ -1207,6 +1210,95 @@ async fn a_manifest_that_fails_to_download_keeps_the_installed_plugin_and_its_se
     registry.refresh_repos().await;
     assert!(community().is_none());
     assert!(!dir.join("payloads/community.js").exists());
+}
+
+#[test]
+fn manifest_regions_and_subtitles_are_normalised_and_anything_else_is_not_known() {
+    let regions = |value: serde_json::Value| regions_from_manifest(&json!({ "regions": value }));
+    let codes = |list: &[&str]| list.iter().map(|code| code.to_string()).collect::<Vec<_>>();
+    assert_eq!(known_region_count(), 249);
+
+    // Lower case and spaces are tidied; junk, repeats and non-text entries are dropped.
+    assert_eq!(regions(json!({ "only": [" de", "at", "CH", "DE"] })), Some(Regions::Only(codes(&["DE", "AT", "CH"]))));
+    assert_eq!(regions(json!({ "except": ["IN", "XX", "UK", "ind", "", 42, null, "I"] })), Some(Regions::Except(codes(&["IN"]))));
+    // Both keys, neither, an empty or all-junk list, wrong types: not known.
+    for unknown in [
+        json!({ "only": ["DE"], "except": ["IN"] }),
+        json!({}),
+        json!({ "only": [] }),
+        json!({ "except": ["ZZ", "Germany"] }),
+        json!({ "only": "DE" }),
+        json!({ "only": { "DE": true } }),
+        json!(["DE"]),
+        json!("DE"),
+        json!(null),
+    ] {
+        assert_eq!(regions(unknown.clone()), None, "{}", unknown);
+    }
+    assert_eq!(regions_from_manifest(&json!({ "id": "old" })), None, "a manifest without the field");
+    // A list longer than the limit is not read, even when it starts with valid codes.
+    let long: Vec<&str> = std::iter::repeat_n("DE", MAX_REGION_CODES + 1).collect();
+    assert_eq!(regions(json!({ "only": long })), None);
+    let at_limit: Vec<&str> = std::iter::repeat_n("DE", MAX_REGION_CODES).collect();
+    assert_eq!(regions(json!({ "only": at_limit })), Some(Regions::Only(codes(&["DE"]))));
+    // It reaches the page in the manifest's own shape.
+    assert_eq!(serde_json::to_value(Regions::Except(codes(&["IN"]))).unwrap(), json!({ "except": ["IN"] }));
+
+    let subtitles = |value: serde_json::Value| subtitles_from_manifest(&json!({ "subtitles": value }));
+    assert_eq!(subtitles(json!("hard")).as_deref(), Some("hard"));
+    assert_eq!(subtitles(json!(" Soft ")).as_deref(), Some("soft"));
+    assert_eq!(subtitles(json!("BOTH")).as_deref(), Some("both"));
+    for unknown in [json!("hardsub"), json!(""), json!(true), json!(["hard"]), json!(null)] {
+        assert_eq!(subtitles(unknown.clone()), None, "{}", unknown);
+    }
+    assert_eq!(subtitles_from_manifest(&json!({ "id": "old" })), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn where_a_plugin_works_and_its_subtitles_reach_the_page_and_never_stop_an_install() {
+    let site = Site::start(move |request: &Req| {
+        let base = format!("http://{}", request.header("host"));
+        match request.route() {
+            "/repo/index.json" => {
+                let mut tagged = tiny_entry("tagged");
+                tagged["regions"] = json!({ "only": ["de", "AT"] });
+                tagged["subtitles"] = json!("hard");
+                let mut junk = tiny_entry("junk");
+                junk["regions"] = json!({ "only": ["DE"], "except": ["IN"] });
+                junk["subtitles"] = json!(7);
+                Resp::json(json!([
+                    tagged,
+                    junk,
+                    tiny_entry("old"),
+                    // A community reference: its repository says where it works, not its manifest.
+                    { "id": "community", "name": "Community", "type": "onlinestream-provider",
+                      "manifestURI": format!("{}/community/manifest.json", base),
+                      "regions": { "except": ["in"] }, "subtitles": "soft" }
+                ]))
+            }
+            "/community/manifest.json" => Resp::json(json!({
+                "id": "community", "name": "Community", "version": "1.0.0", "type": "onlinestream-provider",
+                "language": "javascript", "payload": TINY_PLUGIN, "subtitles": "hard"
+            })),
+            _ => Resp::status(404),
+        }
+    })
+    .await;
+    let registry = open(&scratch_dir("regions"));
+    let repo = registry.add_repo(&site.url("/repo/index.json")).await.unwrap();
+    assert_eq!((repo.error, repo.plugin_count), (None, 4));
+    let plugin = |id: &str| registry.list_plugins().into_iter().find(|p| p.id == id).unwrap();
+    let codes = |list: &[&str]| list.iter().map(|code| code.to_string()).collect::<Vec<_>>();
+
+    let tagged = plugin("tagged");
+    assert_eq!((tagged.regions, tagged.subtitles.as_deref()), (Some(Regions::Only(codes(&["DE", "AT"]))), Some("hard")));
+    for id in ["junk", "old"] {
+        let unknown = plugin(id);
+        assert_eq!((unknown.status.as_str(), unknown.regions, unknown.subtitles), ("ready", None, None), "{}", id);
+    }
+    let community = plugin("community");
+    assert_eq!(community.status, "ready");
+    assert_eq!((community.regions, community.subtitles.as_deref()), (Some(Regions::Except(codes(&["IN"]))), Some("soft")));
 }
 
 /// A repository server on plain OS threads whose `/repo/index.json` answers only once `slow` is

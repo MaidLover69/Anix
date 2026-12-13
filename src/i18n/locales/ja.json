@@ -1549,6 +1549,15 @@
   "settings.pluginListFailed": "プラグイン一覧を読み込めませんでした: {error}",
   "settings.pluginPaused": "リストにより一時停止中：{reason}。自動選択では使われませんが、サーバーとして選ぶことはできます。",
   "settings.pluginStale": "前回の更新で最新バージョンをインストールできなかったため、インストール済みのバージョンをそのまま使用しています。",
+  "settings.pluginLangs": "言語",
+  "settings.pluginAll": "すべて",
+  "settings.pluginNoMatch": "一致するプラグインはありません。",
+  "settings.pluginWorksIn": "利用できる国",
+  "settings.pluginAny": "すべて",
+  "settings.pluginOnlyIn": "利用できる国: {countries}",
+  "settings.pluginExceptIn": "利用できない国: {countries}",
+  "settings.pluginSubsBoth": "両方の字幕",
+  "settings.pluginSubsUnknown": "不明",
   "settings.pluginsInstalled": {
     "other": "{count}個のプラグインがインストールされています。"
   },

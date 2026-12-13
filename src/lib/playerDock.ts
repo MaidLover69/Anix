@@ -13,10 +13,10 @@ export interface DockSession {
   /** A new number starts a new player; the old one unmounts and saves, as leaving Watch did. */
   generation: number;
   /**
-   * In the corner: the pathname of the Watch page it left. That tab entry keeps naming it after
-   * the corner moved on (an auto-advance, a party follow), so going back there is the same player.
+   * Paths the session played before `path` (its auto-advances, server and audio changes). Their tab
+   * entries are its own: Back or Forward to one is the same player, not a new one.
    */
-  from?: string;
+  own?: string[];
 }
 
 export interface DockInput {
@@ -46,7 +46,27 @@ const pathnameOf = (path: string): string => path.split('?')[0];
  * the same key, "default".
  */
 export const routeMark = (key: string, pathname: string, search: string): string => `${key}|${pathname}${search}`;
-const categoryOf = (path: string): string | null => new URLSearchParams(path.split('?')[1] ?? '').get('cat');
+const paramsOf = (path: string): URLSearchParams => new URLSearchParams(path.split('?')[1] ?? '');
+const categoryOf = (path: string): string | null => paramsOf(path).get('cat');
+
+/** How many earlier paths a session remembers as its own. */
+const OWN_PATHS = 20;
+
+/**
+ * A Watch URL asks for what the session plays: the same anime and episode, and its audio (`cat`) and
+ * extension (`prov`) where the URL names them (left out, or `prov=auto` as Watch reads it, means no preference).
+ */
+export function asksForSession(sessionPath: string, watchPath: string): boolean {
+  if (pathnameOf(sessionPath) !== pathnameOf(watchPath)) return false;
+  const want = paramsOf(watchPath);
+  const has = paramsOf(sessionPath);
+  const open = (key: string) => !want.has(key) || (key === 'prov' && want.get(key) === 'auto');
+  return ['cat', 'prov'].every((key) => open(key) || want.get(key) === has.get(key));
+}
+
+/** The session moved itself to `path` (next episode, server, audio): the old path stays its own. */
+export const movedTo = (session: DockSession, path: string): DockSession =>
+  path === session.path ? session : { ...session, path, own: [...(session.own ?? []), session.path].slice(-OWN_PATHS) };
 
 /** What a watch party guest does when the host plays `target` (a watch path with its `cat`). */
 export type PartyFollow = { kind: 'stay' } | { kind: 'corner' } | { kind: 'route'; replace: boolean };
@@ -64,24 +84,22 @@ export function partyFollow(routePath: string, cornerPath: string | null, target
 }
 
 /**
- * The session after the router moved. On a Watch screen it is docked there; leaving one while
- * playing (and allowed) moves it to the corner; leaving it paused, loading or not allowed ends
- * it, as before. A corner session stays until it is closed or another episode is opened.
+ * The session after the router moved. A Watch URL that asks for what the session plays docks it (it
+ * keeps its own choices; PlayerHost then puts its path in the tab), and so does Back or Forward to one
+ * of its own earlier entries. Any other Watch URL (another anime, episode, audio or extension, a hash
+ * set by hand) starts a new player. Leaving Watch while playing (and allowed) moves the session to
+ * the corner; leaving it paused, loading or not allowed ends it. A corner session stays until it is
+ * closed or another episode is opened.
  */
 export function nextDock(prev: DockSession | null, input: DockInput): DockSession | null {
   const { watchPath } = input;
   if (watchPath !== null) {
     if (!prev) return { path: watchPath, corner: false, generation: 1 };
-    if (!prev.corner) return { ...prev, path: watchPath };
-    // Back from the corner to its own episode (Expand, or its tab), or Back to the page it left:
-    // the same player carries on, with what it has chosen since (PlayerHost then puts its path in
-    // the tab, which may name an older episode, server or audio choice).
-    const target = pathnameOf(watchPath);
-    if (pathnameOf(prev.path) === target || (!input.pushed && prev.from === target)) {
-      return { path: prev.path, corner: false, generation: prev.generation };
+    if (asksForSession(prev.path, watchPath) || (!input.pushed && prev.own?.includes(watchPath))) {
+      return prev.corner ? { ...prev, corner: false } : prev;
     }
     return { path: watchPath, corner: false, generation: prev.generation + 1 };
   }
   if (!prev || prev.corner) return prev;
-  return input.playing && input.cornerAllowed ? { ...prev, corner: true, from: pathnameOf(prev.path) } : null;
+  return input.playing && input.cornerAllowed ? { ...prev, corner: true } : null;
 }

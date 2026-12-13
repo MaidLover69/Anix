@@ -41,6 +41,8 @@ pub async fn queue_episodes(pool: &SqlitePool, title: &Title, numbers: &[u32], d
     let existing = db::get_all_downloads(pool).await.map_err(|e| e.to_string())?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     let mut queued = Queued::default();
+    // Rows this run added; the rest of `queued.ids` are failed rows it took over.
+    let mut created: Vec<String> = Vec::new();
     for (index, &number) in numbers.iter().enumerate() {
         let have = existing.iter().any(|r| {
             r.anilist_id == title.id && (r.episode_num - f64::from(number)).abs() < 0.01 && r.category == category && r.status != db::STATUS_FAILED
@@ -66,10 +68,7 @@ pub async fn queue_episodes(pool: &SqlitePool, title: &Title, numbers: &[u32], d
                     queued.ids.push(row.id.clone());
                 }
                 Ok(false) => queued.skipped.push(number),
-                Err(e) => {
-                    let _ = db::remove_queued_owned_downloads(pool, &queued.ids, owner).await;
-                    return Err(e.to_string());
-                }
+                Err(e) => return Err(undo(pool, &created, owner, e.to_string()).await),
             }
             continue;
         }
@@ -85,15 +84,22 @@ pub async fn queue_episodes(pool: &SqlitePool, title: &Title, numbers: &[u32], d
             ..Default::default()
         };
         match db::create_download_owned(pool, &record, Some(owner)).await {
-            Ok(id) => queued.ids.push(id),
-            Err(e) => {
-                // The run reports an error, so the app must not pick up the rows it already added.
-                let _ = db::remove_queued_owned_downloads(pool, &queued.ids, owner).await;
-                return Err(e.to_string());
+            Ok(id) => {
+                created.push(id.clone());
+                queued.ids.push(id);
             }
+            Err(e) => return Err(undo(pool, &created, owner, e.to_string()).await),
         }
     }
     Ok(queued)
+}
+
+/// The run reports an error, so the app must not pick up what it queued: the rows it added go,
+/// and the failed rows it took over go back to `FAILED` with this error (never deleted).
+async fn undo(pool: &SqlitePool, created: &[String], owner: &str, error: String) -> String {
+    let _ = db::remove_queued_owned_downloads(pool, created, owner).await;
+    let _ = db::release_owner_failing_open(pool, owner, &error).await;
+    error
 }
 
 /// The queue in a stable order, numbered from 1: oldest first.

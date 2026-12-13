@@ -13,7 +13,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { watchPath } from './watchProgress';
 import { moveCorner, playerCornerPath, playerInCorner } from '../components/player/PlayerHost';
 import { partyFollow } from '../lib/playerDock';
-import { ALIGN_LEAD_MS, DEAD_BAND_MS, hostPositionMs, isBufferedAhead, isNewHostState, needsAlign, pastEnd } from '../lib/watchParty';
+import {
+  ALIGN_LEAD_MS, DEAD_BAND_MS, hostPositionMs, isBufferedAhead, isNewHostState, needsAlign, pastEnd, reportPositionMs,
+} from '../lib/watchParty';
 import type { HostSample } from '../lib/watchParty';
 
 export type PartyRole = 'none' | 'host' | 'guest';
@@ -447,7 +449,7 @@ export function useWatchParty(
     const report = (paused: boolean, heartbeat = false) =>
       invoke('party_report', {
         paused,
-        positionMs: Math.round(media.currentTime * 1000),
+        positionMs: reportPositionMs(media.readyState, media.currentTime, st.tick.value),
         rate: media.playbackRate || 1,
         heartbeat,
       }).catch(() => {});

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {
   ALIGN_LEAD_MS, DEAD_BAND_MS, END_MARGIN_MS, MAX_OFFSET_MS, QUIET_AFTER_ALIGN_MS, durationDifferenceMs, hostPositionMs,
-  isBufferedAhead, isNewHostState, needsAlign, normalizeCode, partyErrorKey, pastEnd, stepOffset,
+  isBufferedAhead, isNewHostState, needsAlign, normalizeCode, partyErrorKey, pastEnd, reportPositionMs, stepOffset,
 } from '../src/lib/watchParty.ts';
 
 // Host position: still while paused, moving with age and speed while playing.
@@ -72,5 +72,10 @@ for (const bad of ['12345', '1234567', 'abcdef', '', '١٢٣٤٥٦']) assert.equ
 assert.equal(partyErrorKey('party:wrong_code'), 'party.errors.wrong_code');
 assert.equal(partyErrorKey('Network error: x'), null);
 assert.equal(partyErrorKey('party:../x'), null);
+
+// A closing host: the engine has already emptied the element, so the last seen position counts.
+assert.equal(reportPositionMs(4, 236.4, 236.4), 236_400);
+assert.equal(reportPositionMs(0, 0, 236.4), 236_400);
+assert.equal(reportPositionMs(1, 12.0004, 99), 12_000);
 
 console.log('party: ok');

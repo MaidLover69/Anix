@@ -14,17 +14,17 @@ const base = { hasLocalFile: true, explicitProvider: null };
 
 // A file plays by default, whatever is remembered or preferred.
 assert.equal(playsFromFile(base), true);
-assert.equal(playsFromFile({ ...base, rememberedProvider: 'miruro' }), true, 'remembered server');
-assert.equal(playsFromFile({ ...base, preferredProvider: 'anizone' }), true, 'preferred server in Settings');
-assert.equal(playsFromFile({ ...base, rememberedProvider: 'miruro', preferredProvider: 'anizone' }), true);
+assert.equal(playsFromFile({ ...base, rememberedProvider: 'sitea' }), true, 'remembered server');
+assert.equal(playsFromFile({ ...base, preferredProvider: 'siteb' }), true, 'preferred server in Settings');
+assert.equal(playsFromFile({ ...base, rememberedProvider: 'sitea', preferredProvider: 'siteb' }), true);
 
 // Auto and "Your files" picked explicitly still mean the file.
 assert.equal(playsFromFile({ ...base, explicitProvider: 'auto' }), true);
 assert.equal(playsFromFile({ ...base, explicitProvider: 'local' }), true);
 
 // Picking another server for this episode streams it.
-assert.equal(playsFromFile({ ...base, explicitProvider: 'miruro' }), false);
-assert.equal(playsFromFile({ ...base, explicitProvider: 'miruro', rememberedProvider: 'local' }), false);
+assert.equal(playsFromFile({ ...base, explicitProvider: 'sitea' }), false);
+assert.equal(playsFromFile({ ...base, explicitProvider: 'sitea', rememberedProvider: 'local' }), false);
 
 // No file, nothing to play from.
 assert.equal(playsFromFile({ hasLocalFile: false, explicitProvider: null }), false);

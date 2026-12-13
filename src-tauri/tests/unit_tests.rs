@@ -222,10 +222,10 @@ fn doh_json_answers_are_parsed() {
     // Cloudflare / Google shape.
     let google = json!({
         "Status": 0, "TC": false, "RD": true, "RA": true,
-        "Question": [{ "name": "www.miruro.to.", "type": 1 }],
+        "Question": [{ "name": "www.sitea.example.", "type": 1 }],
         "Answer": [
-            { "name": "www.miruro.to.", "type": 1, "TTL": 300, "data": "172.67.215.104" },
-            { "name": "www.miruro.to.", "type": 1, "TTL": 218, "data": "104.21.61.215" }
+            { "name": "www.sitea.example.", "type": 1, "TTL": 300, "data": "172.67.215.104" },
+            { "name": "www.sitea.example.", "type": 1, "TTL": 218, "data": "104.21.61.215" }
         ]
     });
     let records = parse_doh_answer(&google).unwrap();
@@ -467,14 +467,14 @@ fn errors_map_to_stable_short_codes() {
         (AppError::Unreachable("cdn.example: Connection refused".into()), "NET-CONNECT"),
         (AppError::Database("locked".into()), "DB-ERR"),
         (AppError::Parse("kitsu.io: expected value".into()), "CAT-PARSE"),
-        (AppError::provider("hianime", "HTTP 404"), "SRC-404"),
+        (AppError::provider("sitec", "HTTP 404"), "SRC-404"),
         (AppError::CaptchaRequired, "SRC-CAPTCHA"),
         (AppError::VerificationRequired { site: "example".into(), origin: "https://example.org".into() }, "SRC-VERIFY"),
         (AppError::NoSourcesFound, "SRC-NONE"),
         (AppError::RateLimited { retry_after_s: 30 }, "NET-429"),
         (AppError::AuthRequired, "AUTH-LOGIN"),
         (AppError::Other("disk full".into()), "APP-ERR"),
-        (AppError::SourcesUnavailable("hianime: no stream".into()), "APP-ERR"),
+        (AppError::SourcesUnavailable("sitec: no stream".into()), "APP-ERR"),
     ];
     for (error, code) in cases {
         assert_eq!(error.code(), code, "{:?}", error);

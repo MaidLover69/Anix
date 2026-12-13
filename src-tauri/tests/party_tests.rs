@@ -19,7 +19,7 @@ fn load() -> Load {
         episode: 3.0,
         category: Category::Dub,
         language: Some("en".into()),
-        extension: Some("anizone".into()),
+        extension: Some("siteb".into()),
         server: Some("Main server".into()),
         duration_ms: Some(1_420_000),
     }

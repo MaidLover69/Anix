@@ -156,12 +156,12 @@ fn message(result: Result<SourcesResult, AppError>) -> String {
 
 #[tokio::test]
 async fn faster_site_in_another_language_is_not_asked() {
-    let italian = Arc::new(site("animeworld", &["it"], &[]));
-    let english = Arc::new(site("hianime", &["en"], &["en"]).slow(150));
+    let italian = Arc::new(site("sitee", &["it"], &[]));
+    let english = Arc::new(site("sitec", &["en"], &["en"]).slow(150));
     let found = play(&manager(&[italian.clone(), english.clone()], prefs(&["en"], &["en"], true)), "sub", None)
         .await
         .unwrap();
-    assert_eq!(found.provider.as_deref(), Some("hianime"));
+    assert_eq!(found.provider.as_deref(), Some("sitec"));
     assert_eq!(found.language.as_deref(), Some("en"));
     assert!(italian.calls().is_empty(), "a site without English subtitles must not race");
 }
@@ -170,7 +170,7 @@ async fn faster_site_in_another_language_is_not_asked() {
 async fn languages_are_tried_in_preference_order() {
     // The Hindi site is slower, but Hindi is wanted first: English is not asked at all.
     let hindi = Arc::new(site("hindisite", &["hi"], &[]).slow(150));
-    let english = Arc::new(site("hianime", &["en"], &[]));
+    let english = Arc::new(site("sitec", &["en"], &[]));
     let both = manager(&[english.clone(), hindi.clone()], prefs(&["hi", "en"], &["en"], true));
     let found = play(&both, "sub", None).await.unwrap();
     assert_eq!((found.provider.as_deref(), found.language.as_deref()), (Some("hindisite"), Some("hi")));
@@ -178,18 +178,18 @@ async fn languages_are_tried_in_preference_order() {
 
     // When the Hindi tier has nothing, the English tier is raced next.
     let hindi = Arc::new(site("hindisite", &["hi"], &[]).broken());
-    let english = Arc::new(site("hianime", &["en"], &[]));
+    let english = Arc::new(site("sitec", &["en"], &[]));
     let found = play(&manager(&[hindi.clone(), english.clone()], prefs(&["hi", "en"], &["en"], true)), "sub", None)
         .await
         .unwrap();
-    assert_eq!((found.provider.as_deref(), found.language.as_deref()), (Some("hianime"), Some("en")));
+    assert_eq!((found.provider.as_deref(), found.language.as_deref()), (Some("sitec"), Some("en")));
     assert_eq!(hindi.calls().len(), 1);
 }
 
 #[tokio::test]
 async fn strict_preferences_refuse_other_languages() {
     english_ui();
-    let italian = Arc::new(site("animeworld", &["it"], &[]));
+    let italian = Arc::new(site("sitee", &["it"], &[]));
     let strict = manager(std::slice::from_ref(&italian), prefs(&["hi"], &["en"], true));
     let refused = message(play(&strict, "sub", None).await);
     assert!(refused.contains("Hindi subtitles"), "{}", refused);
@@ -197,58 +197,58 @@ async fn strict_preferences_refuse_other_languages() {
     assert!(italian.calls().is_empty());
 
     // Matching plugins that all fail: the reasons, and a note that others were left out.
-    let english = Arc::new(site("hianime", &["en"], &[]).broken());
+    let english = Arc::new(site("sitec", &["en"], &[]).broken());
     let failed = message(play(&manager(&[italian.clone(), english], prefs(&["en"], &["en"], true)), "sub", None).await);
-    assert!(failed.contains("hianime: broken on purpose"), "{}", failed);
+    assert!(failed.contains("sitec: broken on purpose"), "{}", failed);
     assert!(failed.contains("Only plugins with English subtitles were asked"), "{}", failed);
     assert!(italian.calls().is_empty());
 }
 
 #[tokio::test]
 async fn loose_preferences_fall_back_to_other_languages() {
-    let italian = Arc::new(site("animeworld", &["it"], &[]));
-    let english = Arc::new(site("hianime", &["en"], &[]).broken());
+    let italian = Arc::new(site("sitee", &["it"], &[]));
+    let english = Arc::new(site("sitec", &["en"], &[]).broken());
     let loose = manager(&[italian.clone(), english.clone()], prefs(&["en"], &["en"], false));
     let found = play(&loose, "sub", None).await.unwrap();
-    assert_eq!((found.provider.as_deref(), found.language.as_deref()), (Some("animeworld"), Some("it")));
+    assert_eq!((found.provider.as_deref(), found.language.as_deref()), (Some("sitee"), Some("it")));
     assert_eq!(english.calls().len(), 1, "the English site goes first");
 
     // No match at all, but other languages are allowed.
     let only_italian = manager(std::slice::from_ref(&italian), prefs(&["hi"], &["hi"], false));
-    assert_eq!(play(&only_italian, "sub", None).await.unwrap().provider.as_deref(), Some("animeworld"));
+    assert_eq!(play(&only_italian, "sub", None).await.unwrap().provider.as_deref(), Some("sitee"));
 }
 
 #[tokio::test]
 async fn a_provider_asked_for_by_name_is_always_asked() {
-    let italian = Arc::new(site("animeworld", &["it"], &[]));
-    let english = Arc::new(site("hianime", &["en"], &[]));
-    let found = play(&manager(&[english.clone(), italian], prefs(&["en"], &["en"], true)), "sub", Some("animeworld"))
+    let italian = Arc::new(site("sitee", &["it"], &[]));
+    let english = Arc::new(site("sitec", &["en"], &[]));
+    let found = play(&manager(&[english.clone(), italian], prefs(&["en"], &["en"], true)), "sub", Some("sitee"))
         .await
         .unwrap();
-    assert_eq!((found.provider.as_deref(), found.language.as_deref()), (Some("animeworld"), Some("it")));
+    assert_eq!((found.provider.as_deref(), found.language.as_deref()), (Some("sitee"), Some("it")));
     assert!(english.calls().is_empty());
 }
 
 #[tokio::test]
 async fn dub_only_sites_serve_dubs_in_their_language() {
     english_ui();
-    let russian = Arc::new(site("aniliberty", &[], &["ru"]).without_dub());
-    let english = Arc::new(site("hianime", &["en"], &["en"]));
+    let russian = Arc::new(site("siteg", &[], &["ru"]).without_dub());
+    let english = Arc::new(site("sitec", &["en"], &["en"]));
     let sites = [english.clone(), russian.clone()];
 
     let dub = play(&manager(&sites, prefs(&["en"], &["ru", "en"], true)), "dub", None).await.unwrap();
-    assert_eq!((dub.provider.as_deref(), dub.language.as_deref()), (Some("aniliberty"), Some("ru")));
+    assert_eq!((dub.provider.as_deref(), dub.language.as_deref()), (Some("siteg"), Some("ru")));
     assert_eq!(russian.calls(), vec![Category::Sub], "the site's only version is asked for");
     assert_eq!(dub.streams[0].audio.as_deref(), Some("dub"));
     assert!(english.calls().is_empty());
 
     // A sub is never answered with the Russian audio while the preferences are strict.
     let sub = play(&manager(&sites, prefs(&["en"], &["ru"], true)), "sub", None).await.unwrap();
-    assert_eq!(sub.provider.as_deref(), Some("hianime"));
+    assert_eq!(sub.provider.as_deref(), Some("sitec"));
     assert_eq!(russian.calls().len(), 1);
 
     // A site without a dub of its own and with subtitles is not a dub site.
-    let italian = Arc::new(site("animeworld", &["it"], &["it"]).without_dub());
+    let italian = Arc::new(site("sitee", &["it"], &["it"]).without_dub());
     let none = message(play(&manager(std::slice::from_ref(&italian), prefs(&["en"], &["it"], true)), "dub", None).await);
     assert!(none.contains("Italian audio"), "{}", none);
     assert!(italian.calls().is_empty());
@@ -302,8 +302,8 @@ fn undeclared_providers_are_asked_after_the_matching_tiers_even_when_strict() {
 
 #[tokio::test]
 async fn subtitle_tracks_in_preferred_languages_come_first() {
-    let anizone = Arc::new(site("anizone", &["en", "es"], &[]).with_subtitles(&["English", "Español", "Deutsch"]));
-    let found = play(&manager(&[anizone], prefs(&["es", "en"], &["en"], true)), "sub", None).await.unwrap();
+    let siteb = Arc::new(site("siteb", &["en", "es"], &[]).with_subtitles(&["English", "Español", "Deutsch"]));
+    let found = play(&manager(&[siteb], prefs(&["es", "en"], &["en"], true)), "sub", None).await.unwrap();
     let order: Vec<&str> = found.subtitles.iter().map(|t| t.language.as_str()).collect();
     assert_eq!(order, vec!["Español", "English", "Deutsch"]);
     assert_eq!(found.subtitles[0].is_default, Some(true));
@@ -312,9 +312,9 @@ async fn subtitle_tracks_in_preferred_languages_come_first() {
 
 #[tokio::test]
 async fn episode_lists_follow_the_language_filter() {
-    let italian = Arc::new(site("animeworld", &["it"], &[]));
-    let english = Arc::new(site("hianime", &["en"], &[]).without_dub());
-    let russian = Arc::new(site("aniliberty", &[], &["ru"]).without_dub());
+    let italian = Arc::new(site("sitee", &["it"], &[]));
+    let english = Arc::new(site("sitec", &["en"], &[]).without_dub());
+    let russian = Arc::new(site("siteg", &[], &["ru"]).without_dub());
     let sites = [italian.clone(), english.clone(), russian.clone()];
 
     let listed = manager(&sites, prefs(&["en"], &["ru"], true))
@@ -322,15 +322,15 @@ async fn episode_lists_follow_the_language_filter() {
         .await
         .unwrap();
     let names: Vec<&str> = listed.iter().map(|d| d.name.as_str()).collect();
-    assert_eq!(names, vec!["hianime", "aniliberty"]);
+    assert_eq!(names, vec!["sitec", "siteg"]);
     assert_eq!((listed[0].sub.len(), listed[0].dub.len()), (2, 0));
     assert_eq!((listed[1].sub.len(), listed[1].dub.len()), (0, 2), "the Russian site lists dubs");
 
     let mut pinned = prefs(&["en"], &["en"], true);
-    pinned.pinned = Some("animeworld".to_string());
+    pinned.pinned = Some("sitee".to_string());
     let listed = manager(&sites, pinned).get_all_episodes(31, None, Some("Frieren".to_string())).await.unwrap();
     let names: Vec<&str> = listed.iter().map(|d| d.name.as_str()).collect();
-    assert_eq!(names, vec!["animeworld", "hianime"], "the provider picked in settings stays listed");
+    assert_eq!(names, vec!["sitee", "sitec"], "the provider picked in settings stays listed");
 
     let everything = manager(&sites, prefs(&["en"], &["en"], false))
         .get_all_episodes(32, None, Some("Frieren".to_string()))

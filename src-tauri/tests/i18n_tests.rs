@@ -157,8 +157,8 @@ fn play_failure_headline_follows_the_interface_language() {
     );
     assert_eq!(explain_failure_in("en", &FailureKind::NotListed, &Category::Dub), "No installed extension has this episode in dub.");
     assert_eq!(explain_failure_in("fr", &FailureKind::Removed, &Category::Sub), "Le site a supprimé cette vidéo.");
-    let hosts = explain_failure_in("ja", &FailureKind::UnreadableHost("waaw.ac".into()), &Category::Sub);
-    assert!(hosts.contains("waaw.ac") && !hosts.contains("{hosts}"), "{hosts}");
+    let hosts = explain_failure_in("ja", &FailureKind::UnreadableHost("host-a.example".into()), &Category::Sub);
+    assert!(hosts.contains("host-a.example") && !hosts.contains("{hosts}"), "{hosts}");
 }
 
 #[test]

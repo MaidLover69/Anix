@@ -455,12 +455,12 @@ mod tests {
             "preferred_sub_languages": ["English", "es"],
             "preferred_dub_languages": [],
             "only_preferred_languages": false,
-            "preferred_provider": "hianime",
+            "preferred_provider": "sitec",
         }));
         assert_eq!(read.sub, vec!["en", "es"]);
         assert_eq!(read.dub, vec!["en"]);
         assert!(!read.strict);
-        assert_eq!(read.pinned.as_deref(), Some("hianime"));
+        assert_eq!(read.pinned.as_deref(), Some("sitec"));
         let auto = LanguagePrefs::from_settings(&json!({ "preferred_provider": "auto" }));
         assert_eq!(auto.pinned, None);
         assert_eq!(prefs(&["hi", "en"], &[], true).describe(&Category::Sub), "Hindi or English subtitles");
@@ -515,10 +515,10 @@ mod tests {
 
     #[test]
     fn served_language_and_subtitle_order() {
-        let anizone = langs(&["en", "es", "pt"], &[]);
+        let siteb = langs(&["en", "es", "pt"], &[]);
         let wanted = vec!["pt".to_string(), "en".to_string()];
-        assert_eq!(served_language(anizone.as_ref(), &Category::Sub, &wanted).as_deref(), Some("pt"));
-        assert_eq!(served_language(anizone.as_ref(), &Category::Dub, &wanted), None);
+        assert_eq!(served_language(siteb.as_ref(), &Category::Sub, &wanted).as_deref(), Some("pt"));
+        assert_eq!(served_language(siteb.as_ref(), &Category::Dub, &wanted), None);
         assert_eq!(served_language(langs(&["it"], &[]).as_ref(), &Category::Sub, &wanted).as_deref(), Some("it"));
 
         let mut tracks = vec![track("English"), track("Español"), track("Português (Brasil)"), track("Deutsch")];

@@ -7,6 +7,7 @@ import { startLevelIndex } from '../lib/resolution';
 import { buildProxyUrl } from '../lib/streamProxy';
 import type { StreamItem } from '../types';
 import { t } from '../i18n';
+import { isSoundOutputFailure } from '../lib/mediaError';
 
 export type EnginePhase = 'loading' | 'ready' | 'error';
 
@@ -127,6 +128,7 @@ function describeHlsError(data: ErrorData): string {
 
 function describeMediaError(error: MediaError | null): string {
   const detail = error?.message ? ` (${error.message})` : '';
+  if (isSoundOutputFailure(error?.message)) return t('usePlayerEngine.soundOutputFailed') + detail;
   switch (error?.code) {
     case MediaError.MEDIA_ERR_NETWORK:
       return t('usePlayerEngine.videoNetworkError') + detail;

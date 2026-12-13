@@ -1956,6 +1956,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "영상을 디코딩하지 못했어요",
   "usePlayerEngine.videoNetworkError": "네트워크 오류로 영상 로딩이 멈췄어요",
+  "usePlayerEngine.soundOutputFailed": "소리 출력이 멈췄어요 (오디오 서버가 연결을 끊었어요). 다시 시도해 주세요",
   "usePlayerEngine.videoNotSupported": "영상을 불러오지 못했거나 지원하지 않는 형식이에요",
   "usePlayerEngine.videoPlayFailed": "영상을 재생하지 못했어요",
   "usePlaylists.noStream": "받은 스트림이 없어요",

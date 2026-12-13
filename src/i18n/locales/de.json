@@ -2034,6 +2034,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "Das Video konnte nicht dekodiert werden",
   "usePlayerEngine.videoNetworkError": "Das Video lädt wegen eines Netzwerkfehlers nicht mehr",
+  "usePlayerEngine.soundOutputFailed": "Die Tonausgabe funktioniert nicht mehr (der Audioserver hat die Verbindung getrennt). Versuche es erneut",
   "usePlayerEngine.videoNotSupported": "Das Video konnte nicht geladen werden, oder sein Format wird nicht unterstützt",
   "usePlayerEngine.videoPlayFailed": "Das Video konnte nicht abgespielt werden",
   "usePlaylists.noStream": "Kein Stream geliefert",

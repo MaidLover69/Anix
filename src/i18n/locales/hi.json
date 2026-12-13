@@ -2034,6 +2034,7 @@
   },
   "usePlayerEngine.videoDecodeFailed": "वीडियो डिकोड नहीं हो सका",
   "usePlayerEngine.videoNetworkError": "नेटवर्क की गड़बड़ी से वीडियो ने लोड होना बंद कर दिया",
+  "usePlayerEngine.soundOutputFailed": "साउंड आउटपुट ने काम करना बंद कर दिया (ऑडियो सर्वर ने कनेक्शन बंद कर दिया)। फिर से कोशिश करें",
   "usePlayerEngine.videoNotSupported": "वीडियो लोड नहीं हो सका, या उसका फ़ॉर्मैट सपोर्टेड नहीं है",
   "usePlayerEngine.videoPlayFailed": "वीडियो चलाया नहीं जा सका",
   "usePlaylists.noStream": "कोई स्ट्रीम नहीं मिली",

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Tests for the embedded mpv stand-in (MpvMedia) and the subtitle choice at load.
 //   node --experimental-strip-types scripts/player-test.mjs
+import { isSoundOutputFailure } from '../src/lib/mediaError.ts';
 import assert from 'node:assert/strict';
 import { backgroundCss, cueRule, fontFamilyCss, isHexColor, migrateLegacyBackground, rgbaCss } from '../src/lib/subtitleStyle.ts';
 import { MpvMedia } from '../src/components/player/mpvMedia.ts';
@@ -983,3 +984,13 @@ console.log('stall watchdog: ok');
   assert.notEqual(routeMark('a1', '/library', ''), routeMark('b2', '/library', ''), 'a push to the same page is still a move');
   assert.equal(routeMark('a1', '/library', ''), routeMark('a1', '/library', ''), 'a re-render is not');
 }
+
+// A lost sound server is not a network error (WebKit reports it as MEDIA_ERR_NETWORK).
+assert.equal(isSoundOutputFailure('Media failed to load: pa_stream_writable_size() failed: Connection terminated'), true);
+assert.equal(isSoundOutputFailure('PipeWire stream error'), true);
+assert.equal(isSoundOutputFailure('ALSA: underrun'), true);
+assert.equal(isSoundOutputFailure('Media failed to load: HTTP 403'), false);
+assert.equal(isSoundOutputFailure('papa_bear(1)'), false);
+assert.equal(isSoundOutputFailure(''), false);
+assert.equal(isSoundOutputFailure(undefined), false);
+console.log('sound output errors: ok');

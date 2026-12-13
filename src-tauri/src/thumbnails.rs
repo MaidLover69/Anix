@@ -83,7 +83,7 @@ pub fn frame_position(i: u32, columns: u32, rows: u32) -> (u32, u32, u32) {
 /// Height of a tile for a video of `width` x `height`, even; 16:9 when unknown.
 pub fn tile_height(width: u32, height: u32) -> u32 {
     let raw = if width == 0 || height == 0 { TILE_WIDTH * 9 / 16 } else { TILE_WIDTH * height / width };
-    ((raw.max(2) + 1) / 2) * 2
+    raw.max(2).div_ceil(2) * 2
 }
 
 /// Duration and picture size from the text `ffmpeg -i file` prints on stderr.

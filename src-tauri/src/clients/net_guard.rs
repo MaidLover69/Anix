@@ -182,7 +182,7 @@ pub async fn check_target_resolved_with(
         .await
         .map_err(|_| "the name lookup was interrupted".to_string())?
         .map_err(|reason| format!("could not check where {} leads: {}", host, reason))?;
-    judge_proxied_answer(&host, key, &answer)
+    judge_proxied_answer(host, key, &answer)
 }
 
 /// Refuses `host` when any answer is private, and when there is no answer (the lookup failed)

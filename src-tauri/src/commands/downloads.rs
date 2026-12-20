@@ -52,6 +52,9 @@ pub async fn open_download_folder(state: State<'_, AppState>, id: String) -> Res
         .and_then(|r| r.file_path)
         .ok_or("This download has no file")?;
     let dir = Path::new(&file).parent().ok_or("This download has no folder")?.to_path_buf();
+    if !dir.is_dir() {
+        return Err(format!("The folder {} is not there any more", dir.display()));
+    }
     crate::commands::player::spawn_reaped(
         crate::commands::player::sanitized_command("xdg-open")
             .arg(&dir)

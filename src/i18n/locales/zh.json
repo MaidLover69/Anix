@@ -2332,9 +2332,9 @@
   "episodeBrowser.markAllWatched": "将所有剧集标记为已看",
   "episodeBrowser.markedAll": "已将所有剧集标记为已看",
   "continueCard.remove": "从“继续观看”中移除 {title}",
-  "downloads.pauseAll": "全部暂停",
-  "downloads.resumeAll": "全部继续",
-  "downloads.pausedNote": "已暂停：不会开始新的下载。",
+  "downloads.pauseAll": "暂停队列",
+  "downloads.resumeAll": "恢复队列",
+  "downloads.pausedNote": "队列已暂停：进行中的下载会继续，不会开始新的下载。",
   "downloads.openFolder": "打开文件夹",
   "downloads.openFolderFor": "打开 {name} 所在文件夹",
   "downloads.couldNotOpenFolder": "无法打开文件夹"

@@ -2508,9 +2508,9 @@
   "episodeBrowser.markAllWatched": "Marcar todos los episodios como vistos",
   "episodeBrowser.markedAll": "Todos los episodios marcados como vistos",
   "continueCard.remove": "Quitar {title} de Seguir viendo",
-  "downloads.pauseAll": "Pausar todo",
-  "downloads.resumeAll": "Reanudar todo",
-  "downloads.pausedNote": "En pausa: no empieza ninguna descarga nueva.",
+  "downloads.pauseAll": "Retener cola",
+  "downloads.resumeAll": "Reanudar cola",
+  "downloads.pausedNote": "Cola retenida: las descargas en curso continúan, no empieza ninguna nueva.",
   "downloads.openFolder": "Abrir carpeta",
   "downloads.openFolderFor": "Abrir la carpeta de {name}",
   "downloads.couldNotOpenFolder": "No se pudo abrir la carpeta"

@@ -2420,9 +2420,9 @@
   "episodeBrowser.markAllWatched": "Mark all episodes as watched",
   "episodeBrowser.markedAll": "Marked all episodes as watched",
   "continueCard.remove": "Remove {title} from Continue watching",
-  "downloads.pauseAll": "Pause all",
-  "downloads.resumeAll": "Resume all",
-  "downloads.pausedNote": "Paused: no new download starts.",
+  "downloads.pauseAll": "Hold queue",
+  "downloads.resumeAll": "Resume queue",
+  "downloads.pausedNote": "Queue on hold: running downloads continue, no new one starts.",
   "downloads.openFolder": "Open folder",
   "downloads.openFolderFor": "Open the folder of {name}",
   "downloads.couldNotOpenFolder": "Could not open the folder"

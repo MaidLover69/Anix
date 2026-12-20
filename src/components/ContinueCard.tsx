@@ -99,7 +99,13 @@ export const ContinueCard: React.FC<{ entry: HistoryEntry; className?: string; o
           type="button"
           aria-label={t('continueCard.remove', { title: entry.title })}
           title={t('continueCard.remove', { title: entry.title })}
-          onClick={() => onRemove(entry)}
+          onClick={(e) => {
+            // Focus goes to a neighbouring card, so it does not fall back to the page.
+            const card = e.currentTarget.closest('.ui-continue-card');
+            const next = card?.nextElementSibling ?? card?.previousElementSibling;
+            (next?.querySelector('a') as HTMLElement | null | undefined)?.focus();
+            onRemove(entry);
+          }}
           className="dark-scope absolute end-2 top-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity hover:bg-black/90 focus-visible:opacity-100 group-hover/card:opacity-100"
         >
           <X aria-hidden="true" className="h-4 w-4" />

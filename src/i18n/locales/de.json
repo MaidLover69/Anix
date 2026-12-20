@@ -2420,9 +2420,9 @@
   "episodeBrowser.markAllWatched": "Alle Folgen als gesehen markieren",
   "episodeBrowser.markedAll": "Alle Folgen als gesehen markiert",
   "continueCard.remove": "{title} aus „Weiterschauen“ entfernen",
-  "downloads.pauseAll": "Alle pausieren",
-  "downloads.resumeAll": "Alle fortsetzen",
-  "downloads.pausedNote": "Pausiert: Es startet kein neuer Download.",
+  "downloads.pauseAll": "Warteschlange anhalten",
+  "downloads.resumeAll": "Warteschlange fortsetzen",
+  "downloads.pausedNote": "Warteschlange angehalten: Laufende Downloads gehen weiter, neue starten nicht.",
   "downloads.openFolder": "Ordner öffnen",
   "downloads.openFolderFor": "Ordner von {name} öffnen",
   "downloads.couldNotOpenFolder": "Der Ordner konnte nicht geöffnet werden"

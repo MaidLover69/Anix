@@ -11,11 +11,15 @@ export function visibleContinue(
   entries: readonly HistoryEntry[],
   hidden: HiddenEntries,
   statusOf: (anilistId: number) => string | null,
-  isFinished: (entry: HistoryEntry) => boolean
+  isFinished: (entry: HistoryEntry) => boolean,
+  /** The last episode number of the anime, when known: a rewatch of an early episode keeps its card. */
+  lastEpisodeOf: (anilistId: number) => number | null = () => null
 ): HistoryEntry[] {
-  return entries.filter(
-    (e) => !(hidden[e.anilist_id] >= e.updated_at) && !(isFinished(e) && statusOf(e.anilist_id) === 'COMPLETED')
-  );
+  const done = (e: HistoryEntry) => {
+    const last = lastEpisodeOf(e.anilist_id);
+    return isFinished(e) && statusOf(e.anilist_id) === 'COMPLETED' && (last === null || e.episode_number >= last);
+  };
+  return entries.filter((e) => !(hidden[e.anilist_id] >= e.updated_at) && !done(e));
 }
 
 const KEY = 'anix-continue-hidden';

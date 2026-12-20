@@ -2596,9 +2596,9 @@
   "episodeBrowser.markAllWatched": "Отметить все серии просмотренными",
   "episodeBrowser.markedAll": "Все серии отмечены просмотренными",
   "continueCard.remove": "Убрать «{title}» из «Продолжить просмотр»",
-  "downloads.pauseAll": "Приостановить все",
-  "downloads.resumeAll": "Возобновить все",
-  "downloads.pausedNote": "Пауза: новые загрузки не запускаются.",
+  "downloads.pauseAll": "Приостановить очередь",
+  "downloads.resumeAll": "Возобновить очередь",
+  "downloads.pausedNote": "Очередь приостановлена: текущие загрузки продолжаются, новые не запускаются.",
   "downloads.openFolder": "Открыть папку",
   "downloads.openFolderFor": "Открыть папку «{name}»",
   "downloads.couldNotOpenFolder": "Не удалось открыть папку"

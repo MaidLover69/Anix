@@ -2332,9 +2332,9 @@
   "episodeBrowser.markAllWatched": "모든 회차를 시청함으로 표시",
   "episodeBrowser.markedAll": "모든 회차를 시청함으로 표시했습니다",
   "continueCard.remove": "{title}을(를) 이어보기에서 제거",
-  "downloads.pauseAll": "모두 일시정지",
-  "downloads.resumeAll": "모두 재개",
-  "downloads.pausedNote": "일시정지됨: 새 다운로드가 시작되지 않습니다.",
+  "downloads.pauseAll": "대기열 보류",
+  "downloads.resumeAll": "대기열 재개",
+  "downloads.pausedNote": "대기열 보류 중: 진행 중인 다운로드는 계속되고 새 다운로드는 시작되지 않습니다.",
   "downloads.openFolder": "폴더 열기",
   "downloads.openFolderFor": "{name} 폴더 열기",
   "downloads.couldNotOpenFolder": "폴더를 열 수 없습니다"

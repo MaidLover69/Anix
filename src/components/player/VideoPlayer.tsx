@@ -450,7 +450,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // Per-show choices, and "rewind shows subtitles" (a short jump back shows them for 10 s).
   const episodeLoad = `${anilistId}:${episodeNumber}:${loadKey}`;
   const setRateRef = useRef<(rate: number) => void>(() => {});
-  const setVolumeRef = useRef<(level: number) => void>(() => {});
+  const setVolumeRef = useRef<(level: number, keepMute?: boolean) => void>(() => {});
   const showChoices = useShowChoices({
     anilistId,
     category,
@@ -470,10 +470,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     subtitleSize: subtitleFontSize,
     // Restoring a saved level must not unmute a muted player.
     setVolume: (level) => {
-      const video = videoRef.current;
-      const muted = video?.muted === true;
-      setVolumeRef.current(level);
-      if (video && muted) video.muted = true;
+      setVolumeRef.current(level, true);
     },
     guest,
   });
@@ -663,7 +660,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   );
 
   // Volume and mute are written to the element only; the UI follows its `volumechange`.
-  const setVolume = useCallback((volume: number) => {
+  const setVolume = useCallback((volume: number, keepMute = false) => {
     const video = videoRef.current;
     if (!video) return;
     // The level goes up to 130 %. An element takes at most 1 (the rest is a Web Audio gain), so the
@@ -671,7 +668,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const next = clampLevel(Math.round(volume * 100) / 100);
     usePlayerStore.getState().setVolume(next, video.muted);
     video.volume = isMpv ? next : elementVolume(next);
-    if (next > 0 && video.muted) video.muted = false;
+    if (next > 0 && video.muted && !keepMute) video.muted = false;
   }, [isMpv]);
   setVolumeRef.current = setVolume;
 
@@ -1788,7 +1785,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             locked={guest}
             volume={volumeLevel}
             muted={media.muted}
-            onVolumeChange={setVolume}
+            onVolumeChange={(level) => setVolume(level)}
             onToggleMute={toggleMute}
             subtitlesOn={subtitles.selectedId !== SUBTITLES_OFF}
             onOpenSubtitles={() => setSubtitleSettingsOpen(true)}

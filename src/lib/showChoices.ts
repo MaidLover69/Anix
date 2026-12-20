@@ -73,6 +73,35 @@ export const startDelayMs = (saved: ShowChoices) => saved.delayMs ?? 0;
 export const startVolume = (saved: ShowChoices, base: number) => saved.volume ?? base;
 export const startSubtitleSize = (saved: ShowChoices, base: number) => saved.subtitleSize ?? base;
 
+export interface Levels {
+  volume: number;
+  size: number;
+}
+const LEVEL_EPSILON: Levels = { volume: 0.01, size: 0.5 };
+
+/**
+ * What a viewer change means. `applied` is what the player last set itself (a restore or an
+ * earlier save), `live` what it shows now. A difference beyond the rounding of volume (an mpv echo
+ * stays within it) is the viewer's: it is saved for the show and becomes the default `base`.
+ * A guest or a player not ready never saves. Null when there is nothing to save.
+ */
+export function viewerChange(
+  applied: Levels,
+  live: Levels,
+  base: Levels,
+  skip: boolean
+): { choice: ShowChoices; base: Levels; applied: Levels } | null {
+  if (skip) return null;
+  const volumeMoved = Math.abs(live.volume - applied.volume) > LEVEL_EPSILON.volume;
+  const sizeMoved = Math.abs(live.size - applied.size) > LEVEL_EPSILON.size;
+  if (!volumeMoved && !sizeMoved) return null;
+  return {
+    choice: { ...(volumeMoved ? { volume: live.volume } : {}), ...(sizeMoved ? { subtitleSize: live.size } : {}) },
+    base: { volume: volumeMoved ? live.volume : base.volume, size: sizeMoved ? live.size : base.size },
+    applied: { volume: volumeMoved ? live.volume : applied.volume, size: sizeMoved ? live.size : applied.size },
+  };
+}
+
 /** The speed a new episode starts at: the show's saved one, else null (the default speed setting stays). */
 export const startSpeed = (saved: ShowChoices) => saved.speed ?? null;
 

@@ -2775,6 +2775,11 @@ async fn run_queue(pool: SqlitePool, lookup: LookupFn, place: Place, allowed: fn
         if let Err(e) = release_dead_owners(&pool).await {
             warn!("Could not check for downloads left by a command-line run: {}", e);
         }
+        // Paused while the checks above ran: claim nothing.
+        if queue_paused() {
+            drop(permit);
+            continue;
+        }
         match db::claim_next_queued_download(&pool).await {
             Ok(Some(record)) => start_try(pool.clone(), record, &lookup, place.clone(), permit),
             Ok(None) => {

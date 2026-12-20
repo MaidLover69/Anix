@@ -2516,9 +2516,9 @@
   "episodeBrowser.markAllWatched": "Marquer tous les épisodes comme vus",
   "episodeBrowser.markedAll": "Tous les épisodes sont marqués comme vus",
   "continueCard.remove": "Retirer {title} de « Reprendre la lecture »",
-  "downloads.pauseAll": "Tout mettre en pause",
-  "downloads.resumeAll": "Tout reprendre",
-  "downloads.pausedNote": "En pause : aucun nouveau téléchargement ne démarre.",
+  "downloads.pauseAll": "Suspendre la file",
+  "downloads.resumeAll": "Reprendre la file",
+  "downloads.pausedNote": "File suspendue : les téléchargements en cours continuent, aucun nouveau ne démarre.",
   "downloads.openFolder": "Ouvrir le dossier",
   "downloads.openFolderFor": "Ouvrir le dossier de {name}",
   "downloads.couldNotOpenFolder": "Impossible d’ouvrir le dossier"

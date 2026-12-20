@@ -2340,9 +2340,9 @@
   "episodeBrowser.markAllWatched": "すべてのエピソードを視聴済みにする",
   "episodeBrowser.markedAll": "すべてのエピソードを視聴済みにしました",
   "continueCard.remove": "{title} を「続きから見る」から外す",
-  "downloads.pauseAll": "すべて一時停止",
-  "downloads.resumeAll": "すべて再開",
-  "downloads.pausedNote": "一時停止中：新しいダウンロードは始まりません。",
+  "downloads.pauseAll": "キューを保留",
+  "downloads.resumeAll": "キューを再開",
+  "downloads.pausedNote": "キュー保留中：実行中のダウンロードは続き、新しいものは始まりません。",
   "downloads.openFolder": "フォルダーを開く",
   "downloads.openFolderFor": "{name} のフォルダーを開く",
   "downloads.couldNotOpenFolder": "フォルダーを開けませんでした"

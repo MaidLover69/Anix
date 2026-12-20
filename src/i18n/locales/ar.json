@@ -2780,9 +2780,9 @@
   "episodeBrowser.markAllWatched": "وضع علامة مشاهدة على كل الحلقات",
   "episodeBrowser.markedAll": "تم وضع علامة مشاهدة على كل الحلقات",
   "continueCard.remove": "إزالة {title} من متابعة المشاهدة",
-  "downloads.pauseAll": "إيقاف الكل مؤقتًا",
-  "downloads.resumeAll": "استئناف الكل",
-  "downloads.pausedNote": "متوقف مؤقتًا: لن يبدأ أي تنزيل جديد.",
+  "downloads.pauseAll": "تعليق الطابور",
+  "downloads.resumeAll": "استئناف الطابور",
+  "downloads.pausedNote": "الطابور معلّق: التنزيلات الجارية تتابع ولن يبدأ تنزيل جديد.",
   "downloads.openFolder": "فتح المجلد",
   "downloads.openFolderFor": "فتح مجلد {name}",
   "downloads.couldNotOpenFolder": "تعذّر فتح المجلد"

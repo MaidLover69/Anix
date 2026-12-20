@@ -2516,9 +2516,9 @@
   "episodeBrowser.markAllWatched": "Marcar todos os episódios como vistos",
   "episodeBrowser.markedAll": "Todos os episódios marcados como vistos",
   "continueCard.remove": "Remover {title} de Continuar a assistir",
-  "downloads.pauseAll": "Pausar tudo",
-  "downloads.resumeAll": "Retomar tudo",
-  "downloads.pausedNote": "Em pausa: nenhum novo download começa.",
+  "downloads.pauseAll": "Reter fila",
+  "downloads.resumeAll": "Retomar fila",
+  "downloads.pausedNote": "Fila retida: os downloads em curso continuam, nenhum novo começa.",
   "downloads.openFolder": "Abrir pasta",
   "downloads.openFolderFor": "Abrir a pasta de {name}",
   "downloads.couldNotOpenFolder": "Não foi possível abrir a pasta"

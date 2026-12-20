@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useTabsStore } from '../stores/tabsStore';
-import { filtersToRestore, rememberFilters } from '../lib/discoverMemory';
+import { onFiltersChange } from '../lib/discoverMemory';
 import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { Search, ChevronLeft, ChevronRight, ChevronDown, X, SearchX, Dices, History, Check, EyeOff, Info, SlidersHorizontal, BookmarkPlus } from 'lucide-react';
@@ -152,11 +152,18 @@ export const Discover: React.FC = () => {
   // Each tab keeps its own filters: Discover opened bare in a tab gets that tab's last ones back.
   const tabId = useTabsStore((s) => s.state.tabs[s.state.active].stack[0].id);
   const search = searchParams.toString();
+  // The tab's own location: while a tab switch is still moving the router, `search` is the old tab's.
+  const tabSearch = useTabsStore((s) => {
+    const tab = s.state.tabs[s.state.active];
+    return new URL(tab.stack[tab.index].path, 'http://anix.invalid').search.slice(1);
+  });
+  const restoredFor = useRef<number | null>(null);
   useEffect(() => {
-    const restore = filtersToRestore(tabId, search);
-    if (restore) setSearchParams(new URLSearchParams(restore), { replace: true });
-    else rememberFilters(tabId, search);
-  }, [tabId, search, setSearchParams]);
+    if (tabSearch !== search) return;
+    const step = onFiltersChange(tabId, search, restoredFor.current);
+    restoredFor.current = step.restoredFor;
+    if (step.restore) setSearchParams(new URLSearchParams(step.restore), { replace: true });
+  }, [tabId, tabSearch, search, setSearchParams]);
 
   const urlQuery = searchParams.get('q') ?? '';
   const selectedGenres = searchParams.getAll('genre').filter((g) => GENRES.includes(g));

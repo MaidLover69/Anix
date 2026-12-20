@@ -1,16 +1,18 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { HeroBanner } from '../components/HeroBanner';
 import { HorizontalRail } from '../components/HorizontalRail';
 import { Recommendations } from '../components/Recommendations';
 import { ErrorState } from '../components/ui/ErrorState';
 import { useAnimeDetails, useHomeData } from '../hooks/useAniList';
-import { useContinueWatching } from '../hooks/useLibrary';
+import { useContinueWatching, useWatchlist } from '../hooks/useLibrary';
+import { isHistoryEntryFinished } from '../hooks/watchProgress';
+import { readHidden, visibleContinue, writeHidden } from '../lib/continueHidden';
 import { usePlayful, useSettings } from '../hooks/useSettings';
 import { livePlaylistRow, orderHomeRows, rowKind, visibleHomeRows, type HomeRowId } from '../lib/homeRows';
 import { usePlaylists } from '../hooks/usePlaylists';
 import { t, type TKey } from '../i18n';
 import { Meme, MemeFrame, useHighModule, type MemeSpot } from '../components/meme/Meme';
-import type { AnimeDetails } from '../types';
+import type { AnimeDetails, HistoryEntry } from '../types';
 
 // Rows the user added load with the first one, which keeps them out of the start-up file.
 const CustomHomeRow = React.lazy(() => import('../components/CustomHomeRow').then((m) => ({ default: m.CustomHomeRow })));
@@ -31,7 +33,23 @@ export const Home: React.FC = () => {
   const playful = usePlayful();
   const high = useHighModule();
 
-  const continueWatching = localHistory ?? data?.continue_watching ?? [];
+  const { data: watchlist = [] } = useWatchlist();
+  const [hidden, setHidden] = useState(readHidden);
+  const continueWatching = useMemo(
+    () =>
+      visibleContinue(
+        localHistory ?? data?.continue_watching ?? [],
+        hidden,
+        (id) => watchlist.find((w) => w.anilist_id === id)?.status ?? null,
+        isHistoryEntryFinished
+      ),
+    [localHistory, data?.continue_watching, hidden, watchlist]
+  );
+  const removeFromContinue = (entry: HistoryEntry) => {
+    const next = { ...hidden, [entry.anilist_id]: entry.updated_at };
+    setHidden(next);
+    writeHidden(next);
+  };
   const heroItems = data?.trending?.slice(0, 5) ?? [];
 
   const catalogIsEmpty =
@@ -58,7 +76,7 @@ export const Home: React.FC = () => {
         </Suspense>
       );
     if (id === 'continue') {
-      return <HorizontalRail key={id} title={t('home.continueWatching')} titleSpot="contTitle" historyItems={continueWatching} />;
+      return <HorizontalRail key={id} title={t('home.continueWatching')} titleSpot="contTitle" historyItems={continueWatching} onRemoveHistory={removeFromContinue} />;
     }
     if (id === 'because') {
       return lastWatched ? (

@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, CheckCircle2, Clock, Compass, Download, FolderOpen, Play, RotateCw, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Compass, Download, FolderOpen, Pause, Play, RotateCw, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, EmptyState, ErrorState, Modal, Spinner, Switch, errorMessage } from '../components/ui';
@@ -10,6 +10,7 @@ import {
   useCheckStorage,
   useDeleteDownload,
   useDownloadFolder,
+  useDownloadsPaused,
   useRetryDownload,
 } from '../hooks/useDownloads';
 import { useMemeLevel, usePlayful, useSettings } from '../hooks/useSettings';
@@ -292,6 +293,7 @@ export const Downloads: React.FC = () => {
   const speeds = useDownloadSpeeds((query.data ?? []).some((d) => d.status.toUpperCase() === 'DOWNLOADING')).data ?? {};
   const deleteDownload = useDeleteDownload();
   const retryDownload = useRetryDownload();
+  const { paused, setPaused } = useDownloadsPaused();
   const [pendingDelete, setPendingDelete] = useState<DownloadRecord | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteFile, setDeleteFile] = useState(true);
@@ -322,6 +324,11 @@ export const Downloads: React.FC = () => {
       });
     }
   };
+
+  const openFolder = (record: DownloadRecord) =>
+    invoke('open_download_folder', { id: record.id }).catch((err) =>
+      showToast({ type: 'error', title: t('downloads.couldNotOpenFolder'), message: errorMessage(err) })
+    );
 
   const retry = (record: DownloadRecord) =>
     retryDownload.mutate(record.id, {
@@ -385,7 +392,8 @@ export const Downloads: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6 pb-16 animate-fade-in">
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
         <h1 className="meme-title text-xl font-semibold text-text-primary">
           <Meme spot="dlTitle" plain={t('downloads.title')} />
         </h1>
@@ -400,7 +408,15 @@ export const Downloads: React.FC = () => {
             ]
               .filter(Boolean)
               .join(' · ')}
+            {paused ? ` · ${t('downloads.pausedNote')}` : ''}
           </p>
+        )}
+        </div>
+        {(running.length + queued.length > 0 || paused) && (
+          <Button variant="secondary" size="sm" disabled={setPaused.isPending} onClick={() => setPaused.mutate(!paused)}>
+            {paused ? <Play aria-hidden="true" className="h-3.5 w-3.5 fill-current" /> : <Pause aria-hidden="true" className="h-3.5 w-3.5" />}
+            {paused ? t('downloads.resumeAll') : t('downloads.pauseAll')}
+          </Button>
         )}
       </div>
 
@@ -504,6 +520,18 @@ export const Downloads: React.FC = () => {
                     >
                       <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                       <span>{t('common.play')}</span>
+                    </Button>
+                  )}
+                  {record.file_path && !flatpak && (
+                    <Button
+                      icon
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openFolder(record)}
+                      title={t('downloads.openFolder')}
+                      aria-label={t('downloads.openFolderFor', { name: rowName(record) })}
+                    >
+                      <FolderOpen className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   )}
                   {removeButton(record)}

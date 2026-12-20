@@ -2416,5 +2416,14 @@
   "cornerFrame.pause": "रोकें",
   "cornerFrame.expand": "पूरे प्लेयर पर वापस जाएँ",
   "cornerFrame.nextCorner": "अगले कोने में ले जाएँ",
-  "cornerFrame.close": "कोने का प्लेयर बंद करें"
+  "cornerFrame.close": "कोने का प्लेयर बंद करें",
+  "episodeBrowser.markAllWatched": "सभी एपिसोड देखे हुए चिह्नित करें",
+  "episodeBrowser.markedAll": "सभी एपिसोड देखे हुए चिह्नित किए गए",
+  "continueCard.remove": "{title} को देखना जारी रखें से हटाएँ",
+  "downloads.pauseAll": "सभी रोकें",
+  "downloads.resumeAll": "सभी फिर शुरू करें",
+  "downloads.pausedNote": "रुका हुआ: कोई नया डाउनलोड शुरू नहीं होगा।",
+  "downloads.openFolder": "फ़ोल्डर खोलें",
+  "downloads.openFolderFor": "{name} का फ़ोल्डर खोलें",
+  "downloads.couldNotOpenFolder": "फ़ोल्डर नहीं खुल सका"
 }

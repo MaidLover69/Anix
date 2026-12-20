@@ -2328,5 +2328,14 @@
   "cornerFrame.pause": "一時停止",
   "cornerFrame.expand": "フルプレーヤーに戻る",
   "cornerFrame.nextCorner": "次の隅へ移動",
-  "cornerFrame.close": "コーナープレーヤーを閉じる"
+  "cornerFrame.close": "コーナープレーヤーを閉じる",
+  "episodeBrowser.markAllWatched": "すべてのエピソードを視聴済みにする",
+  "episodeBrowser.markedAll": "すべてのエピソードを視聴済みにしました",
+  "continueCard.remove": "{title} を「続きから見る」から外す",
+  "downloads.pauseAll": "すべて一時停止",
+  "downloads.resumeAll": "すべて再開",
+  "downloads.pausedNote": "一時停止中：新しいダウンロードは始まりません。",
+  "downloads.openFolder": "フォルダーを開く",
+  "downloads.openFolderFor": "{name} のフォルダーを開く",
+  "downloads.couldNotOpenFolder": "フォルダーを開けませんでした"
 }

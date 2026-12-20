@@ -2666,6 +2666,19 @@ pub async fn cancel_download(id: &str) -> bool {
     true
 }
 
+/// Downloads › Pause all: while set, the queue starts no further download. The ones running
+/// finish; nothing is cancelled. It is not saved, so a restart resumes the queue.
+static QUEUE_PAUSED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_queue_paused(paused: bool) {
+    QUEUE_PAUSED.store(paused, Ordering::SeqCst);
+    QUEUE_WAKE.notify_one();
+}
+
+pub fn queue_paused() -> bool {
+    QUEUE_PAUSED.load(Ordering::SeqCst)
+}
+
 /// Tells the queue worker that a `QUEUED` row was added.
 pub fn notify_queue() {
     QUEUE_WAKE.notify_one();
@@ -2750,7 +2763,7 @@ async fn run_queue(pool: SqlitePool, lookup: LookupFn, place: Place, allowed: fn
     loop {
         // The semaphore only holds the most that may ever run at once.
         let allowed = tokio::task::spawn_blocking(allowed).await.unwrap_or(1);
-        if MAX_QUEUE_DOWNLOADS - slots.available_permits() >= allowed {
+        if queue_paused() || MAX_QUEUE_DOWNLOADS - slots.available_permits() >= allowed {
             let _ = tokio::time::timeout(QUEUE_POLL_INTERVAL, QUEUE_WAKE.notified()).await;
             continue;
         }

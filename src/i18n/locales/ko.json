@@ -2328,5 +2328,14 @@
   "cornerFrame.pause": "일시정지",
   "cornerFrame.expand": "전체 플레이어로 돌아가기",
   "cornerFrame.nextCorner": "다음 모서리로 이동",
-  "cornerFrame.close": "모서리 플레이어 닫기"
+  "cornerFrame.close": "모서리 플레이어 닫기",
+  "episodeBrowser.markAllWatched": "모든 회차를 시청함으로 표시",
+  "episodeBrowser.markedAll": "모든 회차를 시청함으로 표시했습니다",
+  "continueCard.remove": "{title}을(를) 이어보기에서 제거",
+  "downloads.pauseAll": "모두 일시정지",
+  "downloads.resumeAll": "모두 재개",
+  "downloads.pausedNote": "일시정지됨: 새 다운로드가 시작되지 않습니다.",
+  "downloads.openFolder": "폴더 열기",
+  "downloads.openFolderFor": "{name} 폴더 열기",
+  "downloads.couldNotOpenFolder": "폴더를 열 수 없습니다"
 }

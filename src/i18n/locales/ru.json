@@ -2592,5 +2592,14 @@
   "cornerFrame.pause": "Пауза",
   "cornerFrame.expand": "Вернуться к полному плееру",
   "cornerFrame.nextCorner": "Переместить в следующий угол",
-  "cornerFrame.close": "Закрыть плеер в углу"
+  "cornerFrame.close": "Закрыть плеер в углу",
+  "episodeBrowser.markAllWatched": "Отметить все серии просмотренными",
+  "episodeBrowser.markedAll": "Все серии отмечены просмотренными",
+  "continueCard.remove": "Убрать «{title}» из «Продолжить просмотр»",
+  "downloads.pauseAll": "Приостановить все",
+  "downloads.resumeAll": "Возобновить все",
+  "downloads.pausedNote": "Пауза: новые загрузки не запускаются.",
+  "downloads.openFolder": "Открыть папку",
+  "downloads.openFolderFor": "Открыть папку «{name}»",
+  "downloads.couldNotOpenFolder": "Не удалось открыть папку"
 }

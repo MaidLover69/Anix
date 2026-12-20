@@ -16,6 +16,8 @@ interface HorizontalRailProps {
   titleSpot?: MemeSpot;
   items?: Media[];
   historyItems?: HistoryEntry[];
+  /** Continue watching: removes one card from the row. */
+  onRemoveHistory?: (entry: HistoryEntry) => void;
   isLoading?: boolean;
   viewAllLink?: string;
 }
@@ -27,6 +29,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
   titleSpot,
   items,
   historyItems,
+  onRemoveHistory,
   isLoading = false,
   viewAllLink,
 }) => {
@@ -85,7 +88,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
           ? Array.from({ length: 7 }).map((_, i) => <SkeletonCard key={i} className="w-44" />)
           : historyItems && historyItems.length > 0
           ? historyItems.map((hist) => (
-              <ContinueCard key={hist.anilist_id} entry={hist} className="w-[clamp(15rem,22vw,19rem)]" />
+              <ContinueCard key={hist.anilist_id} entry={hist} onRemove={onRemoveHistory} className="w-[clamp(15rem,22vw,19rem)]" />
             ))
           : items?.map((anime) => <AnimeCard key={anime.id} media={anime} className={CARD_CLASS} />)}
       </div>

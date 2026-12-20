@@ -2504,5 +2504,14 @@
   "cornerFrame.pause": "Pausa",
   "cornerFrame.expand": "Torna al lettore completo",
   "cornerFrame.nextCorner": "Sposta nell'angolo successivo",
-  "cornerFrame.close": "Chiudi il lettore ad angolo"
+  "cornerFrame.close": "Chiudi il lettore ad angolo",
+  "episodeBrowser.markAllWatched": "Segna tutti gli episodi come visti",
+  "episodeBrowser.markedAll": "Tutti gli episodi segnati come visti",
+  "continueCard.remove": "Rimuovi {title} da Continua a guardare",
+  "downloads.pauseAll": "Metti tutto in pausa",
+  "downloads.resumeAll": "Riprendi tutto",
+  "downloads.pausedNote": "In pausa: non parte nessun nuovo download.",
+  "downloads.openFolder": "Apri cartella",
+  "downloads.openFolderFor": "Apri la cartella di {name}",
+  "downloads.couldNotOpenFolder": "Impossibile aprire la cartella"
 }

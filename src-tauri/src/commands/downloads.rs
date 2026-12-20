@@ -32,6 +32,36 @@ pub async fn retry_download(state: State<'_, AppState>, id: String) -> Result<()
     downloads::retry_download(&state.pool, &id).await.map(drop)
 }
 
+/// Downloads › Pause all / Resume all: stops or lets the queue start further downloads.
+#[tauri::command]
+pub fn set_downloads_paused(paused: bool) {
+    downloads::set_queue_paused(paused);
+}
+
+#[tauri::command]
+pub fn get_downloads_paused() -> bool {
+    downloads::queue_paused()
+}
+
+/// Shows the folder of a finished download in the file manager.
+#[tauri::command]
+pub async fn open_download_folder(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let record = db::get_download_by_id(&state.pool, &id).await.map_err(|e| e.to_string())?;
+    let file = record
+        .filter(|r| r.status.eq_ignore_ascii_case("COMPLETED"))
+        .and_then(|r| r.file_path)
+        .ok_or("This download has no file")?;
+    let dir = Path::new(&file).parent().ok_or("This download has no folder")?.to_path_buf();
+    crate::commands::player::spawn_reaped(
+        crate::commands::player::sanitized_command("xdg-open")
+            .arg(&dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null()),
+    )
+    .map(drop)
+    .map_err(|e| format!("Could not open {}: {}", dir.display(), e))
+}
+
 #[tauri::command]
 pub async fn get_all_downloads(
     state: State<'_, AppState>,

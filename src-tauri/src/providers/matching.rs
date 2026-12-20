@@ -177,3 +177,16 @@ pub fn pick_best<T>(query: &AnimeQuery, candidates: Vec<Candidate<T>>) -> Option
     }
     best.map(|(_, item)| item)
 }
+
+/// The offset to add to this season's episode number when a site numbers its episodes on from
+/// the earlier seasons. Only claimed when the listed numbers start above 1 and span exactly
+/// the season's known episode count; a partial window of a long show (recent episodes only)
+/// does not fit that shape, so its numbers are never shifted.
+pub fn continuous_offset(numbers: &[f64], episodes: Option<i32>) -> Option<f64> {
+    let total = f64::from(episodes.filter(|n| *n > 0)?);
+    let first = numbers.iter().copied().fold(f64::INFINITY, f64::min);
+    let last = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let whole = numbers.iter().all(|n| n.fract() == 0.0);
+    // Slack of one for a site that lists one episode more or fewer than AniList.
+    (whole && first > 1.0 && (last - first + 1.0 - total).abs() < 1.5).then_some(first - 1.0)
+}

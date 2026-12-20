@@ -123,6 +123,23 @@ fn custom_headers_never_duplicate_the_referer() {
     assert_eq!(headers.get("x-token").unwrap(), "t");
 }
 
+#[test]
+fn an_empty_origin_header_sends_a_referer_without_an_origin() {
+    let mut stream = anix_lib::models::StreamItem::new(
+        "https://cdn.example/x.m3u8".to_string(),
+        "hls".to_string(),
+        None,
+        None,
+        Some("https://site.example/".to_string()),
+        true,
+    );
+    stream.headers = Some([("Origin".to_string(), String::new())].into());
+
+    let headers = stream_header_map(&stream);
+    assert_eq!(headers.get("referer").unwrap(), "https://site.example/");
+    assert!(headers.get("origin").is_none());
+}
+
 // ---------------------------------------------------------------- reading site data
 
 #[test]

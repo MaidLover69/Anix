@@ -497,3 +497,17 @@ fn a_local_file_answer_says_the_connection_closes_when_the_client_asked_for_it()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_stream_proxy_empty_origin_header_sends_no_origin() {
+    // {"Origin":""}
+    let with_opt_out = UpstreamParams {
+        referer: Some("https://provider.example/".to_string()),
+        origin: None,
+        headers_b64: Some("eyJPcmlnaW4iOiIifQ".to_string()),
+    };
+    assert_eq!(
+        with_opt_out.request_headers(),
+        vec![("Referer".to_string(), "https://provider.example/".to_string())]
+    );
+}

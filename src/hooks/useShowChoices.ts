@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { choicesFor, matchOption, startDelayMs, startSpeed, SUBTITLES_OFF_CHOICE } from '../lib/showChoices';
+import { choicesFor, matchOption, startDelayMs, startSpeed, startSubtitleSize, startVolume, SUBTITLES_OFF_CHOICE } from '../lib/showChoices';
 import type { ChoiceCategory } from '../lib/showChoices';
 import { normalizeLanguage } from '../lib/languages';
 import { usePlayerStore } from '../stores/playerStore';
@@ -24,7 +24,17 @@ interface ShowChoicesOptions {
   setDelayMs: (delayMs: number) => void;
   /** Sets the playback speed without saving it as a choice. */
   setSpeed: (rate: number) => void;
+  /** The live volume level and subtitle size; changes the viewer makes are saved for the show. */
+  volume: number;
+  subtitleSize: number;
+  /** Sets the volume (store and player) without saving it as a choice. */
+  setVolume: (level: number) => void;
+  /** A watch party guest follows the host's picture and keeps its own levels untouched. */
+  guest?: boolean;
 }
+
+/** Levels closer than this are the same (volume is rounded to whole percents). */
+const LEVEL_EPSILON = 0.01;
 
 /**
  * Per-show memory of the viewer's audio track, subtitle track, subtitle delay and speed (see
@@ -37,6 +47,7 @@ export function useShowChoices(o: ShowChoicesOptions) {
   const touched = useRef({ key: '', subtitle: false, audio: false, speed: false });
   const applied = useRef({ key: '', subtitle: false, audio: false, speed: false });
   const delayInit = useRef({ key: '', last: 0 });
+  const levelInit = useRef({ key: '', volume: -1, size: -1 });
   const latest = useRef(o);
   latest.current = o;
   const savedMap = usePlayerStore((s) => s.showChoices);
@@ -82,6 +93,18 @@ export function useShowChoices(o: ShowChoicesOptions) {
       now.setSpeed(speed);
       done.speed = true;
     }
+    if (!now.guest && levelInit.current.key !== now.episodeKey) {
+      const store = usePlayerStore.getState();
+      // The first start fixes the default; later changes while watching belong to the show.
+      const baseVolume = store.baseVolume ?? store.volume;
+      const baseSize = store.baseSubtitleFontSize ?? store.subtitleFontSize;
+      if (store.baseVolume === undefined) store.setLevelBases(baseVolume, baseSize);
+      const volume = startVolume(saved, baseVolume);
+      const size = startSubtitleSize(saved, baseSize);
+      levelInit.current = { key: now.episodeKey, volume, size };
+      if (Math.abs(volume - store.volume) > LEVEL_EPSILON) now.setVolume(volume);
+      if (size !== store.subtitleFontSize) store.setSubtitleFontSize(size);
+    }
     if (delayInit.current.key !== now.episodeKey) {
       const delayMs = startDelayMs(saved);
       delayInit.current = { key: now.episodeKey, last: delayMs };
@@ -95,6 +118,20 @@ export function useShowChoices(o: ShowChoicesOptions) {
     delayInit.current.last = o.delayMs;
     usePlayerStore.getState().setShowChoice(o.anilistId, o.category, { delayMs: o.delayMs });
   }, [o.ready, o.episodeKey, o.delayMs, o.anilistId, o.category]);
+
+  // A volume or subtitle size the viewer sets is saved for the show only.
+  useEffect(() => {
+    const init = levelInit.current;
+    if (!o.ready || o.guest || init.key !== o.episodeKey) return;
+    if (Math.abs(o.volume - init.volume) > LEVEL_EPSILON) {
+      init.volume = o.volume;
+      usePlayerStore.getState().setShowChoice(o.anilistId, o.category, { volume: o.volume });
+    }
+    if (o.subtitleSize !== init.size) {
+      init.size = o.subtitleSize;
+      usePlayerStore.getState().setShowChoice(o.anilistId, o.category, { subtitleSize: o.subtitleSize });
+    }
+  }, [o.ready, o.guest, o.episodeKey, o.volume, o.subtitleSize, o.anilistId, o.category]);
 
   const rememberSubtitle = useCallback((id: string) => {
     const now = latest.current;

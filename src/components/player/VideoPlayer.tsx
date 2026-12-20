@@ -376,6 +376,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     : t('party.chipGuest');
 
   const subtitleFontSize = usePlayerStore((s) => s.subtitleFontSize);
+  const liveVolume = usePlayerStore((s) => s.volume);
   const subtitleRaise = usePlayerStore((s) => s.subtitleRaise);
   const subtitleColor = usePlayerStore((s) => s.subtitleColor);
   const subtitleBackgroundOn = usePlayerStore((s) => s.subtitleBackgroundOn);
@@ -449,6 +450,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // Per-show choices, and "rewind shows subtitles" (a short jump back shows them for 10 s).
   const episodeLoad = `${anilistId}:${episodeNumber}:${loadKey}`;
   const setRateRef = useRef<(rate: number) => void>(() => {});
+  const setVolumeRef = useRef<(level: number) => void>(() => {});
   const showChoices = useShowChoices({
     anilistId,
     category,
@@ -464,6 +466,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setDelayMs: (delayMs) => usePlayerStore.getState().setSubtitleDelayMs(delayMs),
     // A guest's speed is the host's.
     setSpeed: (rate) => !guest && setRateRef.current(rate),
+    volume: liveVolume,
+    subtitleSize: subtitleFontSize,
+    // Restoring a saved level must not unmute a muted player.
+    setVolume: (level) => {
+      const video = videoRef.current;
+      const muted = video?.muted === true;
+      setVolumeRef.current(level);
+      if (video && muted) video.muted = true;
+    },
+    guest,
   });
   const wantedSubtitle = defaultSubtitleIndex(allSubtitles, languagePrefs.sub);
   const rewindOn = usePlayerStore((s) => s.rewindSubtitles);
@@ -661,6 +673,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     video.volume = isMpv ? next : elementVolume(next);
     if (next > 0 && video.muted) video.muted = false;
   }, [isMpv]);
+  setVolumeRef.current = setVolume;
 
   const volumeBy = useCallback(
     (delta: number) => {

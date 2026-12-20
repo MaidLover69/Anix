@@ -5,6 +5,7 @@
  * `normalize` is `normalizeLanguage`, passed in to keep this file free of the translation tables.
  */
 import { isSignsAndSongs } from './signsSongs.ts';
+import { clampLevel } from './volumeBoost.ts';
 
 export interface ShowChoices {
   /** The audio track's label. */
@@ -14,6 +15,10 @@ export interface ShowChoices {
   delayMs?: number;
   /** Playback speed (the player's own range, 0.25x to 4x). */
   speed?: number;
+  /** Volume level (0 to 1.3), kept for this show only. */
+  volume?: number;
+  /** Subtitle text size in pixels (the panel's range), kept for this show only. */
+  subtitleSize?: number;
 }
 
 export type ShowChoiceMap = Record<string, ShowChoices>;
@@ -25,6 +30,8 @@ export const MAX_CHOICE_LABEL = 80;
 const DELAY_LIMIT_MS = 5000;
 const MIN_SPEED = 0.25;
 const MAX_SPEED = 4;
+export const MIN_SUBTITLE_SIZE = 12;
+export const MAX_SUBTITLE_SIZE = 40;
 /** Stored for "subtitles were turned off" (labels are never this short). */
 export const SUBTITLES_OFF_CHOICE = '\u0000off';
 
@@ -62,6 +69,10 @@ export function choicesFor(map: ShowChoiceMap | undefined, anilistId: number, ca
 /** The subtitle delay a new episode starts with: the show's saved one, else none. */
 export const startDelayMs = (saved: ShowChoices) => saved.delayMs ?? 0;
 
+/** The volume and subtitle size a new episode starts with: the show's saved one, else the default `base`. */
+export const startVolume = (saved: ShowChoices, base: number) => saved.volume ?? base;
+export const startSubtitleSize = (saved: ShowChoices, base: number) => saved.subtitleSize ?? base;
+
 /** The speed a new episode starts at: the show's saved one, else null (the default speed setting stays). */
 export const startSpeed = (saved: ShowChoices) => saved.speed ?? null;
 
@@ -87,6 +98,10 @@ export function withChoice(
   }
   if (merged.speed !== undefined && Number.isFinite(merged.speed)) {
     clean.speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, merged.speed));
+  }
+  if (merged.volume !== undefined && Number.isFinite(merged.volume)) clean.volume = clampLevel(merged.volume);
+  if (merged.subtitleSize !== undefined && Number.isFinite(merged.subtitleSize)) {
+    clean.subtitleSize = Math.max(MIN_SUBTITLE_SIZE, Math.min(MAX_SUBTITLE_SIZE, Math.round(merged.subtitleSize)));
   }
   if (Object.keys(clean).length === 0) return rest;
   const entries = Object.entries({ ...rest, [key]: clean });

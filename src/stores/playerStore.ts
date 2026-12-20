@@ -65,6 +65,10 @@ interface PlayerState {
   showChoices: ShowChoiceMap;
   /** A short jump back shows the subtitles for 10 seconds when they are off. */
   rewindSubtitles: boolean;
+  /** The default volume and subtitle size, for shows with nothing saved (the live values follow the show being watched). */
+  baseVolume?: number;
+  baseSubtitleFontSize?: number;
+  setLevelBases: (volume: number, subtitleFontSize: number) => void;
 
   // Kept for the running session only.
   /** Sleep timer; not kept across launches. */
@@ -186,6 +190,7 @@ export const usePlayerStore = create<PlayerState>()(
       setShowChoice: (anilistId, category, patch) => set({ showChoices: withChoice(get().showChoices, anilistId, patch, category) }),
       forgetShowChoices: (anilistId) => set({ showChoices: forgetChoices(get().showChoices, anilistId) }),
       setRewindSubtitles: (rewindSubtitles) => set({ rewindSubtitles }),
+      setLevelBases: (baseVolume, baseSubtitleFontSize) => set({ baseVolume, baseSubtitleFontSize }),
       setScreenFit: (screenFit) => set({ screenFit }),
       setAnime4k: (anime4k) => set({ anime4k }),
       setShowRemaining: (showRemaining) => set({ showRemaining }),
@@ -253,6 +258,8 @@ export const usePlayerStore = create<PlayerState>()(
         audioDelayMs: state.audioDelayMs,
         showChoices: state.showChoices,
         rewindSubtitles: state.rewindSubtitles,
+        baseVolume: state.baseVolume,
+        baseSubtitleFontSize: state.baseSubtitleFontSize,
       }),
     }
   )

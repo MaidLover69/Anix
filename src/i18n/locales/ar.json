@@ -2768,5 +2768,14 @@
   "cornerFrame.pause": "إيقاف مؤقت",
   "cornerFrame.expand": "العودة إلى المشغّل الكامل",
   "cornerFrame.nextCorner": "نقل إلى الزاوية التالية",
-  "cornerFrame.close": "إغلاق مشغّل الزاوية"
+  "cornerFrame.close": "إغلاق مشغّل الزاوية",
+  "episodeBrowser.markAllWatched": "وضع علامة مشاهدة على كل الحلقات",
+  "episodeBrowser.markedAll": "تم وضع علامة مشاهدة على كل الحلقات",
+  "continueCard.remove": "إزالة {title} من متابعة المشاهدة",
+  "downloads.pauseAll": "إيقاف الكل مؤقتًا",
+  "downloads.resumeAll": "استئناف الكل",
+  "downloads.pausedNote": "متوقف مؤقتًا: لن يبدأ أي تنزيل جديد.",
+  "downloads.openFolder": "فتح المجلد",
+  "downloads.openFolderFor": "فتح مجلد {name}",
+  "downloads.couldNotOpenFolder": "تعذّر فتح المجلد"
 }

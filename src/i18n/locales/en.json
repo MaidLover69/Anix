@@ -2416,5 +2416,14 @@
   "cornerFrame.pause": "Pause",
   "cornerFrame.expand": "Back to the full player",
   "cornerFrame.nextCorner": "Move to next corner",
-  "cornerFrame.close": "Close the corner player"
+  "cornerFrame.close": "Close the corner player",
+  "episodeBrowser.markAllWatched": "Mark all episodes as watched",
+  "episodeBrowser.markedAll": "Marked all episodes as watched",
+  "continueCard.remove": "Remove {title} from Continue watching",
+  "downloads.pauseAll": "Pause all",
+  "downloads.resumeAll": "Resume all",
+  "downloads.pausedNote": "Paused: no new download starts.",
+  "downloads.openFolder": "Open folder",
+  "downloads.openFolderFor": "Open the folder of {name}",
+  "downloads.couldNotOpenFolder": "Could not open the folder"
 }

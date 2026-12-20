@@ -323,6 +323,14 @@ export const EpisodeBrowser: React.FC<EpisodeBrowserProps> = ({
           markEpisodes(through, false, t(many ? 'episodeBrowser.unmarkedRange' : 'episodeBrowser.unmarkedEpisode', vars)),
       },
     ];
+    const everyEpisode = allEpisodes.map((e) => e.number);
+    if (everyEpisode.length > 1 && !everyEpisode.every(isWatched)) {
+      actions.push({
+        label: t('episodeBrowser.markAllWatched'),
+        disabled: setWatched.isPending,
+        onSelect: () => markEpisodes(everyEpisode, true, t('episodeBrowser.markedAll')),
+      });
+    }
     if (many) {
       actions.push(
         isWatched(ep.number)

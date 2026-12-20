@@ -2504,5 +2504,14 @@
   "cornerFrame.pause": "Pause",
   "cornerFrame.expand": "Retour au lecteur complet",
   "cornerFrame.nextCorner": "Déplacer vers le coin suivant",
-  "cornerFrame.close": "Fermer le lecteur en coin"
+  "cornerFrame.close": "Fermer le lecteur en coin",
+  "episodeBrowser.markAllWatched": "Marquer tous les épisodes comme vus",
+  "episodeBrowser.markedAll": "Tous les épisodes sont marqués comme vus",
+  "continueCard.remove": "Retirer {title} de « Reprendre la lecture »",
+  "downloads.pauseAll": "Tout mettre en pause",
+  "downloads.resumeAll": "Tout reprendre",
+  "downloads.pausedNote": "En pause : aucun nouveau téléchargement ne démarre.",
+  "downloads.openFolder": "Ouvrir le dossier",
+  "downloads.openFolderFor": "Ouvrir le dossier de {name}",
+  "downloads.couldNotOpenFolder": "Impossible d’ouvrir le dossier"
 }

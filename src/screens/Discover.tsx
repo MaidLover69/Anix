@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { useTabsStore } from '../stores/tabsStore';
+import { filtersToRestore, rememberFilters } from '../lib/discoverMemory';
 import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { Search, ChevronLeft, ChevronRight, ChevronDown, X, SearchX, Dices, History, Check, EyeOff, Info, SlidersHorizontal, BookmarkPlus } from 'lucide-react';
@@ -146,6 +148,15 @@ export const Discover: React.FC = () => {
     () => [FORMATS(), STATUSES(), SORTS(), MIN_SCORES(), SEASONS(), YEARS()],
     []
   );
+
+  // Each tab keeps its own filters: Discover opened bare in a tab gets that tab's last ones back.
+  const tabId = useTabsStore((s) => s.state.tabs[s.state.active].stack[0].id);
+  const search = searchParams.toString();
+  useEffect(() => {
+    const restore = filtersToRestore(tabId, search);
+    if (restore) setSearchParams(new URLSearchParams(restore), { replace: true });
+    else rememberFilters(tabId, search);
+  }, [tabId, search, setSearchParams]);
 
   const urlQuery = searchParams.get('q') ?? '';
   const selectedGenres = searchParams.getAll('genre').filter((g) => GENRES.includes(g));

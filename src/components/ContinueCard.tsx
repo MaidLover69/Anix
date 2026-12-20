@@ -3,7 +3,7 @@
  *  opens the anime page, and right-click (or Shift+F10) opens the poster menu. */
 import React, { useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Play } from 'lucide-react';
+import { Play, X } from 'lucide-react';
 import { CoverThumb } from './library/CoverThumb';
 import { categoryLabel, episodeLabel, watchedPercent } from './library/format';
 import { distinctEpisodeTitle, isHistoryEntryFinished, watchPath } from '../hooks/watchProgress';
@@ -15,7 +15,11 @@ import type { HistoryEntry } from '../types';
 // The poster menu loads on its first right-click, which keeps it out of the start-up file.
 const PosterContextMenu = React.lazy(() => import('./PosterContextMenu').then((m) => ({ default: m.PosterContextMenu })));
 
-export const ContinueCard: React.FC<{ entry: HistoryEntry; className?: string }> = ({ entry, className = '' }) => {
+export const ContinueCard: React.FC<{ entry: HistoryEntry; className?: string; onRemove?: (entry: HistoryEntry) => void }> = ({
+  entry,
+  className = '',
+  onRemove,
+}) => {
   const linkRef = useRef<HTMLAnchorElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const { data: watchlist = [] } = useWatchlist();
@@ -37,7 +41,7 @@ export const ContinueCard: React.FC<{ entry: HistoryEntry; className?: string }>
   };
 
   return (
-    <div className={`ui-continue-card flex flex-shrink-0 snap-start flex-col gap-2 ${className}`} onContextMenu={openMenu}>
+    <div className={`ui-continue-card group/card relative flex flex-shrink-0 snap-start flex-col gap-2 ${className}`} onContextMenu={openMenu}>
       <Link
         ref={linkRef}
         to={
@@ -90,6 +94,17 @@ export const ContinueCard: React.FC<{ entry: HistoryEntry; className?: string }>
           <span className="ui-hp-fill block h-full bg-accent-500" style={{ width: `${percent}%` }} />
         </span>
       </Link>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={t('continueCard.remove', { title: entry.title })}
+          title={t('continueCard.remove', { title: entry.title })}
+          onClick={() => onRemove(entry)}
+          className="dark-scope absolute end-2 top-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity hover:bg-black/90 focus-visible:opacity-100 group-hover/card:opacity-100"
+        >
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+      )}
       <Link
         to={`/detail/${entry.anilist_id}`}
         draggable={false}

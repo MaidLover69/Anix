@@ -152,6 +152,22 @@ export function useRetryDownload() {
   });
 }
 
+/** Pause all / Resume all: whether the queue may start further downloads (running ones finish). */
+export function useDownloadsPaused() {
+  const queryClient = useQueryClient();
+  const query = useQuery<boolean>({
+    queryKey: ['downloadsPaused'],
+    queryFn: async () => await invoke<boolean>('get_downloads_paused'),
+  });
+  const setPaused = useMutation({
+    mutationFn: async (paused: boolean) => {
+      await invoke('set_downloads_paused', { paused });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['downloadsPaused'] }),
+  });
+  return { paused: query.data === true, setPaused };
+}
+
 /** Downloads waiting or running: the count on the sidebar's Downloads entry. */
 export function useActiveDownloadCount(): number {
   return (useAllDownloads({ watch: true }).data ?? []).filter(isDownloadActive).length;

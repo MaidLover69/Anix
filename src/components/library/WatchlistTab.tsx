@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { BrowseAnimeButton } from './BrowseAnimeButton';
 import { Bookmark, ListFilter } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Button, Chip, EmptyState, ErrorState } from '../ui';
+import { Chip, EmptyState, ErrorState } from '../ui';
 import { AnimeCard } from '../AnimeCard';
 import { useProgressiveList } from '../../hooks/useProgressiveList';
 import { useMemeLevel, usePlayful } from '../../hooks/useSettings';
@@ -32,7 +32,6 @@ export const WatchlistTab: React.FC<WatchlistTabProps> = ({ query }) => {
   const list = useProgressiveList(shown, 60, filter);
   const playful = usePlayful();
   const memeLevel = useMemeLevel();
-  const navigate = useNavigate();
   const accounts = useAccountStatus().data;
   // With AniList connected its statuses win; read them in once per visit.
   useSyncListStatuses(Boolean(accounts?.anilist.connected));
@@ -68,11 +67,7 @@ export const WatchlistTab: React.FC<WatchlistTabProps> = ({ query }) => {
         }
         mood="sleepy"
         kaomoji="(._.)"
-        action={
-          <Button variant="primary" onClick={() => navigate('/discover')}>
-            {t('watchlistTab.browseAnime')}
-          </Button>
-        }
+        action={<BrowseAnimeButton />}
       />
     );
   }

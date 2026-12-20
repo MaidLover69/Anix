@@ -403,7 +403,7 @@ export const PlaylistDetail: React.FC<PlaylistDetailProps> = ({ playlist, onBack
           icon={<ListVideo className="w-8 h-8" aria-hidden="true" />}
           title={t('playlistDetail.empty')}
           description={t('playlistDetail.emptyHint')}
-        action={<BrowseAnimeButton />}
+          action={<BrowseAnimeButton />}
         />
       ) : (
         <ol className="flex flex-col gap-2">

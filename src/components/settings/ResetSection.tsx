@@ -6,7 +6,10 @@ import { Modal } from '../ui/Modal';
 import { errorMessage } from '../ui/ErrorState';
 import { DEFAULT_SETTINGS, useSaveSettings } from '../../hooks/useSettings';
 import { resetChanges } from '../../lib/settingsReset';
-import { invalidateCatalogueQueries } from '../../hooks/useAniList';
+import { invalidateAdultFilteredQueries, invalidateCatalogueQueries } from '../../hooks/useAniList';
+import { refreshAfterLanguageChange } from '../../hooks/useLanguagePrefs';
+import { usePlayerStore } from '../../stores/playerStore';
+import { invoke } from '@tauri-apps/api/core';
 import { useUIStore } from '../../stores/uiStore';
 import type { AppSettings } from '../../types';
 import { t } from '../../i18n';
@@ -24,7 +27,15 @@ export const ResetSection: React.FC<{ id: string; title: string }> = ({ id, titl
     save.mutate(changes as Partial<AppSettings>, {
       onSuccess: () => {
         setOpen(false);
+        // The follow-ups the section's own controls run.
         if (id === 'network') invalidateCatalogueQueries(queryClient);
+        if (id === 'sources') {
+          invalidateAdultFilteredQueries(queryClient);
+          refreshAfterLanguageChange(queryClient);
+        }
+        // Skip intros / endings are kept in the player store, which the switches prefer over the settings.
+        if (id === 'playback') usePlayerStore.setState((s) => ({ skipModes: { ...s.skipModes, intro: undefined, outro: undefined } }));
+        if (id === 'system') invoke('trim_image_cache').finally(() => queryClient.invalidateQueries({ queryKey: ['imageCacheSize'] }));
         showToast({ type: 'success', title: t('settingsReset.done', { section: title }) });
       },
       onError: (err) => showToast({ type: 'error', title: t('common.couldNotSaveSettings'), message: errorMessage(err) }),

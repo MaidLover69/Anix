@@ -13,7 +13,6 @@ import { discoverLink, franchiseFromRule, searchFromRule } from '../../lib/smart
 import { FranchiseCollectionResults } from './FranchiseCollectionResults';
 import { SavedNote } from '../SavedNote';
 import { t } from '../../i18n';
-import { BrowseAnimeButton } from './BrowseAnimeButton';
 
 const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6';
 const PLACEHOLDER_CARDS = 12;
@@ -51,7 +50,6 @@ export const SmartCollectionResults: React.FC<{ rule: string; playlistId: string
           icon={<SearchX className="w-8 h-8" aria-hidden="true" />}
           title={t('smartCollection.empty')}
           description={t('smartCollection.emptyHint')}
-        action={<BrowseAnimeButton />}
         />
       ) : (
         <div className={GRID_CLASS}>

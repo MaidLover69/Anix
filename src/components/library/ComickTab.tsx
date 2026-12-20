@@ -95,7 +95,7 @@ export const ComickTab: React.FC = () => {
           icon={<ListChecks className="w-8 h-8" aria-hidden="true" />}
           title={t('comickTab.emptyTitle', { status: statusLabel })}
           description={t('comickTab.emptyHint')}
-        action={<BrowseAnimeButton />}
+          action={<BrowseAnimeButton />}
         />
       ) : (
         <ComickEntries key={status} entries={entries} />

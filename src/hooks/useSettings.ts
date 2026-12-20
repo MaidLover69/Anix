@@ -137,7 +137,7 @@ export function useSaveSettings() {
       const current: AppSettings =
         queryClient.getQueryData<AppSettings>(SETTINGS_KEY) ??
         (await queryClient.fetchQuery<AppSettings>({ queryKey: SETTINGS_KEY, queryFn: loadSettings }));
-      // `changes` never carries explicit undefined values, so the merge is a full object.
+      // A key set to undefined is dropped when the object is serialised, which removes it from the file (section reset).
       const merged = { ...current, ...changes } as AppSettings;
       queryClient.setQueryData<AppSettings>(SETTINGS_KEY, merged);
       await invoke('save_settings', { settings: await withStoredAccountKeys(merged) });

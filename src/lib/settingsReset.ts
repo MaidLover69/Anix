@@ -9,7 +9,7 @@ export const SECTION_RESET_KEYS: Readonly<Record<string, readonly string[]>> = {
     'autoplay', 'skip_intro', 'skip_outro', 'prefer_dub', 'external_player', 'streaming_resolution', 'default_playback_speed',
     'hwdec_mode', 'player_buffer_mb', 'player_readahead_secs', 'player_disk_cache', 'player_disk_cache_mb', 'corner_player',
   ],
-  shortcuts: ['shortcuts'],
+  // shortcuts has its own reset buttons.
   sources: [
     'preferred_provider', 'provider_order', 'hide_adult_content', 'preferred_sub_languages', 'preferred_dub_languages',
     'subtitle_variant_preference', 'only_preferred_languages',

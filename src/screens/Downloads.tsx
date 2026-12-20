@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { AlertTriangle, CheckCircle2, Clock, Compass, Download, FolderOpen, Pause, Play, RotateCw, Trash2, X } from 'lucide-react';
+import { BrowseAnimeButton } from '../components/library/BrowseAnimeButton';
+import { AlertTriangle, CheckCircle2, Clock, Download, FolderOpen, Pause, Play, RotateCw, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, EmptyState, ErrorState, Modal, Spinner, Switch, errorMessage } from '../components/ui';
@@ -282,7 +282,6 @@ const Row: React.FC<{ record: DownloadRecord; speed?: DownloadSpeed; children?: 
 };
 
 export const Downloads: React.FC = () => {
-  const navigate = useNavigate();
   const playful = usePlayful();
   const memeLevel = useMemeLevel();
   const high = useHighModule();
@@ -436,12 +435,7 @@ export const Downloads: React.FC = () => {
           description={playful ? t('downloads.playfulEmpty') : t('downloads.emptyDescription')}
           mood="sleepy"
           kaomoji="(=^_^=)" /* i18n-ignore */
-          action={
-            <Button variant="primary" onClick={() => navigate('/discover')}>
-              <Compass aria-hidden="true" className="h-4 w-4" />
-              {t('downloads.browseAnime')}
-            </Button>
-          }
+          action={<BrowseAnimeButton />}
         />
       ) : (
         <>

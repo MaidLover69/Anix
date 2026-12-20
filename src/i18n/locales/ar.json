@@ -2785,5 +2785,10 @@
   "downloads.pausedNote": "الطابور معلّق: التنزيلات الجارية تتابع ولن يبدأ تنزيل جديد.",
   "downloads.openFolder": "فتح المجلد",
   "downloads.openFolderFor": "فتح مجلد {name}",
-  "downloads.couldNotOpenFolder": "تعذّر فتح المجلد"
+  "downloads.couldNotOpenFolder": "تعذّر فتح المجلد",
+  "settingsReset.button": "إعادة تعيين هذا القسم",
+  "settingsReset.title": "إعادة تعيين {section}؟",
+  "settingsReset.body": "ستعود إعدادات هذا القسم إلى قيمها الافتراضية. لن تتأثر حساباتك أو الإضافات أو المكتبة أو التنزيلات.",
+  "settingsReset.confirm": "إعادة تعيين",
+  "settingsReset.done": "تمت إعادة تعيين {section}"
 }

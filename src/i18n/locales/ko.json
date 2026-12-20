@@ -2345,5 +2345,10 @@
   "downloads.pausedNote": "대기열 보류 중: 진행 중인 다운로드는 계속되고 새 다운로드는 시작되지 않습니다.",
   "downloads.openFolder": "폴더 열기",
   "downloads.openFolderFor": "{name} 폴더 열기",
-  "downloads.couldNotOpenFolder": "폴더를 열 수 없습니다"
+  "downloads.couldNotOpenFolder": "폴더를 열 수 없습니다",
+  "settingsReset.button": "이 섹션 초기화",
+  "settingsReset.title": "{section}을(를) 초기화할까요?",
+  "settingsReset.body": "이 섹션의 설정이 기본값으로 돌아갑니다. 계정, 플러그인, 라이브러리, 다운로드는 변경되지 않습니다.",
+  "settingsReset.confirm": "초기화",
+  "settingsReset.done": "{section}을(를) 초기화했습니다"
 }

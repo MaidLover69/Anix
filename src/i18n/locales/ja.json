@@ -2345,5 +2345,10 @@
   "downloads.pausedNote": "キュー保留中：実行中のダウンロードは続き、新しいものは始まりません。",
   "downloads.openFolder": "フォルダーを開く",
   "downloads.openFolderFor": "{name} のフォルダーを開く",
-  "downloads.couldNotOpenFolder": "フォルダーを開けませんでした"
+  "downloads.couldNotOpenFolder": "フォルダーを開けませんでした",
+  "settingsReset.button": "このセクションをリセット",
+  "settingsReset.title": "{section}をリセットしますか？",
+  "settingsReset.body": "このセクションの設定は初期値に戻ります。アカウント、プラグイン、ライブラリ、ダウンロードには影響しません。",
+  "settingsReset.confirm": "リセット",
+  "settingsReset.done": "{section}を初期値に戻しました"
 }

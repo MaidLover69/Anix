@@ -2345,5 +2345,10 @@
   "downloads.pausedNote": "队列已暂停：进行中的下载会继续，不会开始新的下载。",
   "downloads.openFolder": "打开文件夹",
   "downloads.openFolderFor": "打开 {name} 所在文件夹",
-  "downloads.couldNotOpenFolder": "无法打开文件夹"
+  "downloads.couldNotOpenFolder": "无法打开文件夹",
+  "settingsReset.button": "重置此部分",
+  "settingsReset.title": "重置“{section}”？",
+  "settingsReset.body": "此部分的设置将恢复为默认值。你的账户、插件、资料库和下载不受影响。",
+  "settingsReset.confirm": "重置",
+  "settingsReset.done": "“{section}”已重置"
 }

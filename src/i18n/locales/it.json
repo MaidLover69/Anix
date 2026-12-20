@@ -2521,5 +2521,10 @@
   "downloads.pausedNote": "Coda sospesa: i download in corso continuano, non ne parte uno nuovo.",
   "downloads.openFolder": "Apri cartella",
   "downloads.openFolderFor": "Apri la cartella di {name}",
-  "downloads.couldNotOpenFolder": "Impossibile aprire la cartella"
+  "downloads.couldNotOpenFolder": "Impossibile aprire la cartella",
+  "settingsReset.button": "Ripristina questa sezione",
+  "settingsReset.title": "Ripristinare {section}?",
+  "settingsReset.body": "Le impostazioni di questa sezione tornano ai valori predefiniti. Account, plugin, libreria e download non vengono toccati.",
+  "settingsReset.confirm": "Ripristina",
+  "settingsReset.done": "{section} ripristinato"
 }

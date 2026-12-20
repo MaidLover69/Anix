@@ -12,6 +12,7 @@ import { mediaFromListRow } from './format';
 import { ANILIST_STATUS_OPTIONS } from '../../hooks/useLibrary';
 import { PosterGrid, PosterGridSkeleton, ShowMore } from './PosterGrid';
 import { t } from '../../i18n';
+import { BrowseAnimeButton } from './BrowseAnimeButton';
 
 /**
  * The connected AniList account's lists. Episodes finished in Anix are sent to AniList by
@@ -165,6 +166,7 @@ const AniListEntries: React.FC<AniListEntriesProps> = ({
         icon={<ListChecks className="w-8 h-8" aria-hidden="true" />}
         title={t('aniListTab.emptyTitle', { status: statusLabel })}
         description={t('aniListTab.emptyHint')}
+        action={<BrowseAnimeButton />}
       />
     );
   }

@@ -2521,5 +2521,10 @@
   "downloads.pausedNote": "Fila retida: os downloads em curso continuam, nenhum novo começa.",
   "downloads.openFolder": "Abrir pasta",
   "downloads.openFolderFor": "Abrir a pasta de {name}",
-  "downloads.couldNotOpenFolder": "Não foi possível abrir a pasta"
+  "downloads.couldNotOpenFolder": "Não foi possível abrir a pasta",
+  "settingsReset.button": "Redefinir esta seção",
+  "settingsReset.title": "Redefinir {section}?",
+  "settingsReset.body": "As configurações desta seção voltam aos valores padrão. Suas contas, plugins, biblioteca e downloads não são alterados.",
+  "settingsReset.confirm": "Redefinir",
+  "settingsReset.done": "{section} redefinido"
 }

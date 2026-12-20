@@ -5,7 +5,7 @@ import { useUIStore } from '../stores/uiStore';
 import { activeOverrides, resolveGlobalKey } from '../lib/shortcuts';
 import { closeTab, cycleTab, goBack, goForward, openTab, tabByKey, useTabsStore } from '../stores/tabsStore';
 import { linkTabTarget, mouseNavDecision } from '../lib/tabs';
-import { parseZoom, stepZoom, maxZoomFor, effectiveZoom, DEFAULT_ZOOM } from '../lib/zoom';
+import { parseZoom, stepZoom, maxZoomNow, effectiveZoom, DEFAULT_ZOOM } from '../lib/zoom';
 import { applyZoom } from '../lib/zoomApply';
 import { tvZoomFor } from '../lib/tvMode';
 import { useTvMode, useTvModeSync } from './useTvMode';
@@ -30,7 +30,7 @@ export function useGlobalShortcuts(): void {
 
   // `applied` is what the webview shows now; at 100 % the window is `innerWidth` wide, so the width at any zoom follows from it.
   const applied = useRef(DEFAULT_ZOOM);
-  const maxNow = () => maxZoomFor((window.innerWidth * applied.current) / 100);
+  const maxNow = () => maxZoomNow(window.innerWidth, applied.current);
   // TV mode zooms as far as the window allows (lib/tvMode.ts); the saved zoom comes back when it ends.
   // innerWidth/innerHeight drop the fraction (960 px at 90 % reads 1066 = 959.4 px), so add the lost CSS pixel back.
   const tvZoomNow = () => tvZoomFor(((window.innerWidth + 1) * applied.current) / 100, ((window.innerHeight + 1) * applied.current) / 100);

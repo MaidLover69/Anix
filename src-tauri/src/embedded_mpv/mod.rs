@@ -1249,6 +1249,8 @@ pub struct EngineStatus {
     pub running_engine: &'static str,
     /// This run started in safe mode (the page then reopens no earlier screen).
     pub safe_mode: bool,
+    /// This run was started with `--tv` (TV mode on whatever the setting says).
+    pub tv_mode: bool,
 }
 
 #[tauri::command]
@@ -1271,6 +1273,7 @@ pub async fn embedded_mpv_status() -> EngineStatus {
         selftest: state.selftest,
         running_engine: if available { "mpv" } else { "web" },
         safe_mode: crate::system::safe_mode::active(),
+        tv_mode: crate::system::tv_mode_asked(&std::env::args_os().collect::<Vec<_>>()),
     }
 }
 

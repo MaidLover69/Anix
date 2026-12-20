@@ -37,6 +37,8 @@ export interface EmbeddedMpvStatus {
   running_engine: 'mpv' | 'web';
   /** This run started in safe mode. */
   safe_mode: boolean;
+  /** This run was started with `--tv`: TV mode is on whatever the setting says. */
+  tv_mode: boolean;
 }
 
 export const MPV_STATUS_KEY = ['embeddedMpvStatus'] as const;

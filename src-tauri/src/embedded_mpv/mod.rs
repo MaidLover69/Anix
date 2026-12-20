@@ -1081,6 +1081,14 @@ fn start(app: &AppHandle) -> Result<(), String> {
         layer::attach(&window, lib, handle)?;
     }
     let _ = PLAYER.set(player);
+    // `attach` can run `gl_ready` (and so `switch_hwdec`) before the player is published above, which
+    // then skips the live change; apply whatever was chosen meanwhile.
+    let chosen = HWDEC.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if chosen != hwdec {
+        if let Some(Err(e)) = PLAYER.get().map(|p| p.set("hwdec", &chosen)) {
+            tracing::warn!("hwdec could not be set to {}: {}", chosen, e);
+        }
+    }
     let app = app.clone();
     std::thread::Builder::new()
         .name("embedded-mpv-events".into())

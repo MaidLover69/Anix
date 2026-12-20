@@ -1457,3 +1457,67 @@ async fn drive_reads_the_state_again_after_letting_go_of_the_lock() {
     assert_eq!(probe.searches(Category::Sub), 0);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// Records which notifications were already on screen when an extension was asked.
+struct OrderProbe {
+    display: Arc<FakeDisplay>,
+    seen_at_probe: Mutex<Vec<Vec<String>>>,
+}
+
+#[async_trait]
+impl ReleaseProbe for OrderProbe {
+    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[Category]) -> Vec<(Category, Option<Hit>)> {
+        let titles = self.display.shown().into_iter().map(|(title, _)| title).collect();
+        self.seen_at_probe.lock().unwrap().push(titles);
+        tracks.iter().map(|t| (t.clone(), None)).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_due_reminder_is_shown_before_the_extensions_are_asked() {
+    english_ui();
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = Arc::new(FakeDisplay::default());
+    let probe = Arc::new(OrderProbe { display: display.clone(), seen_at_probe: Mutex::default() });
+
+    // Show A aired 20 minutes ago (a check is due); show B airs in 5 minutes with a 10-minute reminder.
+    set_bell(&pool, SHOW_A, true, T - 5000).await;
+    set_bell(&pool, SHOW_B, true, T - 5000).await;
+    anix_lib::reminders::set_lead_minutes(&pool, SHOW_B, 10).await.unwrap();
+    schedule.set(vec![airing(SHOW_A, 1, T - 1200), airing(SHOW_B, 2, T + 300)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: probe.clone(),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+
+    notifier.step(&pool, &schedule, display.as_ref(), true, T).await;
+
+    let seen = probe.seen_at_probe.lock().unwrap().clone();
+    assert!(!seen.is_empty(), "the extensions were asked");
+    assert!(seen.iter().all(|titles| titles.contains(&format!("Show {}", SHOW_B))), "reminder first: {:?}", seen);
+    let reminders = display.shown().into_iter().filter(|(t, _)| *t == format!("Show {}", SHOW_B)).count();
+    assert_eq!(reminders, 1);
+}
+
+#[tokio::test]
+async fn old_notified_episodes_are_pruned_and_recent_ones_kept() {
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    set_bell(&pool, SHOW_A, true, T - 1000).await;
+    let day = 24 * HOUR;
+    db::record_notified_episode(&pool, SHOW_A, 1, T - 100 * day, T - 100 * day, true).await.unwrap();
+    db::record_notified_episode(&pool, SHOW_A, 2, T - 89 * day, T - 89 * day, true).await.unwrap();
+    db::record_notified_episode(&pool, SHOW_A, 3, T - day, T - day, true).await.unwrap();
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+
+    notifier.step(&pool, &schedule, &display, true, T).await;
+
+    assert_eq!(recorded(&pool, SHOW_A, 1).await, None);
+    assert!(recorded(&pool, SHOW_A, 2).await.is_some());
+    assert!(recorded(&pool, SHOW_A, 3).await.is_some());
+    assert!(display.shown().is_empty());
+}

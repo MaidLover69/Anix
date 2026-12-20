@@ -70,6 +70,11 @@ pub const RATE_LIMIT_MAX_S: i64 = 3600;
 const STORAGE_RETRY_S: i64 = 60;
 /// While notifications are switched off, the time of the last check is saved this often.
 const SILENCE_SAVE_EVERY_S: i64 = 10 * 60;
+/// Longest a step spends asking extensions about releases.
+const PROBE_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
+/// Notified-episode rows older than this (by air time) are removed, at most every `PRUNE_EVERY_S`.
+const NOTIFIED_KEEP_S: i64 = 90 * 24 * 3600;
+const PRUNE_EVERY_S: i64 = 24 * 3600;
 const SILENCED_UNTIL_KEY: &str = "silenced_until";
 
 const IDS_PER_REQUEST: usize = 50;
@@ -447,6 +452,7 @@ pub struct Notifier {
     next_fetch_allowed_at: i64,
     failures: u32,
     storage_failing: bool,
+    pruned_at: i64,
     /// Without it, nothing is asked of the extensions.
     checks: Option<ReleaseChecks>,
 }
@@ -555,12 +561,15 @@ impl Notifier {
         }
 
         let mut wake_at = plan.wake_at;
-        if let Some(at) = self.run_release_checks(pool, sink, &bells, now).await? {
-            wake_at = wake_at.min(at.max(now));
-        }
+        // Reminders go before the (possibly slow) extension probes, so a probe never makes a
+        // reminder late enough to be dropped.
         if let Some(at) = self.run_reminders(pool, sink, &bells, now).await? {
             wake_at = wake_at.min(at.max(now));
         }
+        if let Some(at) = self.run_release_checks(pool, sink, &bells, now).await? {
+            wake_at = wake_at.min(at.max(now));
+        }
+        self.prune_if_due(pool, now).await;
         Ok(StepOutcome { wake_at, watching: true })
     }
 
@@ -626,6 +635,7 @@ impl Notifier {
         let bell_of = |media_id: i64| bells.iter().find(|b| b.media_id == media_id);
 
         // Both tracks of an episode are looked for in one search, which lists each provider once.
+        let started = std::time::Instant::now();
         let mut episodes: Vec<(i64, i32)> = plan.check.iter().map(|r| (r.media_id, r.episode)).collect();
         episodes.dedup();
         for (media_id, episode) in episodes {
@@ -633,7 +643,11 @@ impl Notifier {
             let due: Vec<&release_check::CheckRow> =
                 plan.check.iter().filter(|r| r.media_id == media_id && r.episode == episode).collect();
             let tracks: Vec<Category> = due.iter().map(|r| r.track.clone()).collect();
-            let found = checks.probe.find(bell, episode, &tracks).await;
+            // Rows not asked about stay pending and are due again at the next step.
+            let Some(left) = PROBE_BUDGET.checked_sub(started.elapsed()) else { break };
+            let Ok(found) = tokio::time::timeout(left, checks.probe.find(bell, episode, &tracks)).await else {
+                break;
+            };
             for row in due {
                 release_check::note_check(pool, row, now).await?;
                 let hit = found.iter().find(|(track, _)| *track == row.track).and_then(|(_, hit)| hit.as_ref());
@@ -695,6 +709,19 @@ impl Notifier {
             notified: &self.notified,
             next_fetch_allowed_at: self.next_fetch_allowed_at,
         })
+    }
+
+    /// Removes `notified_episodes` rows of episodes that aired long ago, at most every
+    /// `PRUNE_EVERY_S`. The schedule never lists such episodes, so none can be announced again.
+    async fn prune_if_due(&mut self, pool: &SqlitePool, now: i64) {
+        if self.pruned_at != 0 && (now - self.pruned_at).abs() < PRUNE_EVERY_S {
+            return;
+        }
+        self.pruned_at = now;
+        let cutoff = now - NOTIFIED_KEEP_S;
+        if let Err(e) = sqlx::query("DELETE FROM notified_episodes WHERE airing_at < ?1").bind(cutoff).execute(pool).await {
+            warn!("Could not prune old notified episodes: {}", e);
+        }
     }
 
     async fn refresh(&mut self, source: &dyn ScheduleSource, bells: &[Bell], now: i64) {

@@ -2433,5 +2433,10 @@
   "downloads.pausedNote": "Pausiert: Es startet kein neuer Download.",
   "downloads.openFolder": "Ordner öffnen",
   "downloads.openFolderFor": "Ordner von {name} öffnen",
-  "downloads.couldNotOpenFolder": "Der Ordner konnte nicht geöffnet werden"
+  "downloads.couldNotOpenFolder": "Der Ordner konnte nicht geöffnet werden",
+  "settingsReset.button": "Diesen Bereich zurücksetzen",
+  "settingsReset.title": "{section} zurücksetzen?",
+  "settingsReset.body": "Die Einstellungen dieses Bereichs kehren zu den Standardwerten zurück. Konten, Plugins, Bibliothek und Downloads bleiben unberührt.",
+  "settingsReset.confirm": "Zurücksetzen",
+  "settingsReset.done": "{section} zurückgesetzt"
 }

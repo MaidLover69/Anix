@@ -2433,5 +2433,10 @@
   "downloads.pausedNote": "Paused: no new download starts.",
   "downloads.openFolder": "Open folder",
   "downloads.openFolderFor": "Open the folder of {name}",
-  "downloads.couldNotOpenFolder": "Could not open the folder"
+  "downloads.couldNotOpenFolder": "Could not open the folder",
+  "settingsReset.button": "Reset this section",
+  "settingsReset.title": "Reset {section}?",
+  "settingsReset.body": "The settings in this section go back to their defaults. Your accounts, plugins, library and downloads are not touched.",
+  "settingsReset.confirm": "Reset",
+  "settingsReset.done": "{section} reset to defaults"
 }

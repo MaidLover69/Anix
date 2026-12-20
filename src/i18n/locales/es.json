@@ -2521,5 +2521,10 @@
   "downloads.pausedNote": "En pausa: no empieza ninguna descarga nueva.",
   "downloads.openFolder": "Abrir carpeta",
   "downloads.openFolderFor": "Abrir la carpeta de {name}",
-  "downloads.couldNotOpenFolder": "No se pudo abrir la carpeta"
+  "downloads.couldNotOpenFolder": "No se pudo abrir la carpeta",
+  "settingsReset.button": "Restablecer esta sección",
+  "settingsReset.title": "¿Restablecer {section}?",
+  "settingsReset.body": "Los ajustes de esta sección vuelven a sus valores predeterminados. Tus cuentas, plugins, biblioteca y descargas no se tocan.",
+  "settingsReset.confirm": "Restablecer",
+  "settingsReset.done": "{section} restablecido"
 }

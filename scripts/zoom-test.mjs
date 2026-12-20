@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { maxZoomFor, stepZoom, effectiveZoom, parseZoom } from '../src/lib/zoom.ts';
+import { maxZoomFor, maxZoomNow, stepZoom, effectiveZoom, parseZoom } from '../src/lib/zoom.ts';
 import { nextPollMs, pollBudgetMs } from '../src/lib/thumbPoll.ts';
 import { tvModeActive, tvZoomFor, pickSpatial } from '../src/lib/tvMode.ts';
 
@@ -10,6 +10,9 @@ assert.equal(maxZoomFor(1200), 125);
 assert.equal(maxZoomFor(1440), 150);
 assert.equal(maxZoomFor(3000), 150);
 assert.equal(maxZoomFor(700), 80);
+assert.equal(maxZoomNow(1066, 90), 100, '960 px window at 90 %: innerWidth lost the fraction');
+assert.equal(maxZoomFor((1066 * 90) / 100), 90, 'without the pixel it sticks at 90');
+assert.equal(maxZoomNow(960, 100), 100);
 assert.equal(stepZoom(100, 1, 100), 100);
 assert.equal(stepZoom(100, 1, 125), 110);
 assert.equal(stepZoom(150, 1), 150);

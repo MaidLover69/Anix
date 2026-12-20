@@ -24,6 +24,7 @@ import { PlaylistCollage } from './PlaylistCollage';
 import { MemeFrame } from '../meme/Meme';
 import { SmartCollectionResults } from './SmartCollectionResults';
 import { t, tn } from '../../i18n';
+import { BrowseAnimeButton } from './BrowseAnimeButton';
 
 type ExternalPlayer = 'mpv' | 'vlc';
 
@@ -402,6 +403,7 @@ export const PlaylistDetail: React.FC<PlaylistDetailProps> = ({ playlist, onBack
           icon={<ListVideo className="w-8 h-8" aria-hidden="true" />}
           title={t('playlistDetail.empty')}
           description={t('playlistDetail.emptyHint')}
+        action={<BrowseAnimeButton />}
         />
       ) : (
         <ol className="flex flex-col gap-2">

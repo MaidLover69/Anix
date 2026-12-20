@@ -19,6 +19,9 @@ export function maxZoomFor(deviceWidth: number): number {
   return fits.length ? fits[fits.length - 1] : ZOOM_STEPS[0];
 }
 
+/** `maxZoomFor` from what the webview reports: `innerWidth` drops the fraction (960 px at 90 % reads 1066 = 959.4 px), so the lost pixel is added back. */
+export const maxZoomNow = (innerWidth: number, appliedPercent: number): number => maxZoomFor(((innerWidth + 1) * appliedPercent) / 100);
+
 /** The next step up (1) or down (-1) from `percent`, staying inside the range and below `max`. */
 export function stepZoom(percent: number, direction: 1 | -1, max: number = ZOOM_STEPS[ZOOM_STEPS.length - 1]): number {
   const next = direction > 0 ? ZOOM_STEPS.find((s) => s > percent && s <= max) : [...ZOOM_STEPS].reverse().find((s) => s < percent);

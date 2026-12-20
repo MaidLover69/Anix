@@ -2521,5 +2521,10 @@
   "downloads.pausedNote": "En pause : aucun nouveau téléchargement ne démarre.",
   "downloads.openFolder": "Ouvrir le dossier",
   "downloads.openFolderFor": "Ouvrir le dossier de {name}",
-  "downloads.couldNotOpenFolder": "Impossible d’ouvrir le dossier"
+  "downloads.couldNotOpenFolder": "Impossible d’ouvrir le dossier",
+  "settingsReset.button": "Réinitialiser cette section",
+  "settingsReset.title": "Réinitialiser {section} ?",
+  "settingsReset.body": "Les réglages de cette section reviennent à leurs valeurs par défaut. Vos comptes, plugins, bibliothèque et téléchargements ne sont pas modifiés.",
+  "settingsReset.confirm": "Réinitialiser",
+  "settingsReset.done": "{section} réinitialisé"
 }

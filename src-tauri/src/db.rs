@@ -164,6 +164,10 @@ pub async fn init_db_at(db_path: &Path) -> Result<SqlitePool, AppError> {
     if let Err(e) = merge_stand_in_ids(&pool).await {
         warn!("could not merge stand-in ids: {}", e);
     }
+    // Refreshes the planner's statistics where they are stale; cheap, and once per start is enough.
+    if let Err(e) = sqlx::query("PRAGMA optimize").execute(&pool).await {
+        warn!("PRAGMA optimize failed: {}", e);
+    }
 
     Ok(pool)
 }
@@ -387,6 +391,13 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), AppError> {
         .execute(&mut *tx)
         .await?;
     sqlx::query("CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status, created_at)")
+        .execute(&mut *tx)
+        .await?;
+    // The watched list (newest first) and the unread-notice count read only these rows.
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_history_completed ON watch_history(updated_at DESC) WHERE completed = 1")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_notices_unread ON notices(id) WHERE read = 0")
         .execute(&mut *tx)
         .await?;
 

@@ -128,7 +128,7 @@ export const NotifyBell: React.FC<NotifyBellProps> = ({
                 'rounded-md bg-black/70 transition-[opacity,background-color] hover:bg-black/90',
                 enabled
                   ? 'text-accent-300'
-                  : 'text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100',
+                  : 'tv-reveal text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100',
               ]
             : [
                 'rounded-md transition-colors active:opacity-80 disabled:opacity-40',

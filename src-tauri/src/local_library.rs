@@ -797,12 +797,22 @@ pub async fn save_match(pool: &SqlitePool, m: &SeriesMatch) -> Result<(), AppErr
 }
 
 /// Stores a match a search found, unless the user confirmed one for the series meanwhile.
-/// Returns the match that is stored afterwards (the confirmed one when it was kept).
-pub async fn save_found_match(pool: &SqlitePool, m: &SeriesMatch) -> Result<SeriesMatch, AppError> {
+/// A confirmed match keeps its status and media; with `refresh_candidates` (a search the user
+/// asked for) only its candidate list is replaced by the fresh results.
+/// Returns the match that is stored afterwards.
+pub async fn save_found_match(pool: &SqlitePool, m: &SeriesMatch, refresh_candidates: bool) -> Result<SeriesMatch, AppError> {
     let confirmed: Option<String> =
         sqlx::query_scalar("SELECT status FROM local_library_matches WHERE series_key = ?1").bind(&m.key).fetch_optional(pool).await?;
     if confirmed.as_deref().map(status_from) == Some(MatchStatus::Confirmed) {
-        if let Some(kept) = load_matches(pool, std::slice::from_ref(&m.key)).await?.remove(&m.key) {
+        if let Some(mut kept) = load_matches(pool, std::slice::from_ref(&m.key)).await?.remove(&m.key) {
+            if refresh_candidates {
+                sqlx::query("UPDATE local_library_matches SET candidates_json = ?2 WHERE series_key = ?1")
+                    .bind(&m.key)
+                    .bind(serde_json::to_string(&m.candidates)?)
+                    .execute(pool)
+                    .await?;
+                kept.candidates = m.candidates.clone();
+            }
             return Ok(kept);
         }
     }

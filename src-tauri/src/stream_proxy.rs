@@ -114,6 +114,8 @@ impl UpstreamParams {
                 set(&name, value);
             }
         }
+        // An empty Origin from the extension means "send none" (a Referer alone is enough).
+        headers.retain(|(n, v)| !(n.eq_ignore_ascii_case("origin") && v.is_empty()));
         headers
     }
 }

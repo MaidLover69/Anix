@@ -95,6 +95,10 @@ pub fn stream_header_map(stream: &StreamItem) -> HeaderMap {
             map.insert(ORIGIN, value);
         }
     }
+    // An empty Origin from the extension means "send none" (a Referer alone is enough).
+    if map.get(ORIGIN).is_some_and(|v| v.is_empty()) {
+        map.remove(ORIGIN);
+    }
     map
 }
 

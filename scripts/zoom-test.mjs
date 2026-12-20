@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { maxZoomFor, maxZoomNow, stepZoom, effectiveZoom, parseZoom } from '../src/lib/zoom.ts';
 import { nextPollMs, pollBudgetMs } from '../src/lib/thumbPoll.ts';
 import { tvModeActive, tvZoomFor, pickSpatial } from '../src/lib/tvMode.ts';
+import { inputKeepsArrow, sliderKeepsArrow, backAction } from '../src/lib/tvKeys.ts';
 
 // The layout stays at least 960 CSS px wide.
 assert.equal(maxZoomFor(960), 100);
@@ -102,5 +103,26 @@ assert.equal(pickSpatial(box(10, 200), [subButton], 'left', true), -1);
 assert.equal(pickSpatial(box(100, 200), [subButton], 'left'), 0, 'without the limit a control up-left counts');
 assert.equal(pickSpatial(box(100, 200), [subButton], 'left', true), -1);
 assert.equal(pickSpatial(grid[0], all, 'right', true), 1);
+
+// TV mode keys: a single-line field lets Up / Down out; one with suggestions, a number or a multi-line one keeps them.
+assert.equal(inputKeepsArrow('search', 'down', false), false);
+assert.equal(inputKeepsArrow('text', 'up', false), false);
+assert.equal(inputKeepsArrow('text', 'left', false), true, 'Left / Right still move the caret');
+assert.equal(inputKeepsArrow('text', 'down', true), true, 'a combobox picks with Down');
+assert.equal(inputKeepsArrow('number', 'up', false), true);
+assert.equal(inputKeepsArrow('checkbox', 'right', false), false);
+// Player sliders: the seek bar seeks with Left / Right, the bar's volume uses Up / Down, a side panel's slider Left / Right.
+assert.equal(sliderKeepsArrow('seek', 'left'), true);
+assert.equal(sliderKeepsArrow('seek', 'down'), false);
+assert.equal(sliderKeepsArrow('bar', 'up'), true);
+assert.equal(sliderKeepsArrow('bar', 'right'), false);
+assert.equal(sliderKeepsArrow('panel', 'right'), true);
+assert.equal(sliderKeepsArrow('panel', 'down'), false);
+// Esc / Back: one step back per press, an empty field is left, a field with text keeps its Esc.
+assert.equal(backAction({ repeat: false, field: 'none', busy: false }), 'back');
+assert.equal(backAction({ repeat: true, field: 'none', busy: false }), null, 'a held key does not keep going back');
+assert.equal(backAction({ repeat: false, field: 'empty', busy: false }), 'blur');
+assert.equal(backAction({ repeat: false, field: 'filled', busy: false }), null);
+assert.equal(backAction({ repeat: false, field: 'none', busy: true }), null);
 
 console.log('zoom-test ok');

@@ -11,6 +11,7 @@ import { pickSpatial, type Box, type Direction } from './tvMode';
 import { lookupAction, TV_ACTIONS } from './shortcuts';
 import { goBack } from '../stores/tabsStore';
 import { prefersLessMotion } from './motion';
+import { backAction, BUTTON_INPUTS, inputKeepsArrow, sliderKeepsArrow } from './tvKeys';
 
 const FOCUSABLE = [
   'a[href]',
@@ -26,8 +27,6 @@ const FOCUSABLE = [
 /** Containers and controls that move with the arrow keys themselves. */
 const OWN_ARROWS =
   'textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="spinbutton"], [role="combobox"], [role="listbox"], [role="menu"], [role="menubar"], [role="grid"], [role="tree"], [role="radiogroup"]';
-/** Inputs the arrows do nothing in (a text field moves its caret, a radio its choice). */
-const BUTTON_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'image', 'file', 'color']);
 /** Side by side choices whose Up / Down would change the value (or open the list) instead of leaving them. */
 const ROW_CONTROLS = '[role="radiogroup"], [role="tablist"], [role="slider"], [aria-haspopup="listbox"][aria-expanded="false"]';
 const PLAYER_ROOT = '[data-player-root]';
@@ -43,13 +42,20 @@ const actionOf = (e: KeyboardEvent): string | undefined => {
   return lookupAction(TV_ACTIONS, e, {})?.id;
 };
 
-function usesArrows(el: Element): boolean {
-  if (el instanceof HTMLInputElement) return !BUTTON_INPUTS.has(el.type);
+function usesArrows(el: Element, direction: Direction): boolean {
+  if (el instanceof HTMLInputElement) return inputKeepsArrow(el.type, direction, el.list !== null || el.getAttribute('role') === 'combobox');
   return el.closest(OWN_ARROWS) !== null;
 }
 
 const isTextEntry = (el: Element) =>
   (el instanceof HTMLInputElement && !BUTTON_INPUTS.has(el.type)) || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
+
+/** Whether `el` is a text field, and whether it holds text. */
+function fieldOf(el: Element): 'none' | 'empty' | 'filled' {
+  if (!isTextEntry(el)) return 'none';
+  const text = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.textContent;
+  return text ? 'filled' : 'empty';
+}
 
 /** Where the focus may go: the front dialog if one is open, else the page. */
 function scopeOf(from: Element | null): Element | Document {
@@ -117,9 +123,10 @@ function takesFirst(target: Element, direction: Direction): boolean {
   const vertical = direction === 'up' || direction === 'down';
   const player = target.closest(PLAYER_ROOT);
   if (player && target !== player && target.matches(PLAYER_CONTROL) && !target.closest('[role="menu"], [role="listbox"], [role="radiogroup"], [role="tablist"]')) {
-    // The seek bar keeps Left / Right (seek); the player's other sliders (volume) keep Up / Down,
-    // so Left / Right walk past them to the buttons beyond.
-    if (target.matches('[role="slider"]') && vertical === (target !== seekBarIn(player))) return false;
+    if (target.matches('[role="slider"]')) {
+      const kind = target === seekBarIn(player) ? 'seek' : target.closest('[data-player-bar]') ? 'bar' : 'panel';
+      if (sliderKeepsArrow(kind, direction)) return false;
+    }
     move(target, direction, player);
     return true; // even at the edge: an arrow on a control never seeks behind the user's back
   }
@@ -129,8 +136,9 @@ function takesFirst(target: Element, direction: Direction): boolean {
     return true;
   }
   // Beside a playing video the player answers arrows from anywhere on the page; a control of the
-  // page that holds the focus moves on instead (the video itself, or no focus, still seeks).
-  if (player || target === document.body || usesArrows(target) || !document.querySelector(`.ui-app ${PLAYER_ROOT}`)) return false;
+  // page that holds the focus moves on instead (the video itself, or no focus, still seeks). Title-bar
+  // tabs keep Left / Right to move between themselves.
+  if (player || target === document.body || usesArrows(target, direction) || target.closest('[role="tablist"]') || !document.querySelector(`.ui-app ${PLAYER_ROOT}`)) return false;
   move(target, direction, scopeOf(target));
   return true;
 }
@@ -149,13 +157,15 @@ function afterOthers(e: KeyboardEvent): void {
   const id = actionOf(e);
   const direction = id ? DIRECTION[id] : undefined;
   if (direction) {
-    if (usesArrows(target) || target.closest(PLAYER_ROOT)) return;
+    if (usesArrows(target, direction) || target.closest(PLAYER_ROOT)) return;
     const from = target === document.body ? null : target;
     if (move(from, direction, scopeOf(from))) e.preventDefault();
   } else if (id === 'tv.back') {
-    if (isTextEntry(target) || target.closest(PLAYER_ROOT) || document.querySelector(OPEN_LAYER)) return;
+    const action = backAction({ repeat: e.repeat, field: fieldOf(target), busy: target.closest(PLAYER_ROOT) !== null || document.querySelector(OPEN_LAYER) !== null });
+    if (!action) return;
     e.preventDefault();
-    goBack();
+    if (action === 'blur') (target as HTMLElement).blur();
+    else goBack();
   } else if (id === 'tv.controls') {
     // Enter on the video (no skip countdown took it): show the controls with the seek bar focused.
     if (target.closest(PLAYER_CONTROL)) return;

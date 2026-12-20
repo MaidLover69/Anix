@@ -65,3 +65,19 @@ async fn selecting_every_element_of_a_big_page_is_fast() {
     assert_eq!(count, json!(150_000 + 3));
     assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_dub_search_is_reported_when_nothing_else_was_found() {
+    use anix_lib::models::AnimeQuery;
+    use anix_lib::plugins::provider::{PluginProvider, ProviderSettings};
+    use anix_lib::providers::AnimeProvider;
+    let source = r#"class Provider {
+        getSettings() { return { episodeServers: ['a'], supportsDub: true }; }
+        async search(opts) { if (opts.dub) throw new Error('blocked by a check'); return []; }
+    }"#;
+    let settings = ProviderSettings { episode_servers: vec!["a".into()], supports_dub: true };
+    let provider = PluginProvider::new("dubonly", plugin_support::runtime("dubonly", source), settings, "1");
+    let query = AnimeQuery::new(1, None, Some("Made Up Title"));
+    let result = provider.get_episodes(&query).await;
+    assert!(result.is_err(), "an empty list would hide the failure: {:?}", result.map(|d| d.sub.len()));
+}

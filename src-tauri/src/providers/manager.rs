@@ -4,6 +4,7 @@ use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{check_proxied_target, check_public_url, public_http_client, public_no_redirect_client};
 use crate::error::AppError;
 use crate::providers::resolution::{order_streams, prefer_variant, variant_of, wanted_height, VariantPref, HOLD_UNTIL, VARIANT, WANTED};
+use crate::providers::matching::continuous_offset;
 use crate::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
 use crate::providers::common::{fmt_ep, is_hls_url, with_session_allowance, SESSION_LOOKUP_ALLOWANCE};
 use crate::providers::languages::{plan_tiers, prefer_subtitles, served_language, LanguagePrefs, Languages, Tier};
@@ -873,7 +874,14 @@ impl Inner {
                 Category::Sub => &data.sub,
                 Category::Dub => &data.dub,
             };
-            list.iter().find(|ep| (ep.number - number).abs() < 0.01).cloned()
+            let find = |wanted: f64| list.iter().find(|ep| (ep.number - wanted).abs() < 0.01).cloned();
+            // Continuous numbering (season 3 episode 12 listed as 60) is recognised by the list's
+            // shape, and then the shifted number is the only right one.
+            let numbers: Vec<f64> = list.iter().map(|ep| ep.number).collect();
+            match (continuous_offset(&numbers, query.episodes), query.episodes) {
+                (Some(offset), Some(total)) if number >= 1.0 && number <= f64::from(total) => find(number + offset),
+                _ => find(number),
+            }
         };
 
         let mut cached = self.episodes(provider, query, None, access).await?;

@@ -634,21 +634,25 @@ impl AnimeProvider for PluginProvider {
             }
         };
         let (sub_series, dub_series) = tokio::join!(self.find_series(query, false, access), find_dub);
-        let dub_series = match dub_series {
+        let mut errors = Vec::new();
+        let mut keep = |kind: &str, result: Result<Option<String>, AppError>| match result {
             Ok(series) => series,
             Err(error) => {
-                tracing::warn!("plugin {}: dub search failed: {}", self.id, error.reason());
+                tracing::warn!("plugin {}: {} search failed: {}", self.id, kind, error.reason());
+                errors.push(error);
                 None
             }
         };
-        let sub_series = match sub_series {
-            Ok(series) => series,
-            Err(error) if dub_series.is_none() => return Err(error),
-            Err(error) => {
-                tracing::warn!("plugin {}: sub search failed: {}", self.id, error.reason());
-                None
-            }
-        };
+        let dub_series = keep("dub", dub_series);
+        let sub_series = keep("sub", sub_series);
+        // Nothing found and a search failed: show the failure (a Verify prompt first), not "0 episodes".
+        if sub_series.is_none() && dub_series.is_none() && !errors.is_empty() {
+            let at = errors
+                .iter()
+                .position(|e| matches!(e, AppError::VerificationRequired { .. }))
+                .unwrap_or(0);
+            return Err(errors.swap_remove(at));
+        }
 
         let mut data = ProviderData::empty(self.id);
         match (sub_series, dub_series) {

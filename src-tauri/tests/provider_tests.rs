@@ -149,3 +149,20 @@ async fn a_manager_without_plugins_has_nothing_to_offer_and_says_so() {
         .unwrap_err();
     assert_eq!(error.to_string(), NO_PLUGIN_MESSAGE);
 }
+
+// ------------------------------------------------ continuous season numbering
+
+#[test]
+fn continuous_numbering_is_found_by_shape() {
+    use anix_lib::providers::matching::continuous_offset;
+    let list: Vec<f64> = (49..=60).map(f64::from).collect();
+    assert_eq!(continuous_offset(&list, Some(12)), Some(48.0));
+    // Normal list: starts at 1.
+    let normal: Vec<f64> = (1..=12).map(f64::from).collect();
+    assert_eq!(continuous_offset(&normal, Some(12)), None);
+    // Unknown episode count: never shifted.
+    assert_eq!(continuous_offset(&list, None), None);
+    // A recent-episodes window of a long show does not span the season's count.
+    let window: Vec<f64> = (1100..=1110).map(f64::from).collect();
+    assert_eq!(continuous_offset(&window, Some(24)), None);
+}

@@ -608,6 +608,30 @@ pub async fn comick_hid(ctx: &Context<'_>, anilist_id: i32, id_mal: Option<i32>)
     Ok(None)
 }
 
+/// Writes `write` to the Comick copy of an anime (AniList id > 0). `Ok(Some(reason))` when
+/// there is nowhere to write it: no write access, or Comick has no such title.
+async fn write_to_comick(
+    ctx: &Context<'_>,
+    anilist_id: i32,
+    id_mal: Option<i32>,
+    write: &ComickWrite,
+) -> Result<Option<SkipReason>, AppError> {
+    let scope = ctx.store.comick().and_then(|session| session.scope);
+    if !comick::scope_allows_writes(scope.as_deref()) {
+        return Ok(Some(SkipReason::NoWriteAccess));
+    }
+    let Some(hid) = comick_hid(ctx, anilist_id, id_mal.filter(|mal_id| *mal_id > 0)).await? else {
+        return Ok(Some(SkipReason::NoComickTitle));
+    };
+    session::with_comick(ctx, |token| {
+        let hid = hid.clone();
+        let write = write.clone();
+        async move { ctx.comick.put_entry(&token, &hid, &write).await }
+    })
+    .await?;
+    Ok(None)
+}
+
 async fn push_to_comick(
     ctx: &Context<'_>,
     item: &PendingSync,
@@ -933,7 +957,23 @@ async fn push_status(
             .await?;
             Ok(true)
         }
-        // Comick and stand-ins on AniList: statuses stay local there.
+        Service::Comick if id > 0 => {
+            let id_mal = match cache.get(&id) {
+                Some(known) => known.clone(),
+                None => {
+                    let fetched = ctx.anilist.list_context(None, id).await?;
+                    cache.insert(id, fetched.clone());
+                    fetched
+                }
+            }
+            .and_then(|media| media.id_mal);
+            let write = ComickWrite {
+                status: Some(comick::comick_status(status)),
+                progress: None,
+            };
+            Ok(write_to_comick(ctx, id, id_mal, &write).await?.is_none())
+        }
+        // Stand-ins on AniList: statuses stay local there.
         _ => Ok(false),
     }
 }
@@ -942,7 +982,7 @@ async fn push_status(
 /// sent once every connected list took it (or has nowhere to put it); one that cannot be sent
 /// for now stays unsynced for the next drain.
 async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut DrainReport) {
-    let connected: Vec<Service> = [Service::AniList, Service::Mal]
+    let connected: Vec<Service> = [Service::AniList, Service::Mal, Service::Comick]
         .into_iter()
         .filter(|service| ctx.store.is_connected(*service))
         .collect();
@@ -1135,10 +1175,22 @@ pub enum MalMirror {
     Failed { message: String },
 }
 
+/// What happened to the Comick copy of an entry edited in the AniList tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ComickMirror {
+    NotConnected,
+    NoWriteAccess,
+    NoTitle,
+    Saved,
+    Failed { message: String },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SavedEntry {
     pub entry: MediaListEntry,
     pub mal: MalMirror,
+    pub comick: ComickMirror,
 }
 
 /// Saves the status and progress the user chose for one anime to AniList and, when
@@ -1211,5 +1263,30 @@ pub async fn save_entry(
         MalMirror::NoMalId
     };
 
-    Ok(SavedEntry { entry, mal })
+    let comick = if !ctx.store.is_connected(Service::Comick) {
+        ComickMirror::NotConnected
+    } else {
+        let write = ComickWrite {
+            status: status.as_deref().map(comick::comick_status),
+            progress: progress.map(|value| ComickProgress { number: Some(value.to_string()) }),
+        };
+        match write_to_comick(ctx, media_id, media.id_mal, &write).await {
+            Ok(None) => {
+                if let Err(e) = forget_progress(ctx.pool, Service::Comick, media_id).await {
+                    tracing::warn!("could not clear queued Comick progress: {}", e);
+                }
+                ComickMirror::Saved
+            }
+            Ok(Some(SkipReason::NoWriteAccess)) => ComickMirror::NoWriteAccess,
+            Ok(Some(_)) => ComickMirror::NoTitle,
+            Err(e) => {
+                tracing::warn!("Comick copy of anime {} not saved: {}", media_id, e);
+                ComickMirror::Failed {
+                    message: session::error_message(Service::Comick, true, &e),
+                }
+            }
+        }
+    };
+
+    Ok(SavedEntry { entry, mal, comick })
 }

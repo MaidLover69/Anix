@@ -7,9 +7,9 @@ use anix_lib::accounts;
 
 use accounts::oauth::Service;
 use accounts::session::Notice;
-use accounts::store::Profile;
+use accounts::store::{ComickTokenSet, Profile};
 use accounts::sync::{
-    self, anilist_status_from_mal, mal_status, plan_progress_update, whole_episode, MalMirror,
+    self, anilist_status_from_mal, ComickMirror, mal_status, plan_progress_update, whole_episode, MalMirror,
     PendingKind, ProgressUpdate, SkipReason, MAX_ATTEMPTS,
 };
 use account_support::{closed_address, far_future, FakeServer, Recorded, World};
@@ -62,6 +62,8 @@ struct Remote {
     broken_body: Option<String>,
     /// One AniList id whose list saves are answered with this status.
     broken_for: Option<(i32, u16)>,
+    /// Comick writes received: (path, body). Comick writes go to the "show-hid" title.
+    comick_puts: Vec<(String, Value)>,
 }
 
 type Shared = Arc<Mutex<Remote>>;
@@ -137,6 +139,20 @@ fn respond(remote: &Shared, request: &Recorded) -> (u16, String) {
         };
     }
 
+    if request.url.starts_with("/comick/v1/titles") {
+        let hit = json!({ "hid": "show-hid", "title": "Show",
+            "external_ids": { "anilist": "100", "myanimelist": "5100", "mangabaka": null, "mangaupdates": null } });
+        return (200, json!({ "data": [hit] }).to_string());
+    }
+    if let Some(hid) = request.url.strip_prefix("/comick/v1/me/library/") {
+        if request.method == "PUT" {
+            remote.comick_puts.push((request.url.clone(), request.json()));
+            let body = json!({ "data": { "hid": hid, "title": "Show", "status": 1 } });
+            return (200, body.to_string());
+        }
+        return (404, r#"{"error":"not_found"}"#.to_string());
+    }
+
     if let Some(rest) = request.url.strip_prefix("/v2/anime/") {
         if let Some(status) = remote.mal_broken {
             return (status, r#"{"error":"broken","message":"MAL is down"}"#.to_string());
@@ -189,6 +205,20 @@ fn anilist_entry(remote: &Shared, id: i32) -> Option<(String, i32)> {
 
 fn mal_entry(remote: &Shared, id: i32) -> Option<(String, i32)> {
     remote.lock().unwrap().anime[&id].mal_entry.clone().map(|(status, watched, _)| (status, watched))
+}
+
+fn connect_comick(world: &World) {
+    let tokens = ComickTokenSet {
+        access_token: "ck-access",
+        refresh_token: Some("ck-refresh"),
+        expires_at: far_future(),
+        scope: Some("library:read library:write offline_access"),
+    };
+    world.store.save_comick(&tokens, "1234-uuid", "Reader", None).unwrap();
+}
+
+fn comick_puts(remote: &Shared) -> Vec<(String, Value)> {
+    remote.lock().unwrap().comick_puts.clone()
 }
 
 fn some(status: &str, progress: i32) -> Option<(String, i32)> {
@@ -919,6 +949,56 @@ async fn test_account_save_entry_reports_a_failed_mal_copy() {
     }
     assert!(world.store.is_connected(Service::Mal));
     assert_eq!(server.requests_to("/v2/").len(), 1);
+}
+
+#[tokio::test]
+async fn test_account_save_entry_mirrors_status_and_progress_to_comick() {
+    let (remote, server) = remote_with(vec![
+        (100, Anime::new(Some(5100), Some(12), "FINISHED").on_anilist("CURRENT", 9)),
+        (300, Anime::new(None, Some(12), "FINISHED").on_anilist("CURRENT", 9)),
+    ]);
+    let world = World::new(&server.base).await;
+    connect_anilist(&world);
+
+    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    assert_eq!(saved.comick, ComickMirror::NotConnected);
+    assert!(comick_puts(&remote).is_empty());
+
+    connect_comick(&world);
+    // Finding the Comick title is covered by the Comick tests; here it is already known.
+    sync::remember_comick_hid(&world.pool, 100, Some("show-hid")).await.unwrap();
+    sync::remember_comick_hid(&world.pool, 300, None).await.unwrap();
+    // A lowered progress goes through too: the edit is exactly what was asked for.
+    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    assert_eq!(saved.comick, ComickMirror::Saved);
+    assert_eq!(
+        comick_puts(&remote),
+        vec![("/comick/v1/me/library/show-hid".to_string(), json!({ "status": 3, "progress": { "number": "4" } }))]
+    );
+
+    // Comick has no title for this anime: reported, nothing written.
+    let saved = sync::save_entry(&world.ctx(), 300, Some("CURRENT".to_string()), Some(1)).await.unwrap();
+    assert_eq!(saved.comick, ComickMirror::NoTitle);
+    assert_eq!(comick_puts(&remote).len(), 1);
+}
+
+#[tokio::test]
+async fn test_account_chosen_status_is_pushed_to_comick() {
+    let (remote, server) = remote_with(vec![(100, Anime::new(Some(5100), Some(24), "FINISHED").on_anilist("CURRENT", 4))]);
+    let world = World::new(&server.base).await;
+    connect_anilist(&world);
+    connect_comick(&world);
+    sync::remember_comick_hid(&world.pool, 100, Some("show-hid")).await.unwrap();
+    db::add_to_watchlist(&world.pool, 100, "Show", None, None, None).await.unwrap();
+
+    sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
+    let report = sync::drain(&world.ctx()).await;
+    assert_eq!(report.failed, 0);
+    assert_eq!(
+        comick_puts(&remote),
+        vec![("/comick/v1/me/library/show-hid".to_string(), json!({ "status": 4 }))]
+    );
+    assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), true)));
 }
 
 // ---- List statuses ------------------------------------------------------------------------

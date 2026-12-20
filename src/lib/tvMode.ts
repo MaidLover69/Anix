@@ -44,33 +44,51 @@ const CROSS_GAP_WEIGHT = 2;
 /** Among items in line, the one whose centre is closest to the current one's wins. */
 const CROSS_CENTRE_WEIGHT = 0.25;
 
+/** Candidates this close to the nearest one ahead (or half the current control's size, if more) form the next row. */
+const ROW_BAND_MIN_PX = 8;
+
 /** How far apart two ranges are (0 when they overlap). */
 const rangeGap = (a1: number, a2: number, b1: number, b2: number) => Math.max(0, b1 - a2, a1 - b2);
 
 /**
  * The candidate the focus moves to from `from` for an arrow key, or -1 when none lies that way.
  * Geometry only (screen left is left, also in RTL): a candidate counts when its centre lies beyond
- * `from`'s centre in that direction; the nearest one ahead wins, favouring those in line with `from`.
+ * `from`'s centre in that direction. The nearest row (or column) ahead wins, and in it the control
+ * most in line with `from`, so Down in Settings reaches the next row's switch even when it sits
+ * further right; when that row's best is far off to the side (a rail's scroll button above the
+ * first poster), the best match overall wins instead. Candidates are in reading (DOM) order: from a
+ * control spanning several of the next row's items, the focus goes to the first of them.
+ * `inLineOnly` drops candidates entirely above or below (left of or right of) `from`.
  */
-export function pickSpatial(from: Box, candidates: readonly Box[], direction: Direction): number {
+export function pickSpatial(from: Box, candidates: readonly Box[], direction: Direction, inLineOnly = false): number {
   const horizontal = direction === 'left' || direction === 'right';
   const forward = direction === 'right' || direction === 'down';
   const centre = (b: Box) => (horizontal ? (b.left + b.right) / 2 : (b.top + b.bottom) / 2);
   const cross = (b: Box) => (horizontal ? (b.top + b.bottom) / 2 : (b.left + b.right) / 2);
-  let best = -1;
-  let bestScore = Infinity;
-  candidates.forEach((c, index) => {
-    const ahead = forward ? centre(c) - centre(from) : centre(from) - centre(c);
-    if (ahead <= 0) return;
-    const gap = horizontal
+  const ahead = candidates.flatMap((c, index) => {
+    if ((forward ? centre(c) - centre(from) : centre(from) - centre(c)) <= 0) return [];
+    const rawGap = horizontal
       ? forward ? c.left - from.right : from.left - c.right
       : forward ? c.top - from.bottom : from.top - c.bottom;
     const crossGap = horizontal ? rangeGap(from.top, from.bottom, c.top, c.bottom) : rangeGap(from.left, from.right, c.left, c.right);
-    const score = Math.max(0, gap) + CROSS_GAP_WEIGHT * crossGap + CROSS_CENTRE_WEIGHT * Math.abs(cross(c) - cross(from));
-    if (score < bestScore) {
-      bestScore = score;
-      best = index;
-    }
+    if (inLineOnly && crossGap > 0) return [];
+    // A control on top of `from` (a poster's watchlist button, its quick look) is reached going up or
+    // down, at no distance; left and right go past it to the next item of the row.
+    if (horizontal && rawGap < 0 && crossGap === 0) return [];
+    const gap = Math.max(0, rawGap);
+    const score = gap + CROSS_GAP_WEIGHT * crossGap + CROSS_CENTRE_WEIGHT * Math.abs(cross(c) - cross(from));
+    return [{ index, gap, crossGap, score }];
   });
-  return best;
+  if (ahead.length === 0) return -1;
+  const bestOf = (list: typeof ahead) => list.reduce((a, b) => (b.score < a.score ? b : a));
+  const overall = bestOf(ahead);
+  const band = Math.max(ROW_BAND_MIN_PX, (horizontal ? from.right - from.left : from.bottom - from.top) / 2);
+  const nearest = Math.min(...ahead.map((c) => c.gap));
+  const rowItems = ahead.filter((c) => c.gap <= nearest + band);
+  // A wide control over several of the row's items (a seek bar, a row's title) goes to the row's first one.
+  const crossSize = (b: Box) => (horizontal ? b.bottom - b.top : b.right - b.left);
+  const under = rowItems.filter((c) => c.crossGap === 0 && crossSize(candidates[c.index]) < crossSize(from));
+  if (under.length >= 2) return Math.min(...under.map((c) => c.index));
+  const row = bestOf(rowItems);
+  return row.crossGap <= 2 * Math.max(band, overall.gap) ? row.index : overall.index;
 }

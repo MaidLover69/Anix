@@ -31,6 +31,8 @@ const BUTTON_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'image',
 /** Side by side choices whose Up / Down would change the value (or open the list) instead of leaving them. */
 const ROW_CONTROLS = '[role="radiogroup"], [role="tablist"], [role="slider"], [aria-haspopup="listbox"][aria-expanded="false"]';
 const PLAYER_ROOT = '[data-player-root]';
+/** Parts of the screen the focus prefers to stay in. */
+const REGIONS = 'main, nav, aside, header, [role="dialog"], [role="toolbar"], [data-player-bar]';
 const PLAYER_CONTROL = 'button, a[href], [role="slider"]';
 const OPEN_LAYER = '[aria-modal="true"], [role="menu"], [role="dialog"]';
 
@@ -86,7 +88,20 @@ function move(from: Element | null, direction: Direction, scope: Element | Docum
     return true;
   }
   const boxes: Box[] = candidates.map((el) => el.getBoundingClientRect());
-  const index = pickSpatial(from.getBoundingClientRect(), boxes, direction);
+  const here = from.getBoundingClientRect();
+  // The nearest control in the same part of the screen first (the sidebar, the page, the title
+  // bar, a player bar), widening one part at a time: Down on a page's Back button goes into the page.
+  // Left and Right stay in line there, so Left from a row's first item reaches the sidebar beside
+  // it rather than a control further up the page.
+  const inLine = direction === 'left' || direction === 'right';
+  let index = -1;
+  for (let region = from.parentElement?.closest(REGIONS); region && index < 0; region = region.parentElement?.closest(REGIONS)) {
+    const inside = candidates.flatMap((el, i) => (region.contains(el) ? [i] : []));
+    const pick = pickSpatial(here, inside.map((i) => boxes[i]), direction, inLine);
+    if (pick >= 0) index = inside[pick];
+  }
+  if (index < 0 && inLine) index = pickSpatial(here, boxes, direction, true);
+  if (index < 0) index = pickSpatial(here, boxes, direction);
   if (index < 0) return false;
   focusOn(candidates[index]);
   return true;
@@ -94,28 +109,37 @@ function move(from: Element | null, direction: Direction, scope: Element | Docum
 
 /**
  * Keys TV mode handles before anyone else: arrows on the player's controls move between them
- * (on the video they still seek), and Up / Down leave a row of choices, a slider or a closed list
- * instead of changing it. True when the key was used.
+ * (on the video they still seek), Up / Down leave a row of choices, a slider or a closed list
+ * instead of changing it, and a page control next to the playing video keeps its arrows. True when
+ * the key was used.
  */
 function takesFirst(target: Element, direction: Direction): boolean {
   const vertical = direction === 'up' || direction === 'down';
   const player = target.closest(PLAYER_ROOT);
   if (player && target !== player && target.matches(PLAYER_CONTROL) && !target.closest('[role="menu"], [role="listbox"], [role="radiogroup"], [role="tablist"]')) {
-    // On a slider Left / Right keep their meaning (seek, volume).
-    if (!vertical && target.matches('[role="slider"]')) return false;
+    // The seek bar keeps Left / Right (seek); the player's other sliders (volume) keep Up / Down,
+    // so Left / Right walk past them to the buttons beyond.
+    if (target.matches('[role="slider"]') && vertical === (target !== seekBarIn(player))) return false;
     move(target, direction, player);
     return true; // even at the edge: an arrow on a control never seeks behind the user's back
   }
   const row = target.closest(ROW_CONTROLS);
-  if (!vertical || !row || row.getAttribute('aria-orientation') === 'vertical') return false;
+  if (vertical && row && row.getAttribute('aria-orientation') !== 'vertical') {
+    move(target, direction, scopeOf(target));
+    return true;
+  }
+  // Beside a playing video the player answers arrows from anywhere on the page; a control of the
+  // page that holds the focus moves on instead (the video itself, or no focus, still seeks).
+  if (player || target === document.body || usesArrows(target) || !document.querySelector(`.ui-app ${PLAYER_ROOT}`)) return false;
   move(target, direction, scopeOf(target));
   return true;
 }
 
+const seekBarIn = (player: Element | null) => player?.querySelector<HTMLElement>('[data-player-bar="bottom"] [role="slider"]') ?? null;
+
 /** The player's seek bar to show the controls with: the one around `target`, or the docked player's when nothing is focused. */
 function seekBarFor(target: Element): HTMLElement | null {
-  const root = target.closest(PLAYER_ROOT) ?? (target === document.body ? document.querySelector(`.ui-app ${PLAYER_ROOT}`) : null);
-  return root?.querySelector<HTMLElement>('[data-player-bar="bottom"] [role="slider"]') ?? null;
+  return seekBarIn(target.closest(PLAYER_ROOT) ?? (target === document.body ? document.querySelector(`.ui-app ${PLAYER_ROOT}`) : null));
 }
 
 /** Runs after every other handler of the same key press. */

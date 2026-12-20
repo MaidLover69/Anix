@@ -1525,7 +1525,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           transform: ${extras.cueStyle};
         }
         .anilili-video.anilili-chrome-visible::-webkit-media-text-track-container {
-          height: calc(100% - max(${subtitleRaise}%, 80px)) !important;
+          height: calc(100% - max(${subtitleRaise}%, var(--chrome-cue-lift, 80px))) !important;
         }
       `}</style>
 

@@ -203,6 +203,11 @@ h1[tabindex="-1"]:focus-visible {
   opacity: 1;
 }
 
+/* The web player's subtitles clear the taller control bar (VideoPlayer.tsx; mpv measures the bar itself). */
+:root[data-tv] {
+  --chrome-cue-lift: 120px;
+}
+
 :root[data-tv] [data-player-bar] button {
   height: 3rem;
   min-width: 3rem;

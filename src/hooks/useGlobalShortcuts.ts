@@ -32,7 +32,8 @@ export function useGlobalShortcuts(): void {
   const applied = useRef(DEFAULT_ZOOM);
   const maxNow = () => maxZoomFor((window.innerWidth * applied.current) / 100);
   // TV mode zooms as far as the window allows (lib/tvMode.ts); the saved zoom comes back when it ends.
-  const tvZoomNow = () => tvZoomFor((window.innerWidth * applied.current) / 100, (window.innerHeight * applied.current) / 100);
+  // innerWidth/innerHeight drop the fraction (960 px at 90 % reads 1066 = 959.4 px), so add the lost CSS pixel back.
+  const tvZoomNow = () => tvZoomFor(((window.innerWidth + 1) * applied.current) / 100, ((window.innerHeight + 1) * applied.current) / 100);
   const show = (saved: number, force = false) => {
     const shown = latest.current.tv ? tvZoomNow() : effectiveZoom(saved, maxNow());
     if (shown === applied.current && !force) return;

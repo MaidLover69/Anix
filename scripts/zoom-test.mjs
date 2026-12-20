@@ -59,7 +59,7 @@ assert.equal(pickSpatial(grid[2], all, 'right'), -1, 'nothing further right');
 assert.equal(pickSpatial(grid[3], all, 'left'), -1);
 assert.equal(pickSpatial(grid[5], all, 'left'), 4, 'the same row before the row above');
 assert.equal(pickSpatial(grid[1], all, 'up'), 6, 'the wide button above');
-assert.equal(pickSpatial(header, all, 'down'), 1, 'the item under the button centre');
+assert.equal(pickSpatial(header, all, 'down'), 0, 'a wide control over the row goes to its first item');
 assert.equal(pickSpatial(header, all, 'up'), -1);
 // A sidebar item moves right to the content in line with it, not the nearest corner.
 const side = box(-200, 380, 150, 30);
@@ -68,6 +68,36 @@ assert.equal(pickSpatial(side, all, 'right'), 3);
 const chip = box(8, 208, 32, 32);
 assert.equal(pickSpatial(grid[0], [...all, chip], 'up'), 7);
 assert.equal(pickSpatial(chip, [...all, chip], 'down'), 0);
+// Left / Right go past controls lying on the poster (its open quick look) to the next poster.
+const peekButton = box(70, 320, 24, 24);
+assert.equal(pickSpatial(grid[0], [peekButton, grid[1]], 'right'), 1);
+assert.equal(pickSpatial(grid[1], [peekButton, grid[0]], 'left'), 1);
+assert.equal(pickSpatial(grid[0], [peekButton, grid[1]], 'down'), 0);
 assert.equal(pickSpatial(grid[0], [], 'down'), -1);
+// Settings: each row's control is right-aligned with its own width; Down and Up go row by row.
+const contrast = box(530, 224, 80, 32);
+const tvSwitch = box(697, 295, 53, 30);
+const zoomRadio = box(504, 387, 59, 32);
+assert.equal(pickSpatial(contrast, [tvSwitch, zoomRadio], 'down'), 0, 'the next row, not the better aligned one after it');
+assert.equal(pickSpatial(zoomRadio, [contrast, tvSwitch], 'up'), 1);
+// A rail: Up from its first poster goes to the rail above, not to the scroll button far to the right.
+const firstPoster = box(0, 200);
+const scrollButton = box(900, 170, 32, 20);
+const posterAbove = box(0, 0);
+assert.equal(pickSpatial(firstPoster, [scrollButton, posterAbove], 'up'), 1);
+// The player: Down from the full-width seek bar goes to the first button, not the volume slider in the middle.
+const seekBar = box(0, 500, 1000, 16);
+const playerRow = [box(0, 530, 48, 48), box(56, 530, 48, 48), box(400, 546, 80, 16), box(900, 530, 48, 48)];
+assert.equal(pickSpatial(seekBar, playerRow, 'down'), 0);
+const shortSeekBar = box(30, 500, 900, 16);
+assert.equal(pickSpatial(shortSeekBar, [box(-30, 530, 48, 48), ...playerRow], 'down'), 1, 'the first button under the bar, even when it only partly is');
+assert.equal(pickSpatial(playerRow[0], [seekBar, ...playerRow.slice(1)], 'up'), 0);
+assert.equal(pickSpatial(playerRow[1], playerRow, 'right'), 2);
+// In line only: Left from a grid's first column finds nothing further up (the caller then tries the sidebar).
+const subButton = box(0, 20, 48, 32);
+assert.equal(pickSpatial(box(10, 200), [subButton], 'left', true), -1);
+assert.equal(pickSpatial(box(100, 200), [subButton], 'left'), 0, 'without the limit a control up-left counts');
+assert.equal(pickSpatial(box(100, 200), [subButton], 'left', true), -1);
+assert.equal(pickSpatial(grid[0], all, 'right', true), 1);
 
 console.log('zoom-test ok');

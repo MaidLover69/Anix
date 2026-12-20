@@ -10,6 +10,7 @@ import { parseHexColor } from '../../theme/accent';
 import { t, type TKey } from '../../i18n';
 import { MemeImage, useMemeText } from '../meme/Meme';
 import { ZOOM_STEPS, parseZoom } from '../../lib/zoom';
+import { useTvMode } from '../../hooks/useTvMode';
 import { MEME_LEVELS, type MemeLevel } from '../../lib/memeLevel';
 import type { AppSettings, ContrastLevel, TimeFormat, UiSize, WindowButtonsSetting } from '../../types';
 
@@ -166,6 +167,7 @@ export const AppearanceExtras: React.FC<{
   onChange: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
 }> = ({ settings, onChange }) => {
   const { data: desktop } = useDesktopAppearance();
+  const tv = useTvMode();
   const accent = desktop?.accent_color ?? null;
   const layoutSource = desktop?.button_layout_source ?? 'default';
   // Medium and High show the playful touches whatever the switch says.
@@ -240,7 +242,18 @@ export const AppearanceExtras: React.FC<{
           />
         )}
       </Row>
-      <Row label={t('zoom.setting')} hint={t('zoom.hint')} keywords={t('zoom.keywords')}>
+      <Row label={t('tvMode.setting')} hint={tv.fromFlag ? t('tvMode.flagHint') : t('tvMode.hint')} keywords={t('tvMode.keywords')}>
+        {({ labelId, hintId }) => (
+          <Switch
+            aria-labelledby={labelId}
+            aria-describedby={hintId}
+            checked={settings.tv_mode === true || tv.fromFlag}
+            disabled={tv.fromFlag}
+            onChange={(checked) => onChange('tv_mode', checked)}
+          />
+        )}
+      </Row>
+      <Row label={t('zoom.setting')} hint={tv.on ? t('tvMode.zoomHint') : t('zoom.hint')} keywords={t('zoom.keywords')}>
         {() => (
           <SegmentedControl<string>
             aria-label={t('zoom.setting')}

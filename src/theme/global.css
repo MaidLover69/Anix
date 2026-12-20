@@ -185,6 +185,53 @@ h1[tabindex="-1"]:focus-visible {
   outline: none;
 }
 
+/* TV mode (Settings › Appearance, or --tv): seen from across a room. The zoom does the scaling
+   (lib/tvMode.ts); these rules add a thick two-tone ring that stands out on any theme and over
+   posters (the accent, with the page colour in the gap), bigger targets in the player, and the
+   hover-only buttons shown while their card holds the focus. */
+:root[data-tv] :focus-visible:not([role="dialog"], [role="listbox"], [role="menu"], main, h1[tabindex="-1"]) {
+  outline: 4px solid rgb(var(--accent-500));
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px rgb(var(--bg-page));
+}
+
+:root[data-tv] :where(input, textarea):focus-visible {
+  outline-offset: 0;
+}
+
+:root[data-tv] .group:focus-within .tv-reveal {
+  opacity: 1;
+}
+
+/* The web player's subtitles clear the taller control bar (VideoPlayer.tsx; mpv measures the bar itself). */
+:root[data-tv] {
+  --chrome-cue-lift: 120px;
+}
+
+:root[data-tv] [data-player-bar] button {
+  height: 3rem;
+  min-width: 3rem;
+}
+
+:root[data-tv] [data-player-bar] button svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+:root[data-tv] [data-player-root] [role="slider"] {
+  height: 2rem;
+}
+
+:root[data-tv] [data-player-root] [role="slider"] > div:first-child {
+  height: 0.5rem;
+}
+
+:root[data-tv] [data-slider-thumb] {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: -0.625rem 0 0 -0.625rem;
+}
+
 ::selection {
   background: var(--selection-bg);
   color: var(--selection-text);

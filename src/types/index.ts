@@ -558,6 +558,8 @@ export interface AppSettings {
   shortcuts?: Record<string, string | null>;
   /** UI zoom in percent, 80 to 150 (Ctrl+= / Ctrl+-, Settings › Appearance). */
   ui_zoom?: number;
+  /** Settings › Appearance › TV mode: a bigger UI and arrow-key movement (`--tv` turns it on for one start). */
+  tv_mode?: boolean;
   /** Settings › System: the screen Anix opens on start. Unknown values mean Home. */
   start_page?: 'home' | 'last_session';
   /** Settings › Player: keep playing in a corner of the window when leaving the player (default on). */

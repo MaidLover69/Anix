@@ -27,6 +27,13 @@ use tauri::{AppHandle, Manager};
 pub const MINIMIZED_ARG: &str = "--minimized";
 /// Runs only the release checks, without a window (see [`background`]).
 pub const BACKGROUND_ARG: &str = "--background";
+/// Turns TV mode on for this start (bigger UI, arrow-key movement), whatever Settings › Appearance says.
+pub const TV_ARG: &str = "--tv";
+
+/// Whether this start was asked for TV mode; a restart keeps the flag (see [`restart_args`]).
+pub fn tv_mode_asked<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> bool {
+    args.get(1..).unwrap_or_default().iter().any(|arg| arg.as_ref() == TV_ARG)
+}
 
 /// The launch arguments a restart passes on: the program and harmless flags such as
 /// `--web-player`. Dropped: `--minimized` (the restart is meant to show the window),

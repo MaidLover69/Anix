@@ -7,7 +7,7 @@
  */
 /// <reference types="vite/client" />
 import React, { useSyncExternalStore } from 'react';
-import en from './locales/en.json';
+import type en from './locales/en.json';
 import {
   type AppLanguage,
   type Catalog,
@@ -24,7 +24,17 @@ export { APP_LANGUAGES, SYSTEM_LANGUAGE, isAppLanguage, resolveLanguage, type Ap
 
 export type TKey = keyof typeof en & string;
 
-const english = en as Catalog;
+// English is the fallback for every language, but a chunk of its own: setLanguage() loads it before
+// the first render (main.tsx awaits initI18n), so t() never runs without it.
+let english: Catalog = {};
+let englishLoad: Promise<void> | null = null;
+function loadEnglish(): Promise<void> {
+  englishLoad ??= import('./locales/en.json').then((m) => {
+    english = m.default as Catalog;
+    if (current === 'en') catalog = english;
+  });
+  return englishLoad;
+}
 const loaders = import.meta.glob<{ default: Catalog }>(['./locales/*.json', '!./locales/en.json']);
 
 /** Remembers the `app_language` setting so the next start renders in it from the first frame. */
@@ -118,6 +128,12 @@ let target: AppLanguage | null = null;
 export async function setLanguage(code: AppLanguage): Promise<void> {
   const ticket = ++loading;
   target = code;
+  try {
+    await loadEnglish();
+  } catch (err) {
+    englishLoad = null;
+    console.warn('[i18n] could not load the English catalog', err);
+  }
   let next = english;
   if (code !== 'en') {
     const load = loaders[`./locales/${code}.json`];

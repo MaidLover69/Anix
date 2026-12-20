@@ -27,4 +27,15 @@ for (let i = 1; i <= MAX_SHOW_CHOICES + 5; i++) big = withChoice(big, i, { volum
 assert.equal(Object.keys(big).length, MAX_SHOW_CHOICES);
 assert.deepEqual(choicesFor(big, 1), {});
 assert.deepEqual(choicesFor(big, MAX_SHOW_CHOICES + 5), { volume: 0.5 });
+// viewerChange: restore vs viewer change, guests, echoes
+import { viewerChange } from '../src/lib/showChoices.ts';
+const L = (volume, size) => ({ volume, size });
+assert.equal(viewerChange(L(0.4, 30), L(0.4, 30), L(1, 20), false), null, 'a restored level is not saved');
+const ch = viewerChange(L(0.4, 30), L(0.7, 30), L(1, 20), false);
+assert.deepEqual(ch.choice, { volume: 0.7 });
+assert.deepEqual(ch.base, L(0.7, 20), 'a viewer change updates the base');
+assert.deepEqual(ch.applied, L(0.7, 30));
+assert.deepEqual(viewerChange(L(1, 20), L(1, 26), L(1, 20), false).choice, { subtitleSize: 26 });
+assert.equal(viewerChange(L(0.4, 30), L(0.9, 36), L(1, 20), true), null, 'guests and not-ready players are skipped');
+assert.equal(viewerChange(L(0.4, 30), L(0.405, 30), L(1, 20), false), null, 'an mpv echo within epsilon is not saved');
 console.log('show-levels ok');

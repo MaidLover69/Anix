@@ -195,6 +195,11 @@ h1[tabindex="-1"]:focus-visible {
   box-shadow: 0 0 0 3px rgb(var(--bg-page));
 }
 
+/* A sideways-scrolling rail clips what sticks out of it, so its items draw the ring inside their edge. */
+:root[data-tv] .overflow-x-auto :is(a, button, [tabindex]):focus-visible {
+  outline-offset: -4px;
+}
+
 :root[data-tv] :where(input, textarea):focus-visible {
   outline-offset: 0;
 }

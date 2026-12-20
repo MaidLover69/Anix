@@ -12,10 +12,10 @@ export function storedZoom(): number {
   }
 }
 
-/** Zooms the whole webview (the layout width in CSS pixels shrinks with it) and remembers it. */
-export function applyZoom(percent: number): void {
+/** Zooms the whole webview (the layout width in CSS pixels shrinks with it) and, unless `remember` is false, remembers it. */
+export function applyZoom(percent: number, remember = true): void {
   try {
-    localStorage.setItem(STORAGE_KEY, String(percent));
+    if (remember) localStorage.setItem(STORAGE_KEY, String(percent));
   } catch {
     // Storage can be unavailable; the zoom still applies for this run.
   }

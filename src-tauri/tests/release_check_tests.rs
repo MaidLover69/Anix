@@ -8,7 +8,7 @@ use anix_lib::notifier::{Airing, Bell, Snapshot};
 use anix_lib::providers::languages::{LanguagePrefs, Languages};
 use anix_lib::providers::AnimeProvider;
 use anix_lib::release_check::{
-    self, CheckRow, CheckSettings, Decision, Hit, CHECK_INTERVAL_S, FIRST_CHECK_DELAY_S, MAX_CHECKS,
+    self, CheckRow, CheckSettings, Walk, Decision, Hit, CHECK_INTERVAL_S, FIRST_CHECK_DELAY_S, MAX_CHECKS,
 };
 use async_trait::async_trait;
 use serde_json::json;
@@ -21,7 +21,7 @@ const HOUR: i64 = 3600;
 const LIMIT: i64 = 3 * HOUR;
 
 fn row(track: Category) -> CheckRow {
-    CheckRow { media_id: 7, episode: 5, track, airing_at: AIR, checks: 0, last_check_at: 0 }
+    CheckRow { media_id: 7, episode: 5, track, airing_at: AIR, checks: 0, cut_checks: 0, last_check_at: 0 }
 }
 
 /// Plays one track every ten seconds from the air time: the times it was checked and the
@@ -286,20 +286,20 @@ async fn one_extension_at_a_time_in_language_order_until_the_first_hit() {
     let mut listings = vec![None; providers.len()];
     let prefs = prefs(&["en", "es"], &["hi", "en"], None);
 
-    let hit = release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
+    let hit = release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, Walk::default()).await.0;
     assert_eq!(hit, Some(Hit { provider: "english-new".into(), language: Some("en".into()) }));
     assert_eq!(*meter.calls.lock().unwrap(), vec!["english-old", "english-new"]);
     assert_eq!(meter.most.load(Ordering::SeqCst), 1, "never more than one extension in flight");
 
     // The dub: Hindi first; english-new's list is reused, not fetched again.
-    let hit = release_check::find_first(&providers, &query, 5, &Category::Dub, &prefs, &mut listings, None, 0).await.0;
+    let hit = release_check::find_first(&providers, &query, 5, &Category::Dub, &prefs, &mut listings, Walk::default()).await.0;
     assert_eq!(hit, Some(Hit { provider: "hindi".into(), language: Some("hi".into()) }));
     assert_eq!(*meter.calls.lock().unwrap(), vec!["english-old", "english-new", "hindi"]);
 
     // Nobody has episode 6: every provider in the user's languages is asked once, in order.
     let mut fresh = vec![None; providers.len()];
     meter.calls.lock().unwrap().clear();
-    let miss = release_check::find_first(&providers, &query, 6, &Category::Sub, &prefs, &mut fresh, None, 0).await.0;
+    let miss = release_check::find_first(&providers, &query, 6, &Category::Sub, &prefs, &mut fresh, Walk::default()).await.0;
     assert_eq!(miss, None);
     assert_eq!(*meter.calls.lock().unwrap(), vec!["english-old", "english-new", "english-late", "spanish"]);
     assert_eq!(meter.most.load(Ordering::SeqCst), 1);
@@ -330,7 +330,7 @@ async fn a_paused_extension_is_not_asked_while_another_answers() {
     assert_eq!(release_check::probe_order(&providers, &Category::Sub, &prefs), vec![(1, Some("en".to_string()))]);
     let query = AnimeQuery::new(7, None, Some("Show"));
     let mut listings = vec![None; providers.len()];
-    assert_eq!(release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, None, 0).await.0, None);
+    assert_eq!(release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, Walk::default()).await.0, None);
     // When every one that answers is paused, they are still asked.
     let alone = vec![providers[0].clone()];
     assert_eq!(release_check::probe_order(&alone, &Category::Sub, &prefs), vec![(0, Some("en".to_string()))]);
@@ -388,28 +388,93 @@ async fn a_passed_deadline_stops_the_search_between_extensions_but_asks_one() {
     let prefs = prefs(&["en"], &[], None);
 
     let hit =
-        release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, Some(std::time::Instant::now()), 0).await;
+        release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, Walk { deadline: Some(std::time::Instant::now()), rotate: 0 }).await;
 
     assert_eq!(hit, (None, true));
     assert_eq!(*meter.calls.lock().unwrap(), vec!["one"], "the one in progress finished, no new one started");
 }
 
 #[tokio::test]
-async fn each_check_starts_at_a_different_extension_when_the_search_is_cut() {
+async fn the_first_extension_is_asked_on_every_check_and_only_the_rest_rotate() {
     let meter = Arc::new(Meter::default());
     let providers = vec![
         site("one", &["en"], &[], &[1.0], &[], &meter),
         site("two", &["en"], &[], &[1.0], &[], &meter),
         site("three", &["en"], &[], &[1.0], &[], &meter),
+        site("four", &["en"], &[], &[1.0], &[], &meter),
     ];
     let query = AnimeQuery::new(7, None, Some("Show"));
     let prefs = prefs(&["en"], &[], None);
+    // Cut after one, check after check: always the first extension.
     for rotate in 0..4 {
         let mut listings = vec![None; providers.len()];
         let past = Some(std::time::Instant::now());
-        release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, past, rotate).await;
+        release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, Walk { deadline: past, rotate }).await;
     }
-    assert_eq!(*meter.calls.lock().unwrap(), vec!["one", "two", "three", "one"]);
+    assert_eq!(*meter.calls.lock().unwrap(), vec!["one", "one", "one", "one"]);
+
+    // Without a deadline the rest is walked from the rotated start, the first one still first.
+    meter.calls.lock().unwrap().clear();
+    let mut listings = vec![None; providers.len()];
+    release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, Walk { deadline: None, rotate: 1 }).await;
+    assert_eq!(*meter.calls.lock().unwrap(), vec!["one", "three", "four", "two"]);
+    meter.calls.lock().unwrap().clear();
+    let mut listings = vec![None; providers.len()];
+    release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, Walk::default()).await;
+    assert_eq!(*meter.calls.lock().unwrap(), vec!["one", "two", "three", "four"]);
+}
+
+#[test]
+fn the_no_source_note_needs_one_walk_that_was_not_cut() {
+    let mut row = row(Category::Sub);
+    row.checks = 4;
+    row.cut_checks = 4;
+    assert!(!release_check::missing_note_due(&row, true), "only cut walks: quiet");
+    row.cut_checks = 3;
+    assert!(release_check::missing_note_due(&row, true), "one full walk: the note");
+    assert!(!release_check::missing_note_due(&row, false), "the decision still wins");
+    row.checks = 12;
+    row.cut_checks = 0;
+    assert!(release_check::missing_note_due(&row, true), "rows from before the column count as full walks");
+}
+
+#[tokio::test]
+async fn cut_checks_are_stored_and_an_old_table_gets_the_column() {
+    let pool = anix_lib::db::init_db_in_memory().await.unwrap();
+    let bell = anix_lib::models::NotificationPreference { media_id: 7, enabled: true, media_title: "Show".into(), cover_image: None };
+    anix_lib::db::save_notification_preference(&pool, &bell).await.unwrap();
+    let airing = Airing { media_id: 7, episode: 5, airing_at: AIR };
+    release_check::start(&pool, &airing, &Category::Sub).await.unwrap();
+    let mut row = release_check::pending(&pool).await.unwrap().remove(0);
+    release_check::note_check(&pool, &row, AIR + 600).await.unwrap();
+    release_check::settle_check(&pool, &row, true).await.unwrap();
+    row = release_check::pending(&pool).await.unwrap().remove(0);
+    assert_eq!((row.checks, row.cut_checks), (1, 1), "a cut walk stays counted");
+    release_check::note_check(&pool, &row, AIR + 1500).await.unwrap();
+    release_check::settle_check(&pool, &row, false).await.unwrap();
+    row = release_check::pending(&pool).await.unwrap().remove(0);
+    assert_eq!((row.checks, row.cut_checks), (2, 1), "a full walk is not");
+
+    // A 1.5.0 table has no such column; the migration adds it once and keeps the rows.
+    sqlx::query("DROP TABLE release_checks").execute(&pool).await.unwrap();
+    sqlx::query(
+        "CREATE TABLE release_checks (media_id INTEGER NOT NULL, episode INTEGER NOT NULL, track TEXT NOT NULL, \
+         airing_at INTEGER NOT NULL, checks INTEGER NOT NULL DEFAULT 0, last_check_at INTEGER NOT NULL DEFAULT 0, \
+         outcome TEXT, provider TEXT, language TEXT, finished_at INTEGER, PRIMARY KEY (media_id, episode, track))",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO release_checks (media_id, episode, track, airing_at, checks) VALUES (7, 5, 'sub', 1, 3)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    release_check::create_tables(&mut conn).await.unwrap();
+    release_check::create_tables(&mut conn).await.unwrap();
+    drop(conn);
+    let row = release_check::pending(&pool).await.unwrap().remove(0);
+    assert_eq!((row.checks, row.cut_checks), (3, 0));
 }
 
 #[tokio::test]
@@ -426,7 +491,7 @@ async fn a_known_listing_is_read_past_the_deadline() {
     listings[1] = Some(ProviderData { name: "two".into(), sub: vec![EpisodeItem::new("two-9".to_string(), 9.0, None, None, false)], dub: vec![] });
 
     let (hit, cut) = release_check::find_first(
-        &providers, &query, 9, &Category::Sub, &prefs, &mut listings, Some(std::time::Instant::now()), 0,
+        &providers, &query, 9, &Category::Sub, &prefs, &mut listings, Walk { deadline: Some(std::time::Instant::now()), rotate: 0 },
     )
     .await;
 
@@ -443,6 +508,26 @@ async fn the_extension_probe_asks_one_extension_per_track_after_the_deadline() {
         site("dub-one", &["en"], &["en"], &[1.0], &[1.0], &meter),
         site("dub-two", &["en"], &["en"], &[1.0], &[1.0], &meter),
     ];
+    // No live request: the catalogue's endpoints are a closed loopback port.
+    let at = |p: &str| format!("http://127.0.0.1:9/{}", p);
+    anix_lib::catalogue::install(Arc::new(anix_lib::catalogue::Catalogue::with_endpoints(
+        reqwest::Client::new(),
+        None,
+        anix_lib::catalogue::Endpoints {
+            anilist: at("a"),
+            mal: at("m"),
+            kitsu: at("k"),
+            shikimori: at("s"),
+            shikimori_studios: at("ss"),
+            comick: at("c"),
+            jikan: at("j"),
+            imdb: at("i"),
+            arm: at("arm"),
+            anizip: at("z"),
+        },
+        None,
+    )
+    .with_down(anix_lib::catalogue::Source::ALL.to_vec())));
     let source: anix_lib::providers::ProviderSource = Arc::new(move || providers.clone());
     let wanted = prefs(&["en"], &["en"], None);
     let language: anix_lib::providers::LanguageSource = Arc::new(move || wanted.clone());

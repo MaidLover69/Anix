@@ -12,9 +12,12 @@
 //! Extensions are asked one at a time, the provider picked in settings first, then by the
 //! language tiers of `providers::languages::plan_tiers`, and the search stops at the first hit.
 //! A step has a time budget: once its deadline has passed no further extension is started
-//! (one per track always is), unless its episode list is already known. A cut search counts as
-//! a check, so each check starts at a different extension (its check count, wrapping around) and
-//! every extension gets asked over the checks of an episode.
+//! (the first one of each track always is), unless its episode list is already known. Such a
+//! cut search is recorded (`cut_checks`). The first extension is asked on every check; after
+//! cut checks the others are walked from a start moved on by the number of cut checks, so over
+//! a few checks they get their turn too (not guaranteed with more than [`MAX_CHECKS`]
+//! extensions, or when uploads are late). Uncut checks walk in the plain preferred order.
+//! A track whose every check was cut ends quietly: [`missing_note_due`].
 //!
 //! Every track's state is a row of `release_checks`; a hit or a final note is recorded with an
 //! update that only succeeds once, so two processes (the app and `--background`) never both
@@ -84,6 +87,9 @@ pub struct CheckRow {
     pub track: Category,
     pub airing_at: i64,
     pub checks: u32,
+    /// How many of `checks` were cut short by the step's time budget (counted as cut until the
+    /// search has ended, so a crash in the middle does not look like a full walk).
+    pub cut_checks: u32,
     /// Unix seconds of the last check; 0 before the first.
     pub last_check_at: i64,
 }
@@ -105,6 +111,13 @@ pub fn next_check_at(row: &CheckRow, limit_s: i64) -> i64 {
     } else {
         slot.max(row.last_check_at + interval)
     }
+}
+
+/// Whether the final "no source yet" note is sent for a row that is given up: the decision
+/// says so and at least one check walked every extension. After cut checks only, nothing is
+/// known, so it ends quietly.
+pub fn missing_note_due(row: &CheckRow, announce: bool) -> bool {
+    announce && row.checks > row.cut_checks
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,10 +244,11 @@ pub struct Hit {
 
 #[async_trait]
 pub trait ReleaseProbe: Send + Sync {
-    /// For each of `tracks`, the first extension that has `episode` of the anime. The walk over
-    /// the extensions starts `rotate` places into their order and wraps around. No new
-    /// extension is asked once `deadline` has passed (one per track always is, and one whose
-    /// list is already known costs nothing); an extension already being asked is never cut short.
+    /// For each of `tracks`, the first extension that has `episode` of the anime. The first
+    /// extension of the order is always asked first; the walk over the others starts `rotate`
+    /// places in and wraps around. No new extension is asked once `deadline` has passed (the
+    /// first one per track always is, and one whose list is already known costs nothing); an
+    /// extension already being asked is never cut short.
     async fn find(
         &self,
         bell: &Bell,
@@ -344,9 +358,16 @@ async fn has_episode(
     listing.as_ref().is_some_and(|data| listed(provider, data, track, episode))
 }
 
-/// The first provider in `order` with the episode, asking one provider at a time, starting
-/// `rotate` places into the order. Also whether `deadline` cut the search short.
-#[allow(clippy::too_many_arguments)]
+/// How one search walks the extensions (see [`ReleaseProbe::find`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Walk {
+    pub deadline: Option<std::time::Instant>,
+    pub rotate: usize,
+}
+
+/// The first provider in `order` with the episode, asking one provider at a time. The first
+/// one always leads; the rest start `rotate` places in and wrap around. Also whether
+/// `deadline` cut the search short.
 pub async fn find_first(
     providers: &[Arc<dyn AnimeProvider>],
     query: &AnimeQuery,
@@ -354,13 +375,15 @@ pub async fn find_first(
     track: &Category,
     prefs: &LanguagePrefs,
     listings: &mut [Option<ProviderData>],
-    deadline: Option<std::time::Instant>,
-    rotate: usize,
+    walk: Walk,
 ) -> (Option<Hit>, bool) {
+    let Walk { deadline, rotate } = walk;
     let mut order = probe_order(providers, track, prefs);
-    if !order.is_empty() {
-        let by = rotate % order.len();
-        order.rotate_left(by);
+    // shortcut: after cut checks a lower tier can be asked before a higher one; upgrade to
+    // tier-aware rotation if a false "found on a lower tier" is ever reported.
+    if order.len() > 2 {
+        let by = rotate % (order.len() - 1);
+        order[1..].rotate_left(by);
     }
     for (n, (idx, language)) in order.into_iter().enumerate() {
         // A known list costs nothing, so only a provider that must be asked is held back.
@@ -420,7 +443,7 @@ impl ReleaseProbe for ExtensionProbe {
         let mut out = Vec::new();
         for track in tracks {
             let (hit, cut) =
-                find_first(&providers, &query, episode, track, &prefs, &mut listings, deadline, rotate).await;
+                find_first(&providers, &query, episode, track, &prefs, &mut listings, Walk { deadline, rotate }).await;
             out.push(Searched { track: track.clone(), hit, cut });
         }
         out
@@ -454,6 +477,7 @@ pub async fn create_tables(conn: &mut SqliteConnection) -> Result<(), sqlx::Erro
             track TEXT NOT NULL,
             airing_at INTEGER NOT NULL,
             checks INTEGER NOT NULL DEFAULT 0,
+            cut_checks INTEGER NOT NULL DEFAULT 0,
             last_check_at INTEGER NOT NULL DEFAULT 0,
             outcome TEXT,
             provider TEXT,
@@ -465,6 +489,13 @@ pub async fn create_tables(conn: &mut SqliteConnection) -> Result<(), sqlx::Erro
     )
     .execute(&mut *conn)
     .await?;
+    // Added in 1.5.1: older tables lack the column (their rows count as uncut checks).
+    let columns = sqlx::query("PRAGMA table_info(release_checks)").fetch_all(&mut *conn).await?;
+    if !columns.iter().any(|r| r.get::<String, _>("name") == "cut_checks") {
+        sqlx::query("ALTER TABLE release_checks ADD COLUMN cut_checks INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *conn)
+            .await?;
+    }
     Ok(())
 }
 
@@ -485,7 +516,7 @@ pub async fn start(pool: &SqlitePool, airing: &Airing, track: &Category) -> Resu
 /// Every open track of an anime that still has its bell on.
 pub async fn pending(pool: &SqlitePool) -> Result<Vec<CheckRow>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT media_id, episode, track, airing_at, checks, last_check_at FROM release_checks \
+        "SELECT media_id, episode, track, airing_at, checks, cut_checks, last_check_at FROM release_checks \
          WHERE outcome IS NULL \
            AND media_id IN (SELECT media_id FROM notification_preferences WHERE enabled = 1) \
            AND media_id NOT IN (SELECT stand_in FROM catalogue_merged_ids) \
@@ -501,6 +532,7 @@ pub async fn pending(pool: &SqlitePool) -> Result<Vec<CheckRow>, sqlx::Error> {
             track: Category::from(r.get::<String, _>("track").as_str()),
             airing_at: r.get("airing_at"),
             checks: r.get::<i64, _>("checks").max(0) as u32,
+            cut_checks: r.get::<i64, _>("cut_checks").max(0) as u32,
             last_check_at: r.get("last_check_at"),
         })
         .collect())
@@ -508,13 +540,31 @@ pub async fn pending(pool: &SqlitePool) -> Result<Vec<CheckRow>, sqlx::Error> {
 
 pub async fn note_check(pool: &SqlitePool, row: &CheckRow, now: i64) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE release_checks SET checks = checks + 1, last_check_at = ?4 \
+        "UPDATE release_checks SET checks = checks + 1, cut_checks = cut_checks + 1, last_check_at = ?4 \
          WHERE media_id = ?1 AND episode = ?2 AND track = ?3 AND outcome IS NULL",
     )
     .bind(row.media_id)
     .bind(row.episode)
     .bind(row.track.as_str())
     .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Records that the search of a check ended: a search that was not cut is no longer counted
+/// as cut (see [`note_check`]).
+pub async fn settle_check(pool: &SqlitePool, row: &CheckRow, cut: bool) -> Result<(), sqlx::Error> {
+    if cut {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE release_checks SET cut_checks = MAX(cut_checks - 1, 0) \
+         WHERE media_id = ?1 AND episode = ?2 AND track = ?3 AND outcome IS NULL",
+    )
+    .bind(row.media_id)
+    .bind(row.episode)
+    .bind(row.track.as_str())
     .execute(pool)
     .await?;
     Ok(())

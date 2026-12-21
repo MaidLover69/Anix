@@ -666,12 +666,13 @@ impl Notifier {
             for row in &due {
                 release_check::note_check(pool, row, now).await?;
             }
-            let rotate = due.first().map_or(0, |r| r.checks as usize);
+            let rotate = due.first().map_or(0, |r| r.cut_checks as usize);
             let found = checks.probe.find(bell, episode, &tracks, Some(deadline), rotate).await;
             for row in due {
                 let search = found.iter().find(|s| s.track == row.track);
                 let cut = search.is_some_and(|s| s.cut);
                 let hit = search.and_then(|s| s.hit.as_ref());
+                release_check::settle_check(pool, row, cut).await?;
                 let Some(hit) = hit else {
                     info!(
                         "Release check: {} episode {} ({}) not found yet, check {} of at most {}{}",
@@ -708,7 +709,15 @@ impl Notifier {
             if !release_check::finish(pool, row, None, now).await? {
                 continue;
             }
-            if *announce_it && row.track == checks.settings.main_track {
+            if *announce_it && row.track == checks.settings.main_track && !release_check::missing_note_due(row, true) {
+                info!(
+                    "Release check: {} episode {} ({}) not announced, the search never completed within the budget",
+                    bell.media_title,
+                    row.episode,
+                    row.track.as_str()
+                );
+            }
+            if release_check::missing_note_due(row, *announce_it) && row.track == checks.settings.main_track {
                 let note = release_check::missing_body_in(crate::i18n::current(), row.episode, &row.track, &checks.prefs);
                 info!(
                     "Release check: {} — {}",

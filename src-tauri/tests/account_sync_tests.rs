@@ -1208,13 +1208,76 @@ async fn test_account_comick_failures_are_given_up_only_after_the_attempts_and_a
 }
 
 #[tokio::test]
-async fn test_account_lowering_the_count_replaces_a_higher_queued_one() {
-    let (remote, _server, world) = all_connected(show()).await;
+async fn test_account_lowering_the_count_replaces_a_higher_queued_one_and_reaches_the_trackers() {
+    let anime = Anime::new(Some(5100), Some(12), "FINISHED").on_anilist("CURRENT", 8).on_mal("watching", 8);
+    let (remote, _server, world) = all_connected(anime).await;
     sync::enqueue(&world.pool, Service::Mal, 100, PendingKind::Progress, 8).await.unwrap();
-    remote.lock().unwrap().mal_broken = Some(503);
+    {
+        let mut remote = remote.lock().unwrap();
+        remote.mal_broken = Some(503);
+        remote.comick_broken = Some(503);
+    }
 
     sync::save_entry(&world.ctx(), 100, None, Some(5)).await.unwrap();
+    assert_eq!(anilist_entry(&remote, 100), some("CURRENT", 5));
     assert_eq!(queued(&world, Service::Mal).await.first().map(|q| q.2), Some(5));
+
+    {
+        let mut remote = remote.lock().unwrap();
+        remote.mal_broken = None;
+        remote.comick_broken = None;
+    }
+    sync::drain(&world.ctx()).await;
+    // The tracker held 8, the user chose 5: the lower number is sent.
+    assert_eq!(mal_entry(&remote, 100), some("watching", 5));
+    assert_eq!(comick_puts(&remote).last().unwrap().1, json!({ "progress": { "number": "5" } }));
+    assert!(queued(&world, Service::Mal).await.is_empty());
+}
+
+#[tokio::test]
+async fn test_account_watched_progress_still_never_lowers_a_tracker() {
+    let anime = Anime::new(Some(5100), Some(12), "FINISHED").on_anilist("CURRENT", 8).on_mal("watching", 8);
+    let (remote, _server, world) = all_connected(anime).await;
+    sync::enqueue(&world.pool, Service::Mal, 100, PendingKind::Progress, 5).await.unwrap();
+
+    sync::drain(&world.ctx()).await;
+    assert_eq!(mal_entry(&remote, 100), some("watching", 8));
+}
+
+#[tokio::test]
+async fn test_account_three_comick_403s_in_a_row_rest_comick_for_the_drain() {
+    let (remote, _server, world) = all_connected(show()).await;
+    for id in 101..=103 {
+        remote.lock().unwrap().anime.insert(
+            id,
+            Anime::new(Some(5000 + id), Some(12), "FINISHED").on_anilist("CURRENT", 2).on_mal("watching", 2),
+        );
+        sync::remember_comick_hid(&world.pool, id, Some(&format!("h{}", id))).await.unwrap();
+        db::add_to_watchlist(&world.pool, id, "Other", None, None, None).await.unwrap();
+    }
+    remote.lock().unwrap().comick_broken = Some(403);
+    for id in 100..=103 {
+        sync::set_status(&world.pool, id, "Show", None, None, None, "DROPPED").await.unwrap();
+    }
+
+    sync::drain(&world.ctx()).await;
+    assert_eq!(comick_puts(&remote).len(), 3, "the fourth title is not tried");
+    assert_eq!(mal_entry(&remote, 103), some("dropped", 2));
+}
+
+#[tokio::test]
+async fn test_account_a_repeat_drain_does_not_raise_synced_notices_again() {
+    let (remote, _server, world) = all_connected(show()).await;
+    remote.lock().unwrap().comick_broken = Some(403);
+    sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
+    let synced = |world: &World| {
+        world.recorder.notices().iter().filter(|n| matches!(n, Notice::Synced { .. })).count()
+    };
+
+    sync::drain(&world.ctx()).await;
+    assert_eq!(synced(&world), 2, "AniList and MyAnimeList, once each");
+    sync::drain(&world.ctx()).await;
+    assert_eq!(synced(&world), 2);
 }
 
 #[tokio::test]

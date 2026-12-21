@@ -106,6 +106,8 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
       onClose();
     } catch (err) {
       const message = errorMessage(err, t('editListEntryModal.saveError'));
+      // shortcut: matched on the text; the error codes in lib/errorCodes.ts are prefix-based and a
+      // new one would need a new AppError variant. Upgrade if more such answers appear.
       // The backend answers "sync_busy" when a sync run is still going.
       setError(message.includes('sync_busy') ? t('editListEntryModal.syncBusy') : message);
     } finally {

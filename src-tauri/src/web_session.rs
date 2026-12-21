@@ -386,7 +386,7 @@ const BLOCK_MARKERS: [&str; 4] = [
 
 /// Markers of a check page that is safe to trust on a 200: ordinary pages that merely load the
 /// protection's scripts (`challenge-platform`, `cf-turnstile`) do not have them.
-const STATUS_200_CHALLENGE_MARKERS: [&str; 3] = ["<title>Just a moment", "Checking your browser", "_cf_chl_opt"];
+const STATUS_200_CHALLENGE_MARKERS: [&str; 3] = ["<title>Just a moment", "<title>Checking your browser", "_cf_chl_opt"];
 
 const CHALLENGE_MARKERS: [&str; 7] = [
     "Just a moment",

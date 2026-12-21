@@ -250,7 +250,7 @@ impl NetContext {
         }
         if recent.iter().any(|note| matches!(note, NetNote::RefusedAutomation)) {
             return Some(AppError::Network(
-                "This site refused the request (it blocks automated apps)".to_string(),
+                "refused by the site (HTTP 403, automated access not allowed)".to_string(),
             ));
         }
         if recent.iter().any(|note| matches!(note, NetNote::Blocked)) {

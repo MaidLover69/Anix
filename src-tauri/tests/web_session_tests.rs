@@ -87,7 +87,7 @@ fn cloudflare_check_and_block_pages_are_told_apart() {
 fn a_check_page_sent_with_status_200_is_recognised() {
     let none = HashMap::new();
     assert_eq!(detect_barrier(200, &none, CLOUDFLARE_CHALLENGE_PAGE), Some(Barrier::Challenge));
-    let guard = "<html><body><div class=\"cf-turnstile\"></div>Checking your browser before accessing</body></html>";
+    let guard = "<html><head><title>Checking your browser</title></head><body><div class=\"cf-turnstile\"></div>Checking your browser before accessing</body></html>";
     assert_eq!(detect_barrier(200, &none, guard), Some(Barrier::Challenge));
 }
 
@@ -110,6 +110,9 @@ fn real_answers_are_not_mistaken_for_a_refusal() {
     let widget = r#"<html><body><form><div class="cf-turnstile" data-sitekey="k"></div></form></body></html>"#;
     assert_eq!(detect_barrier(200, &none, widget), None);
     assert_eq!(detect_barrier(200, &none, r#"{"title":"Just a moment"}"#), None);
+    // The phrase in ordinary page text is not a check.
+    let article = "<html><head><title>Why sites say</title></head><body>Checking your browser before accessing is a common phrase.</body></html>";
+    assert_eq!(detect_barrier(200, &none, article), None);
     // The API's own errors.
     assert_eq!(detect_barrier(403, &none, r#"{"error":"forbidden"}"#), None);
     assert_eq!(detect_barrier(503, &none, "upstream unavailable"), None);
@@ -1018,6 +1021,40 @@ async fn plugin_requests_fall_back_to_the_session_only_for_a_refusal() {
         other => panic!("unexpected: {:?}", other),
     }
     assert!(anix_lib::plugins::net::plugins_for_site(&host).contains(&"verify-me".to_string()));
+}
+
+#[tokio::test]
+async fn a_403_refusing_automated_access_is_reported_without_asking_a_session() {
+    let site = Site::start(403, None, r#"{"error":"api_abuse","message":"automated scraping denied"}"#).await;
+    let session = FakeSession::new(true, vec![]);
+    let net = NetContext::new("plugin", session.clone(), true);
+    let started = Instant::now();
+    let answer = net
+        .perform(plugin_request(&format!("{}/api", site.base), "GET", &[]), vec![], SessionUse::Create)
+        .await
+        .unwrap();
+    assert_eq!(answer.meta.status, 403);
+    assert!(session.calls().is_empty());
+    match net.failure_since(started) {
+        Some(AppError::Network(text)) => assert!(text.contains("HTTP 403"), "{}", text),
+        other => panic!("unexpected: {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn a_check_page_sent_with_status_200_leads_to_verification() {
+    let site = Site::start(200, None, CLOUDFLARE_CHALLENGE_PAGE).await;
+    let host = site.base.trim_start_matches("http://").to_string();
+    let session = FakeSession::new(
+        true,
+        vec![Err(AppError::VerificationRequired { site: host.clone(), origin: site.base.to_string() })],
+    );
+    let net = NetContext::new("plugin", session, true);
+    let started = Instant::now();
+    let _ = net
+        .perform(plugin_request(&format!("{}/api", site.base), "GET", &[]), vec![], SessionUse::Create)
+        .await;
+    assert!(matches!(net.failure_since(started), Some(AppError::VerificationRequired { .. })));
 }
 
 #[test]

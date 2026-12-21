@@ -683,6 +683,12 @@ pub fn request_headers(source: &DownloadSource) -> RequestHeaders {
     let mut headers: Vec<(String, String)> = Vec::new();
 
     let referer = source.referer.as_deref().map(clean_header_value).filter(|v| !v.is_empty());
+    // An empty Origin, given directly or as a custom header, means "send none".
+    let no_origin = source.origin.as_deref().is_some_and(|v| clean_header_value(v).is_empty())
+        || source
+            .headers
+            .iter()
+            .any(|(n, v)| n.trim().eq_ignore_ascii_case("origin") && clean_header_value(v).is_empty());
     let origin = source
         .origin
         .as_deref()
@@ -692,7 +698,8 @@ pub fn request_headers(source: &DownloadSource) -> RequestHeaders {
             let parsed = reqwest::Url::parse(referer.as_deref()?).ok()?;
             let origin = parsed.origin();
             origin.is_tuple().then(|| origin.ascii_serialization())
-        });
+        })
+        .filter(|_| !no_origin);
 
     if let Some(referer) = referer {
         headers.push(("Referer".to_string(), referer));

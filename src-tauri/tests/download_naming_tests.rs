@@ -214,6 +214,14 @@ fn pairs(headers: &RequestHeaders) -> Vec<(&str, &str)> {
 }
 
 #[test]
+fn an_empty_origin_sends_a_referer_without_an_origin() {
+    let by_field = request_headers(&source(Some("https://player.example/embed/1"), Some(""), &[]));
+    assert_eq!(pairs(&by_field), vec![("Referer", "https://player.example/embed/1")]);
+    let by_header = request_headers(&source(Some("https://player.example/embed/1"), None, &[("Origin", "")]));
+    assert_eq!(pairs(&by_header), vec![("Referer", "https://player.example/embed/1")]);
+}
+
+#[test]
 fn request_headers_include_referer_origin_custom_headers_and_a_browser_user_agent() {
     let headers = request_headers(&source(
         Some("https://player.example:8443/embed/1"),

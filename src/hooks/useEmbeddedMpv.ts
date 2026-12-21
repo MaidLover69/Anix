@@ -348,7 +348,8 @@ export function useMpvEngine({
         SUBTITLES_OFF,
         subtitles.length,
         defaultIndexIgnoringEmbedded(subtitles, (list) => defaultSubtitleIndex(list, start.subtitleLanguages)),
-        start.startSubtitlesOff
+        start.startSubtitlesOff,
+        (i) => isEmbeddedCopy(subtitles[i])
       );
       // Only the file that is shown is added: mpv downloads each one before showing it.
       if (step.kind === 'add') selectSubtitleRef.current(`ext:${step.index}`);

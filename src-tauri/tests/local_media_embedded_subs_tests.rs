@@ -1,7 +1,7 @@
 //! Text subtitle streams inside MKV files are listed and served as WebVTT for the web player.
 
 use anix_lib::local_media::{
-    embedded_label, playable_path, register_playable, PlayableKind,
+    embedded_label, run_capped, playable_path, register_playable, PlayableKind,
     embedded_subtitle_source, embedded_subtitle_tracks, embedded_subtitle_vtt, is_text_subtitle_codec,
     parse_embedded_tracks, register_embedded_subtitle,
 };
@@ -90,6 +90,7 @@ fn the_label_keeps_the_language_first_even_when_two_tracks_share_a_title() {
     assert_eq!(por, "por [Full Subtitles]");
     assert_eq!(eng, "eng [Full Subtitles]");
     assert_eq!(embedded_label(4, None, None), "Track 4 [in file]");
+    assert_eq!(embedded_label(5, None, Some("English".into())), "English [in file]");
 }
 
 #[test]
@@ -160,4 +161,39 @@ async fn the_proxy_serves_an_embedded_track_as_webvtt_and_raw() {
     let head = client.head(&item.url).send().await.unwrap();
     assert_eq!(head.status().as_u16(), 200);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn alive(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{}", pid)).exists()
+}
+
+#[test]
+fn a_tool_past_its_deadline_is_killed_and_reaped() {
+    // `sleep` is replaced by a shell that records its pid, so a leftover can be seen
+    let pid_file = std::env::temp_dir().join(format!("anix-slow-{}", std::process::id()));
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(format!("echo $$ > '{}'; exec sleep 5", pid_file.display()));
+    let started = std::time::Instant::now();
+    let result = run_capped(cmd, std::time::Duration::from_millis(300), 1024);
+    assert!(result.is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    let pid: u32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+    assert!(!alive(pid), "the child was left behind");
+    let _ = std::fs::remove_file(&pid_file);
+}
+
+#[test]
+fn a_tool_that_floods_past_the_cap_is_an_error_and_is_stopped() {
+    let pid_file = std::env::temp_dir().join(format!("anix-flood-{}", std::process::id()));
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(format!("echo $$ > '{}'; exec yes", pid_file.display()));
+    let result = run_capped(cmd, std::time::Duration::from_secs(20), 4096);
+    assert!(result.is_err());
+    let pid: u32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+    assert!(!alive(pid), "the child was left behind");
+    // A tool that exits at once with more than the cap is also an error, never a cut-off Ok.
+    let mut quick = Command::new("head");
+    quick.args(["-c", "10000", "/dev/zero"]);
+    assert!(run_capped(quick, std::time::Duration::from_secs(20), 100).is_err());
+    let _ = std::fs::remove_file(&pid_file);
 }

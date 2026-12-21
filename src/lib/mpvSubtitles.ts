@@ -44,7 +44,8 @@ export function subtitleAtLoad(
   offId: string,
   count: number,
   defaultIndex: number,
-  startOff: boolean
+  startOff: boolean,
+  isEmbedded: (index: number) => boolean = () => false
 ): SubtitleAtLoad {
   if (wanted === undefined) {
     if (startOff) return { kind: 'off' };
@@ -53,7 +54,8 @@ export function subtitleAtLoad(
   if (wanted === offId) return { kind: 'off' };
   const index = providerIndex(wanted);
   // A track of the file itself may have a new id in a new file, so mpv's own choice is kept.
-  return index !== null && index < count ? { kind: 'add', index } : { kind: 'follow' };
+  // An embedded copy is never added: mpv shows the file's own (styled) track.
+  return index !== null && index < count && !isEmbedded(index) ? { kind: 'add', index } : { kind: 'follow' };
 }
 
 /** mpv's id of the track added from `url`, once mpv lists it. */

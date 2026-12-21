@@ -29,8 +29,24 @@ pub fn intern(text: &str) -> &'static str {
     leaked
 }
 
+/// How long after launch the installed plugins are started and their lists refreshed. The first
+/// seconds belong to the window, the catalogue and the cover pictures; starting all the plugins
+/// at once there (a thread and a script runtime each) took about a second of processor time and
+/// slowed the Home screen. A lookup that comes sooner starts the plugins it needs by itself.
+pub const LOAD_DELAY: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Waits `delay`, then loads the installed plugins and, when `refresh` is set, looks for new
+/// versions in their lists.
+pub async fn load_after(registry: registry::PluginRegistry, delay: std::time::Duration, refresh: bool) {
+    tokio::time::sleep(delay).await;
+    registry.load_all().await;
+    if refresh {
+        registry.refresh_repos().await;
+    }
+}
+
 /// Announces plugin changes to the frontend and, in the background, loads the installed
-/// plugins and looks for new versions. Nothing here delays startup.
+/// plugins and looks for new versions once the first seconds have passed.
 pub fn start(app: tauri::AppHandle, registry: registry::PluginRegistry) {
     use tauri::Emitter;
     let announcer = app.clone();
@@ -46,12 +62,9 @@ pub fn start(app: tauri::AppHandle, registry: registry::PluginRegistry) {
             let _ = health_announcer.emit(health::EVENT_HEALTH_CHANGED, ());
         }),
     );
-    tauri::async_runtime::spawn(async move {
-        registry.load_all().await;
-        if crate::system::safe_mode::active() {
-            tracing::info!("Safe mode: the extension lists are not refreshed at start");
-        } else {
-            registry.refresh_repos().await;
-        }
-    });
+    let refresh = !crate::system::safe_mode::active();
+    if !refresh {
+        tracing::info!("Safe mode: the extension lists are not refreshed at start");
+    }
+    tauri::async_runtime::spawn(load_after(registry, LOAD_DELAY, refresh));
 }

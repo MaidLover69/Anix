@@ -499,7 +499,7 @@ fn a_local_file_answer_says_the_connection_closes_when_the_client_asked_for_it()
 }
 
 #[test]
-fn test_stream_proxy_empty_origin_header_sends_no_origin() {
+fn test_stream_proxy_empty_origin() {
     // {"Origin":""}
     let with_opt_out = UpstreamParams {
         referer: Some("https://provider.example/".to_string()),

@@ -478,6 +478,8 @@ pub enum FailureKind {
     Verification,
     /// The site no longer has the video.
     Removed,
+    /// The site blocks apps like this one (no check to pass).
+    Refused,
     /// The video is only on hosts the extension cannot read.
     UnreadableHost(String),
     /// The sites took too long to answer.
@@ -498,6 +500,9 @@ pub fn classify_reason(reason: &str) -> FailureKind {
     let lower = reason.to_ascii_lowercase();
     if mentions(&lower, &["needs verification", "anti-bot", "bot protection", "captcha"]) {
         return FailureKind::Verification;
+    }
+    if lower.contains("refused by the site") {
+        return FailureKind::Refused;
     }
     if let Some(at) = lower.find("can't read") {
         let hosts: Vec<&str> = reason[at..]
@@ -536,12 +541,13 @@ pub fn main_failure(failures: &[(String, String)]) -> FailureKind {
     }
     let rank = |kind: &FailureKind| match kind {
         FailureKind::Verification => 0,
-        FailureKind::Removed => 1,
-        FailureKind::UnreadableHost(_) => 2,
-        FailureKind::TooSlow => 3,
-        FailureKind::Unreachable => 4,
-        FailureKind::Other => 5,
-        FailureKind::NotListed => 6,
+        FailureKind::Refused => 1,
+        FailureKind::Removed => 2,
+        FailureKind::UnreadableHost(_) => 3,
+        FailureKind::TooSlow => 4,
+        FailureKind::Unreachable => 5,
+        FailureKind::Other => 6,
+        FailureKind::NotListed => 7,
     };
     kinds.into_iter().min_by_key(|kind| rank(kind)).unwrap_or(FailureKind::Other)
 }
@@ -555,6 +561,7 @@ pub fn explain_failure(kind: &FailureKind, category: &Category) -> String {
 pub fn explain_failure_in(lang: &str, kind: &FailureKind, category: &Category) -> String {
     let key = match kind {
         FailureKind::Verification => "play_verify",
+        FailureKind::Refused => "play_refused",
         FailureKind::Removed => "play_removed",
         FailureKind::UnreadableHost(hosts) => return crate::i18n::fill(lang, "play_unreadable_host", &[("hosts", hosts)]),
         FailureKind::TooSlow => "play_too_slow",

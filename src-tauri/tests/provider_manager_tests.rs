@@ -906,7 +906,7 @@ async fn listing_episodes_never_starts_a_session() {
 #[test]
 fn failure_reasons_are_classified() {
     use FailureKind::*;
-    let cases: [(&str, FailureKind); 12] = [
+    let cases: [(&str, FailureKind); 13] = [
         ("needs verification", Verification),
         ("blocked by anti-bot check", Verification),
         ("stream check failed: HTTP 404 from cdn.example", Removed),
@@ -922,10 +922,21 @@ fn failure_reasons_are_classified() {
         ("anime not found", NotListed),
         ("episode 99 not listed", NotListed),
         ("findEpisodeServer returned something odd", Other),
+        ("refused by the site (HTTP 403, automated access not allowed)", Refused),
     ];
     for (reason, kind) in cases {
         assert_eq!(classify_reason(reason), kind, "{}", reason);
     }
+}
+
+#[test]
+fn a_refusal_has_its_own_headline_and_code() {
+    let text = "Network error: refused by the site (HTTP 403, automated access not allowed)";
+    assert_eq!(classify_reason(text), FailureKind::Refused);
+    assert_eq!(anix_lib::error::code_for_message(text), "NET-403");
+    let failures = vec![("p".to_string(), text.to_string()), ("q".to_string(), "needs verification".to_string())];
+    assert_eq!(main_failure(&failures), FailureKind::Verification);
+    assert_eq!(main_failure(&failures[..1]), FailureKind::Refused);
 }
 
 #[test]

@@ -386,7 +386,25 @@ const BLOCK_MARKERS: [&str; 4] = [
 
 /// Markers of a check page that is safe to trust on a 200: ordinary pages that merely load the
 /// protection's scripts (`challenge-platform`, `cf-turnstile`) do not have them.
-const STATUS_200_CHALLENGE_MARKERS: [&str; 3] = ["<title>Just a moment", "<title>Checking your browser", "_cf_chl_opt"];
+const STATUS_200_CHALLENGE_TITLES: [&str; 3] = ["just a moment", "checking your browser", "ddos-guard"];
+
+/// Whether the page's `<title>` (any case, attributes and spaces allowed) starts like a check
+/// page's, or it carries Cloudflare's challenge options.
+fn is_status_200_check_page(head: &str) -> bool {
+    let lower = head.to_ascii_lowercase();
+    if lower.contains("_cf_chl_opt") {
+        return true;
+    }
+    let Some(at) = lower.find("<title") else { return false };
+    let rest = &lower[at + "<title".len()..];
+    // `<titles>` or similar is not a title tag.
+    if !rest.starts_with(|c: char| c == '>' || c.is_whitespace()) {
+        return false;
+    }
+    let Some(close) = rest.find('>') else { return false };
+    let text = rest[close + 1..].trim_start();
+    STATUS_200_CHALLENGE_TITLES.iter().any(|title| text.starts_with(title))
+}
 
 const CHALLENGE_MARKERS: [&str; 7] = [
     "Just a moment",
@@ -425,10 +443,7 @@ pub fn detect_barrier(status: u16, headers: &HashMap<String, String>, body: &str
     let head = head_of(body, BARRIER_SCAN_BYTES);
     // Some sites send their check page with 200; only markers a normal page never carries count.
     if status == 200 {
-        return STATUS_200_CHALLENGE_MARKERS
-            .iter()
-            .any(|marker| head.contains(marker))
-            .then_some(Barrier::Challenge);
+        return is_status_200_check_page(head).then_some(Barrier::Challenge);
     }
     if !matches!(status, 403 | 503) {
         return None;

@@ -221,7 +221,7 @@ pub fn local_episode_source(proxy_base: &str, video: &std::path::Path) -> std::i
         true,
     );
 
-    let subtitles = find_sidecars(video)
+    let mut subtitles: Vec<SubtitleItem> = find_sidecars(video)
         .into_iter()
         .map(|subtitle| {
             Ok(SubtitleItem {
@@ -240,6 +240,15 @@ pub fn local_episode_source(proxy_base: &str, video: &std::path::Path) -> std::i
             })
         })
         .collect::<std::io::Result<_>>()?;
+
+    for track in local_media::embedded_subtitle_tracks(video) {
+        subtitles.push(SubtitleItem {
+            url: format!("{}/localsub/{}", proxy_base, local_media::register_embedded_subtitle(video, track.index)?),
+            language: track.label,
+            format: "vtt".to_string(),
+            is_default: None,
+        });
+    }
 
     let mut sources = SourcesResult::new(vec![stream]);
     sources.subtitles = subtitles;

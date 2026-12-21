@@ -178,17 +178,17 @@ pub fn pick_best<T>(query: &AnimeQuery, candidates: Vec<Candidate<T>>) -> Option
     best.map(|(_, item)| item)
 }
 
-/// The offset to add to this season's episode number when a site numbers its episodes on from
-/// the earlier seasons. Only claimed when the listed numbers start above 1 and span exactly
-/// the season's known episode count; a partial window of a long show (recent episodes only)
-/// does not fit that shape, so its numbers are never shifted.
+/// The offset between a site's numbers and this season's, when the site numbers its episodes on
+/// from the earlier seasons. Only claimed when the listed numbers are whole, start above 2 and
+/// span exactly the season's known episode count. A list one longer (it would hold the previous
+/// season's finale) could be off by one, so it is left alone, and so is a partial window of a
+/// long show.
+/// shortcut: renumbers only once a site lists the whole season; airing seasons stay raw until then, upgrade with prequel episode counts
 pub fn continuous_offset(numbers: &[f64], episodes: Option<i32>) -> Option<f64> {
     let total = f64::from(episodes.filter(|n| *n > 0)?);
     let first = numbers.iter().copied().fold(f64::INFINITY, f64::min);
     let last = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let whole = numbers.iter().all(|n| n.fract() == 0.0);
-    // Starting at 2 is an ordinary list with a missing first episode; slack only on the high side.
-    // shortcut: a list shorter than the season (airing) is never renumbered, a long show's recent window would be wrong.
-    let span = last - first + 1.0;
-    (whole && first > 2.0 && span >= total && span <= total + 1.0).then_some(first - 1.0)
+    // Starting at 2 is an ordinary list with a missing first episode.
+    (whole && first > 2.0 && last - first + 1.0 == total).then_some(first - 1.0)
 }

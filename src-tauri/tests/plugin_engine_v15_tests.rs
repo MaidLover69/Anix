@@ -139,3 +139,138 @@ async fn ordinary_lists_are_left_alone() {
     assert_eq!(listed(2, 12, 12).await[0].0, 2.0);
     assert_eq!(listed(1100, 1110, 1200).await[0].0, 1100.0);
 }
+
+/// A plugin with separate sub and dub series, each listing its own numbers, titled `Episode <n>`
+/// for the odd ones and by name for the even ones.
+fn two_series_plugin(sub: (i32, i32), dub: (i32, i32)) -> anix_lib::plugins::provider::PluginProvider {
+    use anix_lib::plugins::provider::{PluginProvider, ProviderSettings};
+    let source = format!(
+        r#"class Provider {{
+        getSettings() {{ return {{ episodeServers: ['a'], supportsDub: true }}; }}
+        async search(opts) {{ return [{{ id: opts.dub ? 'dubshow' : 'subshow', title: 'Made Up Title', subOrDub: opts.dub ? 'dub' : 'sub' }}]; }}
+        async findEpisodes(id) {{
+          const [a, b] = id === 'dubshow' ? [{}, {}] : [{}, {}];
+          const out = [];
+          for (let n = a; n <= b; n++) out.push({{ id: id + n, number: n, title: n % 2 ? 'Episode ' + n : 'Named ' + n, url: '' }});
+          return out;
+        }}
+    }}"#,
+        dub.0, dub.1, sub.0, sub.1
+    );
+    let settings = ProviderSettings { episode_servers: vec!["a".into()], supports_dub: true };
+    PluginProvider::new("two", plugin_support::runtime("two", &source), settings, "1")
+}
+
+fn raw_number(pipe_id: &str) -> f64 {
+    serde_json::from_str::<serde_json::Value>(pipe_id).unwrap()["number"].as_f64().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shorter_dub_follows_the_sub_offset_and_default_titles_are_dropped() {
+    use anix_lib::providers::AnimeProvider;
+    let mut query = AnimeQuery::new(1, None, Some("Made Up Title"));
+    query.episodes = Some(12);
+    let data = two_series_plugin((49, 60), (49, 58)).get_episodes(&query).await.unwrap();
+    let numbers = |l: &[anix_lib::models::EpisodeItem]| l.iter().map(|e| e.number).collect::<Vec<_>>();
+    assert_eq!(numbers(&data.sub), (1..=12).map(f64::from).collect::<Vec<_>>());
+    assert_eq!(numbers(&data.dub), (1..=10).map(f64::from).collect::<Vec<_>>());
+    assert_eq!(raw_number(&data.dub[0].pipe_id), 49.0);
+    // "Episode 49" named the raw number: dropped. A real name stays.
+    assert_eq!(data.dub[0].title, None);
+    assert_eq!(data.dub[1].title.as_deref(), Some("Named 50"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_holding_the_previous_finale_is_not_shifted() {
+    use anix_lib::providers::AnimeProvider;
+    let mut query = AnimeQuery::new(1, None, Some("Made Up Title"));
+    query.episodes = Some(12);
+    let data = two_series_plugin((48, 60), (48, 60)).get_episodes(&query).await.unwrap();
+    assert_eq!(data.sub[0].number, 48.0);
+}
+
+/// Wraps a plugin provider and keeps the episode the manager asked sources for.
+struct Recording {
+    inner: anix_lib::plugins::provider::PluginProvider,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl anix_lib::providers::AnimeProvider for Recording {
+    fn name(&self) -> &'static str {
+        "two"
+    }
+    async fn get_episodes(&self, query: &AnimeQuery) -> Result<anix_lib::models::ProviderData, AppError> {
+        self.inner.get_episodes(query).await
+    }
+    async fn get_sources(
+        &self,
+        episode: &anix_lib::models::EpisodeItem,
+        _category: anix_lib::models::Category,
+    ) -> Result<anix_lib::models::SourcesResult, AppError> {
+        self.asked.lock().unwrap().push(episode.pipe_id.clone());
+        Err(AppError::provider("two", "stop here"))
+    }
+}
+
+fn hints_with(episodes: i32) -> anix_lib::providers::manager::HintSource {
+    Arc::new(move |_| {
+        Box::pin(async move {
+            Ok(anix_lib::clients::anilist::MediaHint {
+                id_mal: None,
+                titles: vec!["Made Up Title".into()],
+                english: None,
+                year: None,
+                episodes: Some(episodes),
+                format: None,
+            })
+        })
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_manager_asks_for_the_raw_episode_without_shifting_again() {
+    use anix_lib::providers::manager::ProviderManager;
+    use anix_lib::providers::AnimeProvider;
+    for (first, last, total, picked) in [(49, 60, 12, 1), (13, 25, 13, 1), (49, 60, 12, 12)] {
+        let provider = Arc::new(Recording { inner: continuous_plugin(first, last), asked: Default::default() });
+        let manager = ProviderManager::with_providers_and_hints(
+            vec![provider.clone() as Arc<dyn AnimeProvider>],
+            hints_with(total),
+        );
+        // The browser's listing shows season numbers.
+        let listing = manager.get_all_episodes(5, None, Some("Made Up Title".into())).await.unwrap();
+        assert_eq!(listing[0].sub.first().map(|e| e.number), Some(1.0));
+        assert_eq!(listing[0].sub.last().map(|e| e.number), Some(f64::from(total)));
+        // Asking for a season number reaches the site's own number, once.
+        let _ = manager
+            .get_sources_for_episode(5, None, f64::from(picked), "sub", Some("Made Up Title".into()), None)
+            .await;
+        let asked = provider.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        let expected = f64::from(first + picked - 1);
+        assert_eq!(raw_number(&asked[0]), expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_release_check_sees_season_numbers_of_a_continuous_list() {
+    use anix_lib::models::Category;
+    use anix_lib::providers::languages::LanguagePrefs;
+    use anix_lib::providers::AnimeProvider;
+    let mut query = AnimeQuery::new(1, None, Some("Made Up Title"));
+    query.episodes = Some(12);
+    let providers: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(continuous_plugin(49, 60))];
+    let prefs = LanguagePrefs { sub: vec![], dub: vec![], strict: false, pinned: None };
+    let mut listings = vec![None; 1];
+    let found = anix_lib::release_check::find_first(&providers, &query, 12, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
+    assert!(found.is_some());
+    let raw = anix_lib::release_check::find_first(&providers, &query, 60, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
+    assert!(raw.is_none(), "the site's own number must not be listed as a season episode");
+}
+
+#[test]
+fn a_failed_sub_with_a_found_dub_keeps_the_dub() {
+    let got = combine_searches("p", Err(AppError::provider("p", "timed out")), Ok(Some("d".into()))).unwrap();
+    assert_eq!(got, (None, Some("d".to_string())));
+}

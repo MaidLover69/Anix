@@ -6,9 +6,11 @@
  * remount everything under a portal whose target changes. Both moves happen in one commit, so the
  * element is never out of the page when the browser checks whether to pause it.
  */
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSettings } from '../../hooks/useSettings';
+import { pauseMedia } from '../../lib/pauseMedia';
 import { isNewPage, movedTo, nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
 import type { DockSession } from '../../lib/playerDock';
 
@@ -60,6 +62,19 @@ export const PlayerHost: React.FC<{ onClosed: () => void }> = ({ onClosed }) => 
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const cornerAllowed = useSettings().data?.corner_player ?? true;
+  // Hidden to the tray: also stops plain media the player does not own (the themes player).
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    listen('main-window-hidden', () => pauseMedia(document)).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
   const [playing, setPlaying] = useState(false);
   const toggle = useRef<(() => void) | null>(null);
   const [session, setSession] = useState<DockSession | null>(() => kept);

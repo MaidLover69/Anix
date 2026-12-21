@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Captions, Download, ExternalLink, LoaderCircle, RefreshCw, Users } from 'lucide-react';
 import { formatTime, sameEpisode } from './format';
 import { IconButton } from './IconButton';
@@ -876,12 +877,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
   }, [anilistId, episodeNumber, queryClient, notify]);
 
-  // Hidden to the tray: nobody can see or stop the video, so it pauses (both engines; the
-  // backend also pauses mpv). It does not resume when the window comes back.
+  // Hidden to the tray: nobody can see or stop the video, so it pauses through the engine (both
+  // engines; the backend also pauses mpv), so a late load or a rebuffer release can't restart
+  // playback behind the tray. It does not resume when the window comes back.
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let disposed = false;
-    listen('main-window-hidden', () => videoRef.current?.pause()).then((fn) => {
+    listen('main-window-hidden', () => engine.pause()).then((fn) => {
       if (disposed) fn();
       else unlisten = fn;
     });
@@ -889,6 +891,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       disposed = true;
       unlisten?.();
     };
+  }, [engine.pause]);
+
+  // The event above fires once. A player that mounts after the window was hidden (an episode still
+  // loading when Anix went to the tray) would autoplay unseen, so check once on mount.
+  // shortcut: the check is async, so a stream that wins the race can play for an instant; fine, it pauses at once.
+  const pauseLate = useRef(engine.pause);
+  pauseLate.current = engine.pause;
+  useEffect(() => {
+    getCurrentWindow().isVisible().then((visible) => { if (!visible) pauseLate.current(); }).catch(() => {});
   }, []);
 
   // While the web player plays, the backend keeps a marker so a crash of WebKit during web

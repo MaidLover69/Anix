@@ -105,7 +105,9 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
       }
       onClose();
     } catch (err) {
-      setError(errorMessage(err, t('editListEntryModal.saveError')));
+      const message = errorMessage(err, t('editListEntryModal.saveError'));
+      // The backend answers "sync_busy" when a sync run is still going.
+      setError(message.includes('sync_busy') ? t('editListEntryModal.syncBusy') : message);
     } finally {
       submittingRef.current = false;
     }

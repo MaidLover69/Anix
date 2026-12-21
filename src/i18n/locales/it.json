@@ -618,6 +618,7 @@
   "editListEntryModal.savesToAniListComick": "Viene salvato su AniList e Comick.",
   "editListEntryModal.savesToAll": "Viene salvato su AniList, MyAnimeList e Comick.",
   "editListEntryModal.savedMalNotComick": "Salvato su AniList e MyAnimeList, ma non su Comick",
+  "editListEntryModal.syncBusy": "La sincronizzazione è in corso, riprova tra un momento.",
   "editListEntryModal.savedAll": "Salvato su AniList, MyAnimeList e Comick",
   "editListEntryModal.savedAniListComick": "Salvato su AniList e Comick",
   "editListEntryModal.comickReadOnly": "Ricollega Comick e consentigli di modificare la tua lista.",

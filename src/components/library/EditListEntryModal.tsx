@@ -27,6 +27,15 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
   const saveEntry = useSaveAniListEntry();
   const showToast = useUIStore((s) => s.showToast);
   const { data: accounts } = useAccountStatus();
+  const malOn = accounts?.mal.connected ?? false;
+  const comickOn = accounts?.comick.connected ?? false;
+  const savesHintKey = malOn
+    ? comickOn
+      ? 'editListEntryModal.savesToAll'
+      : 'editListEntryModal.savesToBoth'
+    : comickOn
+      ? 'editListEntryModal.savesToAniListComick'
+      : 'editListEntryModal.savesToAniList';
   const queryClient = useQueryClient();
 
   const total = entry.total_episodes !== null && entry.total_episodes > 0 ? entry.total_episodes : null;
@@ -63,6 +72,7 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
       queryClient.invalidateQueries({ queryKey: ['listStatus', entry.id] });
       const comickFailed = saved.comick.state === 'failed' || saved.comick.state === 'no_write_access';
+      const malSaved = saved.mal.state === 'saved';
       if (saved.mal.state === 'failed') {
         showToast({
           type: 'warning',
@@ -70,16 +80,27 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
           message: saved.mal.message,
         });
       } else if (!comickFailed) {
+        const both = saved.comick.state === 'saved';
         showToast({
           type: 'success',
-          title: saved.mal.state === 'saved' ? t('editListEntryModal.savedBoth') : t('editListEntryModal.savedAniList'),
+          title: t(
+            malSaved
+              ? both
+                ? 'editListEntryModal.savesToAll'
+                : 'editListEntryModal.savedBoth'
+              : both
+                ? 'editListEntryModal.savesToAniListComick'
+                : 'editListEntryModal.savedAniList',
+          ),
         });
       }
       if (comickFailed) {
         showToast({
           type: 'warning',
-          title: t('editListEntryModal.savedNotComick'),
-          message: saved.comick.state === 'failed' ? saved.comick.message : undefined,
+          // The title says what was saved, so a saved MyAnimeList copy is not hidden.
+          title: t(malSaved ? 'editListEntryModal.savedMalNotComick' : 'editListEntryModal.savedNotComick'),
+          message:
+            saved.comick.state === 'failed' ? saved.comick.message : t('editListEntryModal.comickReadOnly'),
         });
       }
       onClose();
@@ -98,7 +119,7 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
       size="sm"
       header={
         <p className="mt-0.5 text-xs text-text-muted">
-          {accounts?.mal.connected ? t('editListEntryModal.savesToBoth') : t('editListEntryModal.savesToAniList')}
+          {t(savesHintKey)}
         </p>
       }
       footer={

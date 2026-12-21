@@ -1092,6 +1092,11 @@ async fn migrate_watchlist_status(conn: &mut SqliteConnection) -> Result<(), App
             .execute(&mut *conn)
             .await?;
     }
+    if !columns.iter().any(|c| c == "sync_attempts") {
+        sqlx::query("ALTER TABLE watchlist ADD COLUMN sync_attempts INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *conn)
+            .await?;
+    }
     if !columns.iter().any(|c| c == "synced") {
         sqlx::query("ALTER TABLE watchlist ADD COLUMN synced INTEGER NOT NULL DEFAULT 1")
             .execute(&mut *conn)
@@ -1176,7 +1181,7 @@ pub async fn set_watchlist_status(
         r#"
         INSERT INTO watchlist (anilist_id, title, cover, format, average_score, added_at, status, synced)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-        ON CONFLICT(anilist_id) DO UPDATE SET status = excluded.status, synced = excluded.synced
+        ON CONFLICT(anilist_id) DO UPDATE SET status = excluded.status, synced = excluded.synced, sync_attempts = 0
         "#,
     )
     .bind(anilist_id)
@@ -1211,6 +1216,27 @@ pub async fn take_remote_status(pool: &SqlitePool, anilist_id: i32, status: &str
         .await?
         .rows_affected();
     Ok(changed > 0)
+}
+
+/// An explicit edit: the new status replaces whatever was waiting, `synced` says whether every
+/// connected list has it. Only anime already on the watchlist are changed.
+pub async fn replace_status(pool: &SqlitePool, anilist_id: i32, status: &str, synced: bool) -> Result<(), AppError> {
+    sqlx::query("UPDATE watchlist SET status = ?2, synced = ?3, sync_attempts = 0 WHERE anilist_id = ?1")
+        .bind(anilist_id)
+        .bind(status)
+        .bind(synced as i64)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Counts one more failed send of the waiting status and returns the total.
+pub async fn bump_status_attempts(pool: &SqlitePool, anilist_id: i32) -> Result<i64, AppError> {
+    let row = sqlx::query("UPDATE watchlist SET sync_attempts = sync_attempts + 1 WHERE anilist_id = ?1 RETURNING sync_attempts")
+        .bind(anilist_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map_or(0, |r| r.get::<i64, _>("sync_attempts")))
 }
 
 /// Statuses chosen here that still have to be sent: (anime, status).

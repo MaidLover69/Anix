@@ -130,7 +130,7 @@ Needs --profile <scratch dir> and a display. One app per profile.\nIf calls fail
     ("dev app eval", "usage: anix --cli dev app eval '<js>'", "Runs the script in the page and prints its result. Use `return` to give a value; `await` works."),
     ("dev app invoke", "usage: anix --cli dev app invoke <command> ['<json>']", "Calls a Tauri command through window.__TAURI_INTERNALS__.invoke and prints the answer (default arguments: {})."),
     ("dev app shot", "usage: anix --cli dev app shot <file.png>", "Saves a screenshot of the page. The embedded mpv plane is not part of it; use grim for that."),
-    ("dev app player", "usage: anix --cli dev app player [state|play|pause|seek <seconds>]", "Reads or drives the playing episode on the web player and on embedded mpv alike (default: state).\nstate prints engine, time, duration, paused and the route; seek takes seconds from the start.\nPrints an error when no episode is playing."),
+    ("dev app player", "usage: anix --cli dev app player [state|play|pause|seek <seconds>]", "Reads or drives the playing episode on the web player and on embedded mpv alike (default: state).\nstate prints engine, time, duration, paused and the route; seek takes seconds from the start.\nPrints an error when no episode is playing.\nOn embedded mpv, play, pause and seek apply at once in the page, so the printed state is what was asked for until\nmpv reports back. route is the tab's route; with the corner player it can differ from the episode playing."),
     ("dev app stop", "usage: anix --cli dev app stop", "Deletes the WebDriver session and stops only the processes in <profile>/dev-app.json.\nLists any other anix, WebKitWebDriver or mpv process that descends from them (never stops those)."),
     ("dev bundle", "usage: anix --cli dev bundle <file>", "Writes the doctor report, versions, folders and the last 500 log lines, redacted, as one gzip file of JSON\nfor a bug report. Refuses to overwrite a file. Look inside before sharing it."),
     ("dev ext", "usage: anix --cli dev ext <list|test|health|repo> [args]", "  list                      installed extensions\n  test <id|manifest> \"<title>\" <episode> [--dub] [--allow-local]\n                            the app's play path through one extension, streams verified (an installed id needs a scratch profile)\n  health [--jobs N]         the test search through every enabled extension (default 2 at once)\n  repo <link>               install a list into a scratch folder and print what it holds\nA file:// list needs ANIX_DEV_PLUGIN_REPOS=1. For the player command line see: anix --cli play ... --player print"),
@@ -442,6 +442,15 @@ impl Rest {
         }
         Ok(self.items)
     }
+}
+
+/// Seconds from the start, as milliseconds: finite, 0 or more, under 1e9.
+fn parse_seek_seconds(path: &str, secs: &str) -> Result<u64, UsageError> {
+    secs.parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && *n >= 0.0 && *n < 1e9)
+        .map(|n| (n * 1000.0).round() as u64)
+        .ok_or_else(|| err(path, format!("seek needs seconds from the start (0 or more), not '{}'", secs)))
 }
 
 /// Parses the arguments after `--cli`.
@@ -759,7 +768,7 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
                 (None | Some("state"), None) => PlayerOp::State,
                 (Some("play"), None) => PlayerOp::Play,
                 (Some("pause"), None) => PlayerOp::Pause,
-                (Some("seek"), Some(secs)) => PlayerOp::Seek(secs.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0 && *n < 1e9).map(|n| (n * 1000.0).round() as u64).ok_or_else(|| err(path, format!("seek needs seconds from the start (0 or more), not '{}'", secs)))?),
+                (Some("seek"), Some(secs)) => PlayerOp::Seek(parse_seek_seconds(path, &secs)?),
                 _ => return Err(err(path, "state, play, pause or seek <seconds> is needed")),
             };
             Dev::App(AppCmd::Player(op))

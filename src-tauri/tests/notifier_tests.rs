@@ -1606,77 +1606,168 @@ async fn pruning_runs_at_most_once_a_day() {
     assert_eq!(recorded(&pool, SHOW_A, 1).await, None);
 }
 
-/// Extensions that each take 150 ms to answer: sub has `sub_has` per extension in order, the
-/// dub has none. Walks them like `find_first` (rotating start, no new one after the deadline).
-struct WalkProbe {
-    sub_has: Vec<bool>,
-    log: Mutex<Vec<(Category, usize, bool)>>,
+/// An extension that answers after `delay_ms` and has episode 1 (sub) or not.
+struct SlowExtension {
+    name: &'static str,
+    has_episode: bool,
+    delay_ms: u64,
+    asked: Arc<Mutex<Vec<&'static str>>>,
 }
 
 #[async_trait]
-impl ReleaseProbe for WalkProbe {
-    async fn find(
+impl anix_lib::providers::AnimeProvider for SlowExtension {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn supports_dub(&self) -> bool {
+        false
+    }
+
+    fn languages(&self) -> Option<anix_lib::providers::languages::Languages> {
+        Some(anix_lib::providers::languages::Languages { sub: vec!["en".into()], dub: vec![] })
+    }
+
+    async fn get_episodes(&self, _query: &anix_lib::models::AnimeQuery) -> Result<anix_lib::models::ProviderData, AppError> {
+        self.asked.lock().unwrap().push(self.name);
+        tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+        let sub = if self.has_episode {
+            vec![anix_lib::models::EpisodeItem::new(format!("{}-1", self.name), 1.0, None, None, false)]
+        } else {
+            vec![]
+        };
+        Ok(anix_lib::models::ProviderData { name: self.name.to_string(), sub, dub: vec![] })
+    }
+
+    async fn get_sources(
         &self,
-        _bell: &Bell,
-        _episode: i32,
-        tracks: &[Category],
-        deadline: Option<std::time::Instant>,
-        rotate: usize,
-    ) -> Vec<Searched> {
-        let mut out = Vec::new();
-        for track in tracks {
-            let has: Vec<bool> = if *track == Category::Sub { self.sub_has.clone() } else { vec![false] };
-            let mut hit = None;
-            let mut cut = false;
-            for n in 0..has.len() {
-                if n > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-                    cut = true;
-                    break;
-                }
-                let idx = (n + rotate) % has.len();
-                self.log.lock().unwrap().push((track.clone(), idx, deadline.is_some()));
-                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                if has[idx] {
-                    hit = Some(Hit { provider: "site".into(), language: Some("en".into()) });
-                    break;
-                }
-            }
-            out.push(Searched { track: track.clone(), hit, cut });
-        }
-        out
+        _episode: &anix_lib::models::EpisodeItem,
+        _category: Category,
+    ) -> Result<anix_lib::models::SourcesResult, AppError> {
+        Ok(anix_lib::models::SourcesResult::new(vec![]))
     }
 }
 
-#[tokio::test]
-async fn a_cut_search_still_reaches_every_extension_and_the_main_track_goes_first() {
+/// The real `ExtensionProbe` over three fake extensions, and a catalogue that cannot be reached.
+fn real_probe(has: [bool; 3], delay_ms: u64, asked: &Arc<Mutex<Vec<&'static str>>>) -> Arc<dyn ReleaseProbe> {
+    use anix_lib::catalogue::{Catalogue, Endpoints};
+    let dead = "http://127.0.0.1:9";
+    let at = |p: &str| format!("{}/{}", dead, p);
+    let endpoints = Endpoints {
+        anilist: at("a"),
+        mal: at("m"),
+        kitsu: at("k"),
+        shikimori: at("s"),
+        shikimori_studios: at("ss"),
+        comick: at("c"),
+        jikan: at("j"),
+        imdb: at("i"),
+        arm: at("arm"),
+        anizip: at("z"),
+    };
+    anix_lib::catalogue::install(Arc::new(Catalogue::with_endpoints(reqwest::Client::new(), None, endpoints, None).with_down(anix_lib::catalogue::Source::ALL.to_vec())));
+    let names = ["one", "two", "three"];
+    let providers: Vec<Arc<dyn anix_lib::providers::AnimeProvider>> = (0..3)
+        .map(|i| {
+            Arc::new(SlowExtension { name: names[i], has_episode: has[i], delay_ms, asked: asked.clone() })
+                as Arc<dyn anix_lib::providers::AnimeProvider>
+        })
+        .collect();
+    let prefs = anix_lib::providers::languages::LanguagePrefs {
+        sub: vec!["en".into()],
+        dub: vec![],
+        strict: true,
+        pinned: None,
+    };
+    Arc::new(anix_lib::release_check::ExtensionProbe::new(Arc::new(move || providers.clone()), Arc::new(move || prefs.clone())))
+}
+
+async fn run_checks(has: [bool; 3], delay_ms: u64, budget_ms: u64) -> (Vec<(String, String)>, Vec<&'static str>) {
     english_ui();
     let pool = memory_db().await;
     let schedule = FakeSchedule::default();
     let display = FakeDisplay::default();
-    // Only the second sub extension has the episode; every answer takes longer than the budget.
-    let probe = Arc::new(WalkProbe { sub_has: vec![false, true, false], log: Mutex::default() });
-    let air = T - 1300;
+    let asked = Arc::new(Mutex::new(Vec::new()));
     set_bell(&pool, SHOW_A, true, T - 5000).await;
-    schedule.set(vec![airing(SHOW_A, 1, air)]);
+    schedule.set(vec![airing(SHOW_A, 1, T - 1300)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: real_probe(has, delay_ms, &asked),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+    notifier.set_probe_budget(std::time::Duration::from_millis(budget_ms));
+    // Every 15 minutes through the three hours, then past the limit.
+    for step in 0..15 {
+        notifier.step(&pool, &schedule, &display, true, T + step * 900).await;
+    }
+    notifier.step(&pool, &schedule, &display, true, T + 4 * HOUR).await;
+    let shown = display.shown();
+    let asked = asked.lock().unwrap().clone();
+    (shown, asked)
+}
+
+fn note_bodies() -> (String, String) {
+    let found = anix_lib::release_check::found_body(1, &Category::Sub, Some("en"));
+    let missing = anix_lib::release_check::missing_body(1, &Category::Sub, &LanguagePrefs::default());
+    (found, missing)
+}
+
+#[tokio::test]
+async fn cut_checks_still_find_an_episode_on_a_later_extension() {
+    // 70 ms per extension, 120 ms budget: each walk asks two extensions, then is cut. The
+    // episode is only on the third one, which the rotation reaches on the second check.
+    let (shown, asked) = run_checks([false, false, true], 70, 120).await;
+    let (found, missing) = note_bodies();
+    let bodies: Vec<String> = shown.into_iter().map(|(_, b)| b).collect();
+    assert!(bodies.contains(&found), "found: {:?} after asking {:?}", bodies, asked);
+    assert!(!bodies.contains(&missing));
+    assert_eq!(asked[0], "one", "the first extension leads");
+}
+
+#[tokio::test]
+async fn a_track_whose_every_walk_was_cut_ends_without_a_no_source_note() {
+    // 150 ms per extension: only the first is ever asked before the deadline.
+    let (shown, asked) = run_checks([false, false, true], 150, 100).await;
+    let (found, missing) = note_bodies();
+    let bodies: Vec<String> = shown.into_iter().map(|(_, b)| b).collect();
+    assert!(!bodies.contains(&missing), "no false 'no source': {:?}", bodies);
+    assert!(!bodies.contains(&found));
+    assert!(asked.iter().all(|n| *n == "one"), "the first extension on every check: {:?}", asked);
+}
+
+/// Misses at once, so no walk is ever cut; records the rotation it was given.
+struct RotationProbe {
+    rotations: Mutex<Vec<usize>>,
+}
+
+#[async_trait]
+impl ReleaseProbe for RotationProbe {
+    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, rotate: usize) -> Vec<Searched> {
+        self.rotations.lock().unwrap().push(rotate);
+        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
+    }
+}
+
+#[tokio::test]
+async fn uncut_checks_always_walk_in_the_preferred_order() {
+    english_ui();
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    let probe = Arc::new(RotationProbe { rotations: Mutex::default() });
+    set_bell(&pool, SHOW_A, true, T - 5000).await;
+    schedule.set(vec![airing(SHOW_A, 1, T - 1300)]);
     let mut notifier = Notifier::load(&pool).await.unwrap();
     notifier.set_release_checks(Some(ReleaseChecks {
         probe: probe.clone(),
         settings: CheckSettings::default(),
         prefs: LanguagePrefs::default(),
     }));
-    notifier.set_probe_budget(std::time::Duration::from_millis(100));
-
-    // The dub is listed first by the table, but the sub (the main track) is searched first.
-    for now in [T, T + 900, T + 1800, T + 4 * HOUR] {
-        notifier.step(&pool, &schedule, &display, true, now).await;
+    for step in 0..8 {
+        notifier.step(&pool, &schedule, &display, true, T + step * 900).await;
     }
-
-    let log = probe.log.lock().unwrap().clone();
-    assert_eq!(log[0].0, Category::Sub, "main track first: {:?}", log);
-    assert!(log.iter().all(|(_, _, with_deadline)| *with_deadline), "the notifier passes a deadline");
-    let found = anix_lib::release_check::found_body(1, &Category::Sub, Some("en"));
-    let missing = anix_lib::release_check::missing_body(1, &Category::Sub, &LanguagePrefs::default());
-    let bodies: Vec<String> = display.shown().into_iter().map(|(_, body)| body).collect();
-    assert!(bodies.contains(&found), "found on the second sub extension: {:?}", bodies);
-    assert!(!bodies.contains(&missing), "no 'no source' note: {:?}", bodies);
+    let rotations = probe.rotations.lock().unwrap().clone();
+    assert!(rotations.len() >= 6, "{:?}", rotations);
+    assert!(rotations.iter().all(|r| *r == 0), "no rotation without cuts: {:?}", rotations);
 }

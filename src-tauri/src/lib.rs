@@ -172,6 +172,7 @@ pub fn run() {
                     system::apply(app.handle(), system::SystemSettings::read());
                     system::url_handler::register_for_appimage();
                     system::exit_on_signals(app.handle());
+                    system::memory::start_idle_trim();
                     commands::updates::check_version_at_start(app.handle());
                     let progress = app.handle().clone();
                     providers::manager::set_progress_sink(std::sync::Arc::new(move |step| {

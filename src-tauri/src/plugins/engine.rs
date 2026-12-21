@@ -768,6 +768,8 @@ struct Vm {
     calls: HashMap<u64, PendingCall>,
     /// A call was abandoned or memory ran out; the context is replaced once it is idle.
     stale: bool,
+    /// A call ran since the last collection of cyclic garbage.
+    collect_when_idle: bool,
 }
 
 const DRIVER: &str = "__anix_driver";
@@ -819,6 +821,7 @@ impl Vm {
             host,
             calls: HashMap::new(),
             stale: false,
+            collect_when_idle: false,
         };
 
         let config = serde_json::json!({
@@ -934,6 +937,7 @@ impl Vm {
                         self.host.calls_allowed_to_create.set(count + 1);
                     }
                     self.calls.insert(id, PendingCall { reply, create_session });
+                    self.collect_when_idle = true;
                     self.enter("invoke", |_, invoke| invoke.call::<_, ()>((id as f64, method, args)));
                 }
                 Message::Abandon(id) => {
@@ -987,6 +991,11 @@ impl Vm {
                 }
                 if !self.host.dom.borrow().is_empty() {
                     self.host.dom.borrow_mut().clear();
+                }
+                // QuickJS frees most things at once; cycles (promises, closures) wait for a
+                // collection, which an idle plugin would otherwise not run until its next call.
+                if std::mem::take(&mut self.collect_when_idle) {
+                    self.runtime.run_gc();
                 }
             }
         }

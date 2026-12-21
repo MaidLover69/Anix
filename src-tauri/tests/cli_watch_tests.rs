@@ -4,7 +4,7 @@
 mod english_ui;
 
 use anix_lib::cli::args::{Mark, PlayerChoice};
-use anix_lib::cli::out::{EXIT_NEEDS_VERIFY, EXIT_NOT_FOUND, EXIT_NO_EXTENSION, EXIT_NO_PLAYER};
+use anix_lib::cli::out::{EXIT_FAILED, EXIT_NEEDS_VERIFY, EXIT_NOT_FOUND, EXIT_NO_EXTENSION, EXIT_NO_PLAYER};
 use anix_lib::cli::watch::{
     choose_player, continue_episode, continue_target, find_in_path, history_rows, mark_decision, mark_watched, next_unwatched,
     play_episode, resume_seconds, search_titles, shell_line, watching_rows, Deps, Lookup, Plan, Title,
@@ -24,6 +24,7 @@ enum Behaviour {
     Works,
     NotListed,
     NeedsCheck,
+    Refused,
 }
 
 struct Site {
@@ -66,6 +67,7 @@ impl AnimeProvider for Site {
         self.asked.lock().unwrap().push(category.clone());
         match self.behaviour {
             Behaviour::NotListed => Err(AppError::provider(self.name, "anime not found on this site")),
+            Behaviour::Refused => Err(AppError::provider(self.name, "refused by the site (HTTP 403, automated access not allowed)")),
             Behaviour::NeedsCheck => Err(AppError::VerificationRequired { site: self.name.to_string(), origin: "https://x.example".into() }),
             Behaviour::Works => Ok(SourcesResult::new(vec![StreamItem::new(
                 format!("https://{}.example/master.m3u8?a=1&b=2", self.name),
@@ -148,6 +150,14 @@ async fn a_dub_request_goes_to_the_dub_tier() {
     assert_eq!(played.provider, "dubs");
     assert!(subs.asked.lock().unwrap().is_empty(), "a sub-only site is not asked for a dub");
     assert_eq!(dubs.asked.lock().unwrap().clone(), vec![Category::Dub]);
+}
+
+#[tokio::test]
+async fn a_site_that_refuses_the_request_fails_with_its_reason() {
+    let deps = deps(&[site("blocked", &["en"], &[], Behaviour::Refused)], &["en"], &["en"]).await;
+    let failure = play_episode(&deps, &plan(frieren(), 1.0), false).await.expect_err("a failure");
+    assert_eq!(failure.code, EXIT_FAILED);
+    assert!(failure.message.contains("refused by the site"), "{}", failure.message);
 }
 
 #[tokio::test]

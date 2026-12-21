@@ -540,12 +540,12 @@ impl PluginProvider {
 }
 
 /// Gives a continuously numbered listing this season's numbers (see `continuous_offset`), keeping
-/// each episode's id. The sub list decides first; the dub list takes the same offset when all
-/// of its numbers fall inside the sub list's raw range (and the other way round), so a dub that
-/// is shorter than the sub stays in step with it. A default title naming the raw number is
-/// dropped, since the UI then shows its own.
+/// each episode's id. The sub list decides first (else the dub list); the other list takes the
+/// same offset when all of its numbers fall inside the deciding list's raw range, so a shorter
+/// dub stays in step, and otherwise works out its own. A default title naming the raw number
+/// ("Episode 49", any case or leading zeros) is dropped, since the UI then shows its own.
 /// shortcut: renumbers only once a site lists the whole season; airing seasons stay raw until then, upgrade with prequel episode counts
-pub fn renumber_continuous(data: &mut ProviderData, episodes: Option<i32>) {
+fn renumber_continuous(data: &mut ProviderData, episodes: Option<i32>) {
     let range = |list: &[EpisodeItem]| {
         let numbers = list.iter().map(|ep| ep.number);
         (numbers.clone().fold(f64::INFINITY, f64::min), numbers.fold(f64::NEG_INFINITY, f64::max))
@@ -557,19 +557,31 @@ pub fn renumber_continuous(data: &mut ProviderData, episodes: Option<i32>) {
     let decided = own(&data.sub)
         .map(|offset| (offset, range(&data.sub)))
         .or_else(|| own(&data.dub).map(|offset| (offset, range(&data.dub))));
-    let Some((offset, (low, high))) = decided else {
+    let Some((shared, (low, high))) = decided else {
         return;
     };
     for list in [&mut data.sub, &mut data.dub] {
-        if list.iter().all(|ep| ep.number >= low && ep.number <= high) {
-            for ep in list.iter_mut() {
-                if ep.title.as_deref().map(str::trim) == Some(format!("Episode {}", fmt_ep(ep.number)).as_str()) {
-                    ep.title = None;
-                }
-                ep.number -= offset;
+        let inside = list.iter().all(|ep| ep.number >= low && ep.number <= high);
+        let chosen = if inside { Some(shared) } else { own(list) };
+        let Some(offset) = chosen else {
+            continue;
+        };
+        for ep in list.iter_mut() {
+            if names_the_number(ep.title.as_deref(), ep.number) {
+                ep.title = None;
             }
+            ep.number -= offset;
         }
     }
+}
+
+/// Whether a title is only "Episode <number>" for this number.
+fn names_the_number(title: Option<&str>, number: f64) -> bool {
+    title
+        .map(|t| t.trim().to_lowercase())
+        .and_then(|t| t.strip_prefix("episode").map(|rest| rest.trim().parse::<f64>().ok()))
+        .flatten()
+        .is_some_and(|n| (n - number).abs() < 0.001)
 }
 
 /// What the sub and dub searches add up to. A refusal (anti-bot check) is reported ahead of

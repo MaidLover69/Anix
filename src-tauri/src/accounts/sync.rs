@@ -616,6 +616,9 @@ async fn write_to_comick(
     id_mal: Option<i32>,
     write: &ComickWrite,
 ) -> Result<Option<SkipReason>, AppError> {
+    if *write == ComickWrite::default() {
+        return Ok(None);
+    }
     let scope = ctx.store.comick().and_then(|session| session.scope);
     if !comick::scope_allows_writes(scope.as_deref()) {
         return Ok(Some(SkipReason::NoWriteAccess));
@@ -958,15 +961,20 @@ async fn push_status(
             Ok(true)
         }
         Service::Comick if id > 0 => {
-            let id_mal = match cache.get(&id) {
-                Some(known) => known.clone(),
-                None => {
-                    let fetched = ctx.anilist.list_context(None, id).await?;
-                    cache.insert(id, fetched.clone());
-                    fetched
+            // A known Comick title needs no AniList lookup, so an AniList outage does not stop this.
+            let id_mal = if known_comick_hid(ctx.pool, id).await?.is_some() {
+                None
+            } else {
+                match cache.get(&id) {
+                    Some(known) => known.clone(),
+                    None => {
+                        let fetched = ctx.anilist.list_context(None, id).await?;
+                        cache.insert(id, fetched.clone());
+                        fetched
+                    }
                 }
-            }
-            .and_then(|media| media.id_mal);
+                .and_then(|media| media.id_mal)
+            };
             let write = ComickWrite {
                 status: Some(comick::comick_status(status)),
                 progress: None,
@@ -1010,7 +1018,7 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
                     ctx.notifier.notify(Notice::Synced { service, anilist_id: id });
                 }
                 Ok(false) => report.skipped += 1,
-                Err(e) if is_transient(&e) => {
+                Err(e) if is_transient(&e) && !is_refusal(&e) => {
                     tracing::warn!("{} status sync postponed: {}", service.label(), e);
                     report.failed += 1;
                     down.push(service);
@@ -1230,7 +1238,13 @@ pub async fn save_entry(
         tracing::warn!("could not clear queued AniList progress: {}", e);
     }
     if let Some(saved) = entry.status.as_deref() {
-        if let Err(e) = db::take_remote_status(ctx.pool, media_id, local_status(saved)).await {
+        // An explicit edit replaces a status still waiting to be sent, on every tracker.
+        if let Err(e) = sqlx::query("UPDATE watchlist SET status = ?2, synced = 1 WHERE anilist_id = ?1")
+            .bind(media_id)
+            .bind(local_status(saved))
+            .execute(ctx.pool)
+            .await
+        {
             tracing::warn!("could not update the watchlist status of anime {}: {}", media_id, e);
         }
     }
@@ -1267,7 +1281,11 @@ pub async fn save_entry(
         ComickMirror::NotConnected
     } else {
         let write = ComickWrite {
-            status: status.as_deref().map(comick::comick_status),
+            // A title new to Comick needs a status; the one AniList just saved will do.
+            status: status
+                .as_deref()
+                .or(entry.status.as_deref().filter(|_| progress.is_some()))
+                .map(comick::comick_status),
             progress: progress.map(|value| ComickProgress { number: Some(value.to_string()) }),
         };
         match write_to_comick(ctx, media_id, media.id_mal, &write).await {

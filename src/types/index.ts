@@ -698,10 +698,16 @@ export type MalMirror =
   | { state: 'not_connected' | 'no_mal_id' | 'saved' }
   | { state: 'failed'; message: string };
 
+/** What happened to the Comick copy of an entry saved from the AniList tab. */
+export type ComickMirror =
+  | { state: 'not_connected' | 'no_write_access' | 'no_title' | 'saved' }
+  | { state: 'failed'; message: string };
+
 /** `save_anilist_entry` result. */
 export interface SavedListEntry {
   entry: MediaListEntry;
   mal: MalMirror;
+  comick: ComickMirror;
 }
 
 export interface AnimeThemeEntry {

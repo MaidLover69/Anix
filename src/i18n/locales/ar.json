@@ -677,6 +677,7 @@
   "editListEntryModal.savedAniList": "حُفظ في AniList",
   "editListEntryModal.savedBoth": "حُفظ في AniList وMyAnimeList",
   "editListEntryModal.savedNotMal": "حُفظ في AniList، لكن ليس في MyAnimeList",
+  "editListEntryModal.savedNotComick": "حُفظ في AniList، لكن ليس في Comick",
   "editListEntryModal.savesToAniList": "يُحفظ في AniList.",
   "editListEntryModal.savesToBoth": "يُحفظ في AniList وMyAnimeList.",
   "editListEntryModal.saving": "جارٍ الحفظ…",

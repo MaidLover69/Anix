@@ -614,6 +614,7 @@
   "editListEntryModal.savedAniList": "Salvo no AniList",
   "editListEntryModal.savedBoth": "Salvo no AniList e no MyAnimeList",
   "editListEntryModal.savedNotMal": "Salvo no AniList, mas não no MyAnimeList",
+  "editListEntryModal.savedNotComick": "Salvo no AniList, mas não no Comick",
   "editListEntryModal.savesToAniList": "É salvo no AniList.",
   "editListEntryModal.savesToBoth": "É salvo no AniList e no MyAnimeList.",
   "editListEntryModal.saving": "Salvando…",

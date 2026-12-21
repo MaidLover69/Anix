@@ -1619,3 +1619,21 @@ async fn a_repository_link_to_this_machine_or_the_home_network_is_never_requeste
         assert!(reason.contains("private network access denied"), "{}: {}", link, reason);
     }
 }
+
+#[tokio::test]
+async fn plugins_start_after_the_delay_and_not_before() {
+    let dir = scratch_dir("late-load");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.index()).await.unwrap();
+    }
+    // A new process opens the stored plugins: nothing runs until something asks for it.
+    let registry = open(&dir);
+    assert!(registry.runtime("fixture").is_none());
+
+    let task = tokio::spawn(anix_lib::plugins::load_after(registry.clone(), std::time::Duration::from_millis(500), false));
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(registry.runtime("fixture").is_none(), "the plugins must not start before the delay is over");
+    task.await.unwrap();
+    assert!(registry.runtime("fixture").is_some(), "the plugins start once the delay is over");
+}

@@ -7,6 +7,7 @@ pub mod background;
 pub mod fast_drawing;
 pub mod gnutls;
 pub mod hwaccel;
+pub mod memory;
 pub mod page_crash;
 pub mod random;
 pub mod safe_mode;

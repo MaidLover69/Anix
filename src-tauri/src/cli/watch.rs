@@ -260,7 +260,8 @@ pub async fn search_titles(deps: &Deps, query: &str) -> Result<Vec<Title>, Failu
 
 /// Exit code and message for a lookup that found no stream. A site that needs the user's check
 /// is exit 4 (said in the user's language), a missing extension 5, sites that could not be
-/// reached 1, and everything else ("not listed", removed, …) 3 with the manager's own words.
+/// reached or that refused the request 1, and everything else ("not listed", removed, …) 3.
+/// Exits 1 and 3 carry the manager's own words.
 fn failure_from(error: AppError) -> Failure {
     let lang = i18n::current();
     let AppError::SourcesUnavailable(message) = &error else {
@@ -274,8 +275,7 @@ fn failure_from(error: AppError) -> Failure {
             let sites = verification_sites(message);
             fail(EXIT_NEEDS_VERIFY, crate::cli::out::fill(lang, "cli_needs_check", &[("site", &sites)]))
         }
-        FailureKind::Refused => fail(EXIT_FAILED, i18n::text(lang, "play_refused").to_string()),
-        FailureKind::TooSlow | FailureKind::Unreachable => fail(EXIT_FAILED, message.clone()),
+        FailureKind::TooSlow | FailureKind::Unreachable | FailureKind::Refused => fail(EXIT_FAILED, message.clone()),
         _ => fail(EXIT_NOT_FOUND, message.clone()),
     }
 }

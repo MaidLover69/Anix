@@ -115,6 +115,11 @@ fn real_answers_are_not_mistaken_for_a_refusal() {
     let widget = r#"<html><body><form><div class="cf-turnstile" data-sitekey="k"></div></form></body></html>"#;
     assert_eq!(detect_barrier(200, &none, widget), None);
     assert_eq!(detect_barrier(200, &none, r#"{"title":"Just a moment"}"#), None);
+    // A longer title is an ordinary page, even when it starts like a check page's.
+    let long_title = "<html><head><title>Just a moment… episode 5</title></head><body>Episode 5</body></html>";
+    assert_eq!(detect_barrier(200, &none, long_title), None);
+    let guard_article = "<html><head><title>DDoS-Guard explained</title></head><body>An article</body></html>";
+    assert_eq!(detect_barrier(200, &none, guard_article), None);
     // The phrase in ordinary page text is not a check.
     let article = "<html><head><title>Why sites say</title></head><body>Checking your browser before accessing is a common phrase.</body></html>";
     assert_eq!(detect_barrier(200, &none, article), None);

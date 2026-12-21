@@ -94,7 +94,7 @@ async fn an_empty_origin_header_from_a_plugin_is_kept_and_other_empty_headers_ar
     let dir = std::env::temp_dir().join(format!("anix-header-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let registry = PluginRegistry::open(
-        dir,
+        dir.clone(),
         RegistryOptions { allow_insecure: true, allow_private_network: true, session: Arc::new(NoSession), ..RegistryOptions::default() },
     );
     registry.add_repo(&index.url("/index.json")).await.unwrap();
@@ -109,4 +109,5 @@ async fn an_empty_origin_header_from_a_plugin_is_kept_and_other_empty_headers_ar
     assert_eq!(headers.get("Origin").map(String::as_str), Some(""));
     assert!(!headers.contains_key("X-Other"));
     assert_eq!(headers.get("Referer").map(String::as_str), Some("https://site.example/"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

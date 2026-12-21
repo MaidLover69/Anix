@@ -8,12 +8,12 @@ fn secs(n: u64) -> Option<Duration> {
 }
 
 #[test]
-fn never_trims_before_the_first_lookup() {
+fn never_trims_before_the_first_plugin_call() {
     assert!(!trim_due(None));
 }
 
 #[test]
-fn waits_while_lookups_are_still_recent() {
+fn waits_while_plugin_calls_are_still_recent() {
     assert!(!trim_due(secs(0)));
     assert!(!trim_due(secs(5)));
 }
@@ -28,16 +28,45 @@ fn trims_once_in_each_quiet_period() {
 }
 
 #[test]
-fn trimming_is_safe_after_a_thread_freed_memory() {
-    // Fills and frees a thread's arena, then trims; where the C library cannot trim it says so.
-    std::thread::spawn(|| {
-        let blocks: Vec<Vec<u8>> = (0..4096).map(|_| vec![1u8; 4096]).collect();
+fn two_quiet_spells_trim_twice() {
+    // Activity at second 0 and at second 100; a check every 5 s, off the activity's beat.
+    let activity = [0u64, 100];
+    let trims = (3..220u64)
+        .step_by(5)
+        .filter(|&now| {
+            let last = activity.iter().copied().filter(|&at| at <= now).max();
+            trim_due(last.map(|at| Duration::from_secs(now - at)))
+        })
+        .count();
+    assert_eq!(trims, 2);
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn trimming_gives_back_what_a_thread_freed() {
+    fn resident_mb() -> u64 {
+        let pages: u64 = std::fs::read_to_string("/proc/self/statm").unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
+        pages * 4096 / (1024 * 1024)
+    }
+    let (before, after) = std::thread::spawn(|| {
+        // 16 MB in small blocks of this thread's arena; the last one stays, so the freed space
+        // below it is not returned by the allocator by itself.
+        let mut blocks: Vec<Vec<u8>> = (0..4096).map(|_| vec![1u8; 4096]).collect();
+        let keep = blocks.pop().unwrap();
         drop(blocks);
+        let before = resident_mb();
+        assert!(trim_now(), "something was released");
+        let after = resident_mb();
+        drop(keep);
+        (before, after)
     })
     .join()
     .unwrap();
-    let trimmed = trim_now();
-    if !cfg!(all(target_os = "linux", target_env = "gnu")) {
-        assert!(!trimmed);
-    }
+    assert!(before >= after + 8, "resident memory went from {} MB to {} MB", before, after);
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+#[test]
+fn trimming_does_nothing_without_glibc() {
+    assert!(!trim_now());
 }

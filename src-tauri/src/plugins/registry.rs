@@ -404,6 +404,9 @@ impl Default for RegistryOptions {
 
 struct Loaded {
     revision: u64,
+    /// Its status (error, dub support, servers) was read from the running plugin, not taken from
+    /// the stored state. A plugin a lookup started first is not checked yet.
+    checked: bool,
     runtime: Arc<PluginRuntime>,
     provider: Arc<PluginProvider>,
 }
@@ -746,7 +749,13 @@ impl PluginRegistry {
     /// `error`, `supports_dub` and `servers` should be.
     async fn load(&self, plugin: &StoredPlugin) -> Result<ProviderSettings, String> {
         let spec = self.spec_for(plugin)?;
-        let runtime = Arc::new(PluginRuntime::new(spec));
+        // One runtime per plugin: when a lookup already prepared one (it starts on first use), the
+        // check goes through that one instead of starting a second thread and script runtime.
+        let known = {
+            let loaded = self.inner.loaded.lock().unwrap_or_else(|p| p.into_inner());
+            loaded.get(&plugin.id).filter(|l| l.revision == plugin.revision).map(|l| l.runtime.clone())
+        };
+        let runtime = known.unwrap_or_else(|| Arc::new(PluginRuntime::new(spec)));
         let starting = runtime.clone();
         tokio::task::spawn_blocking(move || starting.engine().map(|_| ()))
             .await
@@ -761,6 +770,7 @@ impl PluginRegistry {
             plugin.id.clone(),
             Loaded {
                 revision: plugin.revision,
+                checked: true,
                 runtime,
                 provider,
             },
@@ -788,21 +798,26 @@ impl PluginRegistry {
         }
     }
 
-    /// Loads every enabled plugin that is not loaded yet. Run once at startup, in the
-    /// background; a plugin that fails to load is marked with the reason.
+    /// Loads every enabled plugin whose status has not been read yet, and reads it (a plugin a
+    /// lookup already started is not started again). Run once at startup, in the background; a
+    /// plugin that fails to load is marked with the reason.
     ///
     /// The plugins start without the registry lock, so a switch flipped or a repository added
     /// during launch is not held up by them; the outcome is then written only into plugins that
     /// still run the same code.
     pub async fn load_all(&self) {
-        let is_loaded = |plugin: &StoredPlugin| {
+        let is_checked = |plugin: &StoredPlugin| {
             let loaded = self.inner.loaded.lock().unwrap_or_else(|p| p.into_inner());
-            loaded.get(&plugin.id).is_some_and(|l| l.revision == plugin.revision)
+            loaded.get(&plugin.id).is_some_and(|l| l.revision == plugin.revision && l.checked)
         };
         let pending: Vec<StoredPlugin> =
-            self.state().plugins.into_iter().filter(|plugin| plugin.enabled && !is_loaded(plugin)).collect();
+            self.state().plugins.into_iter().filter(|plugin| plugin.enabled && !is_checked(plugin)).collect();
         let mut started = Vec::with_capacity(pending.len());
         for mut plugin in pending {
+            // Checked meanwhile (a second `load_all`, a refresh): not started twice.
+            if is_checked(&plugin) {
+                continue;
+            }
             self.refresh_status(&mut plugin).await;
             started.push(plugin);
         }
@@ -871,6 +886,7 @@ impl PluginRegistry {
                 plugin.id.clone(),
                 Loaded {
                     revision: plugin.revision,
+                    checked: false,
                     runtime,
                     provider: provider.clone(),
                 },

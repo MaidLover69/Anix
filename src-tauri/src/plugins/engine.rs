@@ -134,6 +134,22 @@ struct Shared {
     net: Arc<NetContext>,
     alive: AtomicBool,
     next_call: AtomicU64,
+    /// How many idle garbage collections this engine has run (for tests).
+    collections: AtomicU64,
+}
+
+/// When any plugin last ran or finished a call. Memory is handed back to the system once this
+/// has been quiet for a while (`system::memory`); playback and other lookups do not count.
+static LAST_ACTIVITY: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Records that plugins are busy now.
+pub fn note_activity() {
+    *LAST_ACTIVITY.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+}
+
+/// How long ago a plugin last ran or finished a call; `None` before the first.
+pub fn since_last_activity() -> Option<Duration> {
+    LAST_ACTIVITY.lock().unwrap_or_else(|p| p.into_inner()).map(|at| at.elapsed())
 }
 
 /// Handle to a running plugin context. Dropping it stops the thread.
@@ -170,6 +186,7 @@ impl PluginEngine {
             net,
             alive: AtomicBool::new(true),
             next_call: AtomicU64::new(1),
+            collections: AtomicU64::new(0),
         });
 
         let (tx, rx) = mpsc::channel::<Message>();
@@ -217,6 +234,11 @@ impl PluginEngine {
         self.shared.alive.load(Ordering::SeqCst)
     }
 
+    /// How many idle garbage collections this engine has run.
+    pub fn collections(&self) -> u64 {
+        self.shared.collections.load(Ordering::SeqCst)
+    }
+
     pub fn net(&self) -> &Arc<NetContext> {
         &self.shared.net
     }
@@ -231,6 +253,7 @@ impl PluginEngine {
         timeout: Duration,
         access: SessionUse,
     ) -> Result<Json, PluginError> {
+        note_activity();
         let args = serde_json::to_string(args).map_err(|e| PluginError::Script(e.to_string()))?;
         let id = self.shared.next_call.fetch_add(1, Ordering::SeqCst);
         let (reply, answer) = oneshot::channel();
@@ -770,6 +793,7 @@ struct Vm {
     stale: bool,
     /// A call ran since the last collection of cyclic garbage.
     collect_when_idle: bool,
+    shared: Arc<Shared>,
 }
 
 const DRIVER: &str = "__anix_driver";
@@ -822,6 +846,7 @@ impl Vm {
             calls: HashMap::new(),
             stale: false,
             collect_when_idle: false,
+            shared: shared.clone(),
         };
 
         let config = serde_json::json!({
@@ -904,6 +929,7 @@ impl Vm {
     }
 
     fn finish_call(&mut self, id: u64, result: Result<String, PluginError>) {
+        note_activity();
         if let Some(call) = self.calls.remove(&id) {
             if call.create_session {
                 let count = self.host.calls_allowed_to_create.get();
@@ -996,6 +1022,7 @@ impl Vm {
                 // collection, which an idle plugin would otherwise not run until its next call.
                 if std::mem::take(&mut self.collect_when_idle) {
                     self.runtime.run_gc();
+                    self.shared.collections.fetch_add(1, Ordering::SeqCst);
                 }
             }
         }

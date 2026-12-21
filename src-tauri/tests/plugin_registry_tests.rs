@@ -1637,3 +1637,92 @@ async fn plugins_start_after_the_delay_and_not_before() {
     task.await.unwrap();
     assert!(registry.runtime("fixture").is_some(), "the plugins start once the delay is over");
 }
+
+/// Sets `servers` of the stored plugin `id` in a closed registry's state file.
+fn make_stored_status_stale(dir: &Path, id: &str) {
+    let path = dir.join("state.json");
+    let mut state: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    fn walk(value: &mut serde_json::Value, id: &str) -> bool {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("id").and_then(|v| v.as_str()) == Some(id) && map.contains_key("servers") {
+                    map.insert("servers".into(), json!(["stale"]));
+                    map.insert("supports_dub".into(), json!(false));
+                    return true;
+                }
+                map.values_mut().any(|v| walk(v, id))
+            }
+            serde_json::Value::Array(items) => items.iter_mut().any(|v| walk(v, id)),
+            _ => false,
+        }
+    }
+    assert!(walk(&mut state, id), "{} is not in the state file", id);
+    std::fs::write(&path, serde_json::to_string(&state).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn a_lookup_before_the_delayed_load_leaves_one_runtime_and_the_status_is_still_read() {
+    let dir = scratch_dir("lookup-first");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.index()).await.unwrap();
+    }
+    make_stored_status_stale(&dir, "fixture");
+    let registry = open(&dir);
+    assert_eq!(registry.list_plugins()[0].servers, ["stale"]);
+
+    // A lookup arrives first: providers() prepares the runtime and it starts on first use.
+    let providers = registry.providers();
+    assert!(providers.iter().any(|p| p.name() == "fixture"));
+    let first = registry.runtime("fixture").expect("prepared by the lookup");
+
+    // The delayed load runs, with another lookup landing while it is under way.
+    let loading = tokio::spawn({
+        let registry = registry.clone();
+        async move { registry.load_all().await }
+    });
+    let _ = registry.providers();
+    loading.await.unwrap();
+    // A second round finds nothing left to check.
+    registry.load_all().await;
+
+    let after = registry.runtime("fixture").unwrap();
+    assert!(Arc::ptr_eq(&first, &after), "a plugin must not end up with a second runtime");
+    let plugin = &registry.list_plugins()[0];
+    assert_eq!(plugin.servers, ["alpha", "beta"], "the status is read from the running plugin");
+    assert!(plugin.supports_dub);
+}
+
+#[tokio::test]
+async fn an_idle_plugin_collects_garbage_once_after_its_calls_finish() {
+    let dir = scratch_dir("idle-gc");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.index()).await.unwrap();
+    }
+    let registry = open(&dir);
+    registry.load_all().await;
+    let runtime = registry.runtime("fixture").unwrap();
+    let engine = runtime.engine().unwrap();
+    let settled = |engine: &Arc<anix_lib::plugins::engine::PluginEngine>, want: u64| {
+        let engine = engine.clone();
+        async move {
+            for _ in 0..100 {
+                if engine.collections() >= want {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            // Give a stray extra collection time to show up.
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            engine.collections()
+        }
+    };
+    let base = settled(&engine, 1).await;
+    assert_eq!(base, 1, "the calls of the load ran one collection when they finished");
+    runtime
+        .call("getSettings", &[], std::time::Duration::from_secs(5), anix_lib::web_session::SessionUse::Existing)
+        .await
+        .unwrap();
+    assert_eq!(settled(&engine, 2).await, 2, "one more call, one more collection, and no others");
+}

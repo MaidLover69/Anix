@@ -220,6 +220,8 @@ export interface SubtitleItem {
   language: string;
   format: string;
   is_default?: boolean | null;
+  /** A track stored inside the local video file; embedded mpv shows the file's own copy instead. */
+  embedded?: boolean;
 }
 
 export interface SkipTimes {

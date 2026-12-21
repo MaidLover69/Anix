@@ -339,6 +339,7 @@ fn parse_server(value: &Value, server: &str, category: &Category, allow_private:
                     .or_else(|| track.get("id").and_then(text_of))
                     .unwrap_or_else(|| "Unknown".to_string()),
                 is_default: track.get("isDefault").and_then(Value::as_bool),
+                embedded: false,
                 url: track_url,
             });
         }

@@ -6,6 +6,22 @@
  */
 import type { MpvTrack } from '../hooks/useEmbeddedMpv';
 
+/** A subtitle entry of a local file's own track (mpv lists the file's styled track itself). */
+export const isEmbeddedCopy = (sub: { embedded?: boolean | null }): boolean => !!sub.embedded;
+
+/**
+ * The default file's index in `subtitles`, ignoring embedded copies, or -1. Indices stay those of
+ * the full list (`ext:N`), so the list is never filtered for callers that index into it.
+ */
+export function defaultIndexIgnoringEmbedded<T extends { embedded?: boolean | null }>(
+  subtitles: T[],
+  pick: (list: T[]) => number
+): number {
+  const kept = subtitles.map((_, i) => i).filter((i) => !isEmbeddedCopy(subtitles[i]));
+  const found = pick(kept.map((i) => subtitles[i]));
+  return found >= 0 && found < kept.length ? kept[found] : -1;
+}
+
 /** What to do with subtitles once mpv opened a file. */
 export type SubtitleAtLoad =
   | { kind: 'add'; index: number }

@@ -651,6 +651,7 @@ fn download_rows_get_audio_and_subtitle_languages() {
         language: language.to_string(),
         format: "vtt".to_string(),
         is_default: Some(is_default),
+        embedded: false,
     };
     let tracks = [track("Spanish", false), track("English [CC]", true)];
     assert_eq!(download_languages("sub", None, &tracks), (Some("ja".into()), Some("en".into())));

@@ -659,6 +659,7 @@ async fn hls_stream_is_muxed_with_headers_and_survives_a_bad_subtitle() {
         language: language.to_string(),
         format: "vtt".to_string(),
         is_default: Some(is_default),
+        embedded: false,
     };
     let src = DownloadSource {
         url: format!("{}/hls/index.m3u8", base),
@@ -757,6 +758,7 @@ async fn hls_stream_still_downloads_when_ffmpeg_rejects_the_subtitle() {
             language: "English".to_string(),
             format: "srt".to_string(),
             is_default: Some(true),
+            embedded: false,
         }],
         ..DownloadSource::default()
     };
@@ -1410,6 +1412,7 @@ async fn a_stream_or_subtitle_on_a_private_address_is_never_requested() {
             language: "English".to_string(),
             format: "vtt".to_string(),
             is_default: Some(true),
+            embedded: false,
         }],
         ..DownloadSource::default()
     };
@@ -1466,6 +1469,7 @@ async fn an_oversized_subtitle_without_a_length_is_cut_off_and_the_video_still_d
             language: "English".to_string(),
             format: "vtt".to_string(),
             is_default: Some(true),
+            embedded: false,
         }],
         ..DownloadSource::default()
     };

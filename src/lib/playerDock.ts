@@ -38,6 +38,14 @@ export function watchPathOf(pathname: string, search: string): string | null {
   return match && parseAnimeId(match[1]) !== null ? path + search : null;
 }
 
+/**
+ * Whether a router move opened a new page. A PUSH did; so did a hash set by hand (`dev app go`, a typed
+ * address): it arrives as POP on an entry with the placeholder key "default", which is never one of the
+ * session's own entries (it replaces its entries, and a replace gives them a fresh key). Without this, a
+ * hand-set hash to an episode the session had moved on from showed the episode it plays now.
+ */
+export const isNewPage = (navigationType: string, key: string): boolean => navigationType === 'PUSH' || key === 'default';
+
 const pathnameOf = (path: string): string => path.split('?')[0];
 
 /**

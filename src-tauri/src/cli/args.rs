@@ -130,6 +130,7 @@ Needs --profile <scratch dir> and a display. One app per profile.\nIf calls fail
     ("dev app eval", "usage: anix --cli dev app eval '<js>'", "Runs the script in the page and prints its result. Use `return` to give a value; `await` works."),
     ("dev app invoke", "usage: anix --cli dev app invoke <command> ['<json>']", "Calls a Tauri command through window.__TAURI_INTERNALS__.invoke and prints the answer (default arguments: {})."),
     ("dev app shot", "usage: anix --cli dev app shot <file.png>", "Saves a screenshot of the page. The embedded mpv plane is not part of it; use grim for that."),
+    ("dev app player", "usage: anix --cli dev app player [state|play|pause|seek <seconds>]", "Reads or drives the playing episode on the web player and on embedded mpv alike (default: state).\nstate prints engine, time, duration, paused and the route; seek takes seconds from the start.\nPrints an error when no episode is playing."),
     ("dev app stop", "usage: anix --cli dev app stop", "Deletes the WebDriver session and stops only the processes in <profile>/dev-app.json.\nLists any other anix, WebKitWebDriver or mpv process that descends from them (never stops those)."),
     ("dev bundle", "usage: anix --cli dev bundle <file>", "Writes the doctor report, versions, folders and the last 500 log lines, redacted, as one gzip file of JSON\nfor a bug report. Refuses to overwrite a file. Look inside before sharing it."),
     ("dev ext", "usage: anix --cli dev ext <list|test|health|repo> [args]", "  list                      installed extensions\n  test <id|manifest> \"<title>\" <episode> [--dub] [--allow-local]\n                            the app's play path through one extension, streams verified (an installed id needs a scratch profile)\n  health [--jobs N]         the test search through every enabled extension (default 2 at once)\n  repo <link>               install a list into a scratch folder and print what it holds\nA file:// list needs ANIX_DEV_PLUGIN_REPOS=1. For the player command line see: anix --cli play ... --player print"),
@@ -212,7 +213,18 @@ pub enum AppCmd {
     Eval(String),
     Invoke { command: String, args: String },
     Shot(PathBuf),
+    Player(PlayerOp),
     Stop,
+}
+
+/// What `dev app player` does to the playing episode, on either engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerOp {
+    State,
+    Play,
+    Pause,
+    /// To this many milliseconds from the start.
+    Seek(u64),
 }
 
 const SEED_WORDS: &[(&str, SeedKind)] = &[
@@ -633,7 +645,7 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
     let path = ["dev db dump", "dev db info", "dev db check", "dev profile new", "dev profile rm", "dev ext list", "dev ext test", "dev ext run", "dev ext health", "dev ext repo", "dev catalogue search"]
         .iter()
         .chain(["dev profile", "dev db", "dev doctor", "dev paths", "dev log", "dev settings", "dev selftest"].iter())
-        .chain(["dev app start", "dev app go", "dev app eval", "dev app invoke", "dev app shot", "dev app stop"].iter())
+        .chain(["dev app start", "dev app go", "dev app eval", "dev app invoke", "dev app shot", "dev app player", "dev app stop"].iter())
         .chain(["dev app", "dev seed", "dev bundle"].iter())
         .chain(["dev ext", "dev catalogue", "dev schedule", "dev notify-test"].iter())
         .find(|p| {
@@ -716,7 +728,7 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
             }
         }
         "dev bundle" => Dev::Bundle(PathBuf::from(rest.positionals(path, 1)?.remove(0))),
-        "dev app" => return Err(err(path, "start, go, eval, invoke, shot or stop is needed")),
+        "dev app" => return Err(err(path, "start, go, eval, invoke, shot, player or stop is needed")),
         "dev app start" => {
             let web_player = rest.flag(&["--web-player"]);
             let build = rest.value(path, "--build")?.map(PathBuf::from);
@@ -741,6 +753,17 @@ fn dev(rest: Vec<String>, help: bool) -> Result<Command, UsageError> {
             Dev::App(AppCmd::Invoke { command, args: words.pop().unwrap_or_else(|| "{}".to_string()) })
         }
         "dev app shot" => Dev::App(AppCmd::Shot(PathBuf::from(rest.positionals(path, 1)?.remove(0)))),
+        "dev app player" => {
+            let mut words = rest.at_most(path, 2)?.into_iter();
+            let op = match (words.next().as_deref(), words.next()) {
+                (None | Some("state"), None) => PlayerOp::State,
+                (Some("play"), None) => PlayerOp::Play,
+                (Some("pause"), None) => PlayerOp::Pause,
+                (Some("seek"), Some(secs)) => PlayerOp::Seek(secs.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0 && *n < 1e9).map(|n| (n * 1000.0).round() as u64).ok_or_else(|| err(path, format!("seek needs seconds from the start (0 or more), not '{}'", secs)))?),
+                _ => return Err(err(path, "state, play, pause or seek <seconds> is needed")),
+            };
+            Dev::App(AppCmd::Player(op))
+        }
         "dev app stop" => {
             rest.positionals(path, 0)?;
             Dev::App(AppCmd::Stop)

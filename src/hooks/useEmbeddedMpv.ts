@@ -17,7 +17,7 @@ import { latchStart } from '../lib/startLatch';
 import type { StartLatch } from '../lib/startLatch';
 import { normalizeLanguage } from '../lib/languages';
 import { avoidSignsSongs } from '../lib/signsSongs';
-import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../lib/mpvSubtitles';
+import { addedTrackId, defaultIndexIgnoringEmbedded, duplicatesFileTrack, isEmbeddedCopy, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../lib/mpvSubtitles';
 import { startAfterFailure } from '../lib/mpvResume';
 import { EVENT } from './useEmbeddedMpvStatus';
 
@@ -347,7 +347,7 @@ export function useMpvEngine({
         wantedSubtitle.current,
         SUBTITLES_OFF,
         subtitles.length,
-        defaultSubtitleIndex(subtitles, start.subtitleLanguages),
+        defaultIndexIgnoringEmbedded(subtitles, (list) => defaultSubtitleIndex(list, start.subtitleLanguages)),
         start.startSubtitlesOff
       );
       // Only the file that is shown is added: mpv downloads each one before showing it.
@@ -421,7 +421,10 @@ export function useMpvEngine({
   const subtitleOptions = useMemo<SubtitleOption[]>(
     () => [
       ...subtitles
-        .map((sub, index) => ({
+        .map((sub, index) => ({ sub, index }))
+        // A local file's own tracks come from mpv itself (styled), not from the WebVTT copies.
+        .filter(({ sub }) => !isEmbeddedCopy(sub))
+        .map(({ sub, index }) => ({
           id: `ext:${index}`,
           label: sub.language || t('useEmbeddedMpv.trackNumber', { number: index + 1 }),
           format: sub.format || 'sub',

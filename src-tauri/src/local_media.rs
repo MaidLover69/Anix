@@ -564,6 +564,17 @@ pub fn is_text_subtitle_codec(codec: &str) -> bool {
     matches!(codec, "subrip" | "srt" | "ass" | "ssa" | "webvtt")
 }
 
+/// "eng [Full Subtitles]": the language comes first, where the player's language matching
+/// reads it, and the title stays in brackets so two tracks with the same title differ.
+pub fn embedded_label(index: u32, language: Option<String>, title: Option<String>) -> String {
+    match (language, title) {
+        (Some(l), Some(t)) => format!("{} [{}]", l, t),
+        (Some(l), None) => format!("{} [in file]", l),
+        (None, Some(t)) => t,
+        (None, None) => format!("Track {} [in file]", index),
+    }
+}
+
 /// The text tracks in `ffprobe -of json` output, in file order.
 pub fn parse_embedded_tracks(json: &str) -> Vec<EmbeddedTrack> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
@@ -585,8 +596,7 @@ pub fn parse_embedded_tracks(json: &str) -> Vec<EmbeddedTrack> {
                     .map(|v| v.chars().filter(|c| !c.is_control()).collect::<String>())
                     .filter(|v| !v.trim().is_empty())
             };
-            let name = tag("title").or_else(|| tag("language")).unwrap_or_else(|| format!("Track {}", index));
-            Some(EmbeddedTrack { index, label: format!("{} (in file)", name) })
+            Some(EmbeddedTrack { index, label: embedded_label(index, tag("language"), tag("title")) })
         })
         .collect()
 }
@@ -605,21 +615,71 @@ pub fn embedded_subtitle_tracks(video: &Path) -> Vec<EmbeddedTrack> {
     let Ok(path) = std::fs::canonicalize(video) else {
         return Vec::new();
     };
-    let output = crate::commands::player::sanitized_command("ffprobe")
-        .args(["-v", "error", "-select_streams", "s", "-show_entries"])
+    let mut cmd = crate::commands::player::sanitized_command("ffprobe");
+    cmd.args(["-v", "error", "-select_streams", "s", "-show_entries"])
         .args(["stream=index,codec_name:stream_tags=language,title", "-of", "json", "-i"])
-        .arg(&path)
-        .stdin(std::process::Stdio::null())
-        .output();
-    match output {
-        Ok(out) if out.status.success() => parse_embedded_tracks(&String::from_utf8_lossy(&out.stdout)),
-        Ok(_) => Vec::new(),
+        .arg(&path);
+    match run_capped(cmd, PROBE_DEADLINE, 1024 * 1024) {
+        Ok(out) => parse_embedded_tracks(&String::from_utf8_lossy(&out)),
         Err(e) => {
             if !tool_missing_logged() {
-                tracing::info!("ffprobe unavailable, embedded subtitles are not offered: {}", e);
+                tracing::info!("ffprobe failed, embedded subtitles are not offered: {}", e);
             }
             Vec::new()
         }
+    }
+}
+
+const PROBE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+const CONVERT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Runs `cmd` and returns its stdout. The child is killed and reaped when it runs past
+/// `deadline` or writes more than `limit` bytes, and on every error path.
+fn run_capped(mut cmd: std::process::Command, deadline: std::time::Duration, limit: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut child = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("no output pipe".to_string());
+    };
+    let exceeded = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = exceeded.clone();
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.take(limit + 1).read_to_end(&mut bytes);
+        if bytes.len() as u64 > limit {
+            flag.store(true, Ordering::Relaxed);
+        }
+        bytes
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(_) => break None,
+        }
+        if exceeded.load(Ordering::Relaxed) || started.elapsed() > deadline {
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let bytes = reader.join().map_err(|_| "reader failed".to_string())?;
+    match status {
+        Some(s) if s.success() && !bytes.is_empty() => Ok(bytes),
+        Some(_) => Err("the tool failed".to_string()),
+        None => Err("the tool timed out or wrote too much".to_string()),
     }
 }
 
@@ -641,34 +701,36 @@ pub fn embedded_subtitle_source(key: &str) -> Option<(PathBuf, u32)> {
 }
 
 static EMBEDDED_VTT_CACHE: Lazy<Mutex<HashMap<String, String>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+/// One lock per key, so two requests for the same track run one ffmpeg.
+static EMBEDDED_VTT_LOCKS: Lazy<Mutex<HashMap<String, std::sync::Arc<Mutex<()>>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn cached_vtt(key: &str) -> Option<String> {
+    EMBEDDED_VTT_CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+}
 
 /// Stream `index` of `video` as WebVTT, converted once per session.
+// shortcut: one ffmpeg run per track, not one pass for all tracks; upgrade if files with many tracks feel slow.
 pub fn embedded_subtitle_vtt(key: &str, video: &Path, index: u32) -> Result<String, String> {
-    use std::io::Read;
-    if let Some(text) = EMBEDDED_VTT_CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(key) {
-        return Ok(text.clone());
+    if let Some(text) = cached_vtt(key) {
+        return Ok(text);
     }
-    let mut child = crate::commands::player::sanitized_command("ffmpeg")
-        .args(["-nostdin", "-v", "error", "-i"])
+    let lock = EMBEDDED_VTT_LOCKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(key.to_string())
+        .or_default()
+        .clone();
+    let _running = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(text) = cached_vtt(key) {
+        return Ok(text);
+    }
+    let mut cmd = crate::commands::player::sanitized_command("ffmpeg");
+    cmd.args(["-nostdin", "-v", "error", "-i"])
         .arg(video)
-        .args(["-map", &format!("0:{}", index), "-f", "webvtt", "-"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("ffmpeg unavailable: {}", e))?;
-    let mut bytes = Vec::new();
-    if let Some(stdout) = child.stdout.take() {
-        stdout.take(MAX_EMBEDDED_VTT_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    }
-    let too_big = bytes.len() as u64 > MAX_EMBEDDED_VTT_BYTES;
-    if too_big {
-        let _ = child.kill();
-    }
-    let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-    if too_big || !ok || bytes.is_empty() {
-        return Err("Could not read the subtitle track".to_string());
-    }
+        .args(["-map", &format!("0:{}", index), "-f", "webvtt", "-"]);
+    let bytes = run_capped(cmd, CONVERT_DEADLINE, MAX_EMBEDDED_VTT_BYTES)
+        .map_err(|e| format!("Could not read the subtitle track: {}", e))?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     EMBEDDED_VTT_CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(key.to_string(), text.clone());
     Ok(text)

@@ -66,6 +66,7 @@ fn track(language: &str, is_default: bool) -> SubtitleItem {
         language: language.to_string(),
         format: "vtt".to_string(),
         is_default: Some(is_default),
+        embedded: false,
     }
 }
 
@@ -512,6 +513,7 @@ async fn run(wanted_languages: Option<Vec<String>>) -> Option<(TempDir, Download
         language: language.to_string(),
         format: "vtt".to_string(),
         is_default: Some(is_default),
+        embedded: false,
     };
     let source = DownloadSource {
         url: format!("{}/hls/index.m3u8", base),

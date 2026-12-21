@@ -686,6 +686,9 @@ fn handle_local_subtitle(request: Request, key: &str, raw: bool) {
     use crate::local_media::{playable_path, PlayableKind};
 
     if let Some((video, index)) = crate::local_media::embedded_subtitle_source(key) {
+        if *request.method() == Method::Head {
+            return respond_bytes(request, 200, "text/vtt; charset=utf-8", Vec::new());
+        }
         return match crate::local_media::embedded_subtitle_vtt(key, &video, index) {
             Ok(vtt) => respond_bytes(request, 200, "text/vtt; charset=utf-8", vtt.into_bytes()),
             Err(message) => respond_text(request, 404, &message),

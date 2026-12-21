@@ -397,6 +397,7 @@ mod tests {
             language: language.to_string(),
             format: "vtt".to_string(),
             is_default: None,
+            embedded: false,
         }
     }
 

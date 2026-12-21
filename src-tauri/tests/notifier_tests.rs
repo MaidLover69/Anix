@@ -793,10 +793,11 @@ impl anix_lib::release_check::ReleaseProbe for SubOnly {
         _episode: i32,
         tracks: &[anix_lib::models::Category],
         _deadline: Option<std::time::Instant>,
-    ) -> Vec<(anix_lib::models::Category, Option<anix_lib::release_check::Hit>)> {
+        _rotate: usize,
+    ) -> Vec<anix_lib::release_check::Searched> {
         use anix_lib::models::Category;
         let hit = anix_lib::release_check::Hit { provider: "site".into(), language: Some("en".into()) };
-        tracks.iter().map(|t| (t.clone(), (*t == Category::Sub).then(|| hit.clone()))).collect()
+        tracks.iter().map(|t| Searched::new(t.clone(), (*t == Category::Sub).then(|| hit.clone()))).collect()
     }
 }
 
@@ -1203,7 +1204,7 @@ async fn anilist_schedule_reports_rate_limits_and_failures() {
 
 use anix_lib::models::Category;
 use anix_lib::providers::languages::LanguagePrefs;
-use anix_lib::release_check::{CheckSettings, Hit, ReleaseChecks, ReleaseProbe};
+use anix_lib::release_check::{CheckSettings, Hit, ReleaseChecks, ReleaseProbe, Searched};
 use notifier::MarkedAirings;
 
 /// A MyAnimeList-only stand-in id.
@@ -1248,7 +1249,7 @@ struct FakeProbe {
 
 #[async_trait]
 impl ReleaseProbe for FakeProbe {
-    async fn find(&self, bell: &Bell, episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>) -> Vec<(Category, Option<Hit>)> {
+    async fn find(&self, bell: &Bell, episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
         tracks
             .iter()
             .map(|track| {
@@ -1257,7 +1258,7 @@ impl ReleaseProbe for FakeProbe {
                     Category::Sub => self.sub.lock().unwrap().clone(),
                     Category::Dub => self.dub.lock().unwrap().clone(),
                 };
-                (track.clone(), hit)
+                Searched::new(track.clone(), hit)
             })
             .collect()
     }
@@ -1467,10 +1468,10 @@ struct OrderProbe {
 
 #[async_trait]
 impl ReleaseProbe for OrderProbe {
-    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>) -> Vec<(Category, Option<Hit>)> {
+    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
         let titles = self.display.shown().into_iter().map(|(title, _)| title).collect();
         self.seen_at_probe.lock().unwrap().push(titles);
-        tracks.iter().map(|t| (t.clone(), None)).collect()
+        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
     }
 }
 
@@ -1530,12 +1531,12 @@ struct SlowProbe {
 
 #[async_trait]
 impl ReleaseProbe for SlowProbe {
-    async fn find(&self, bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>) -> Vec<(Category, Option<Hit>)> {
+    async fn find(&self, bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
         self.asked.lock().unwrap().push(bell.media_id);
         if bell.media_id == SHOW_A {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         }
-        tracks.iter().map(|t| (t.clone(), None)).collect()
+        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
     }
 }
 
@@ -1603,4 +1604,79 @@ async fn pruning_runs_at_most_once_a_day() {
 
     notifier.step(&pool, &schedule, &display, true, T + 25 * HOUR).await;
     assert_eq!(recorded(&pool, SHOW_A, 1).await, None);
+}
+
+/// Extensions that each take 150 ms to answer: sub has `sub_has` per extension in order, the
+/// dub has none. Walks them like `find_first` (rotating start, no new one after the deadline).
+struct WalkProbe {
+    sub_has: Vec<bool>,
+    log: Mutex<Vec<(Category, usize, bool)>>,
+}
+
+#[async_trait]
+impl ReleaseProbe for WalkProbe {
+    async fn find(
+        &self,
+        _bell: &Bell,
+        _episode: i32,
+        tracks: &[Category],
+        deadline: Option<std::time::Instant>,
+        rotate: usize,
+    ) -> Vec<Searched> {
+        let mut out = Vec::new();
+        for track in tracks {
+            let has: Vec<bool> = if *track == Category::Sub { self.sub_has.clone() } else { vec![false] };
+            let mut hit = None;
+            let mut cut = false;
+            for n in 0..has.len() {
+                if n > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+                    cut = true;
+                    break;
+                }
+                let idx = (n + rotate) % has.len();
+                self.log.lock().unwrap().push((track.clone(), idx, deadline.is_some()));
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                if has[idx] {
+                    hit = Some(Hit { provider: "site".into(), language: Some("en".into()) });
+                    break;
+                }
+            }
+            out.push(Searched { track: track.clone(), hit, cut });
+        }
+        out
+    }
+}
+
+#[tokio::test]
+async fn a_cut_search_still_reaches_every_extension_and_the_main_track_goes_first() {
+    english_ui();
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    // Only the second sub extension has the episode; every answer takes longer than the budget.
+    let probe = Arc::new(WalkProbe { sub_has: vec![false, true, false], log: Mutex::default() });
+    let air = T - 1300;
+    set_bell(&pool, SHOW_A, true, T - 5000).await;
+    schedule.set(vec![airing(SHOW_A, 1, air)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: probe.clone(),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+    notifier.set_probe_budget(std::time::Duration::from_millis(100));
+
+    // The dub is listed first by the table, but the sub (the main track) is searched first.
+    for now in [T, T + 900, T + 1800, T + 4 * HOUR] {
+        notifier.step(&pool, &schedule, &display, true, now).await;
+    }
+
+    let log = probe.log.lock().unwrap().clone();
+    assert_eq!(log[0].0, Category::Sub, "main track first: {:?}", log);
+    assert!(log.iter().all(|(_, _, with_deadline)| *with_deadline), "the notifier passes a deadline");
+    let found = anix_lib::release_check::found_body(1, &Category::Sub, Some("en"));
+    let missing = anix_lib::release_check::missing_body(1, &Category::Sub, &LanguagePrefs::default());
+    let bodies: Vec<String> = display.shown().into_iter().map(|(_, body)| body).collect();
+    assert!(bodies.contains(&found), "found on the second sub extension: {:?}", bodies);
+    assert!(!bodies.contains(&missing), "no 'no source' note: {:?}", bodies);
 }

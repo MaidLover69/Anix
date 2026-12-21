@@ -18,4 +18,9 @@ const mixed = [{ language: 'eng [x]', embedded: true }, { language: 'en', embedd
 assert.equal(defaultIndexIgnoringEmbedded(mixed, pickFirst), 1);
 assert.equal(defaultIndexIgnoringEmbedded([], pickFirst), -1);
 
+// A remembered `ext:N` that points at an embedded copy follows mpv's own track instead.
+const isEmb = (i) => mixed[i].embedded === true;
+assert.deepEqual(subtitleAtLoad('ext:0', off, mixed.length, 1, false, isEmb), { kind: 'follow' });
+assert.deepEqual(subtitleAtLoad('ext:1', off, mixed.length, 1, false, isEmb), { kind: 'add', index: 1 });
+// (defaultSubtitleIndex itself is not imported: useSubtitleTracks pulls in React and the i18n directory import.)
 console.log('embedded subs: ok');

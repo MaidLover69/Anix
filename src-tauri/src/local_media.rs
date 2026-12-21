@@ -570,7 +570,7 @@ pub fn embedded_label(index: u32, language: Option<String>, title: Option<String
     match (language, title) {
         (Some(l), Some(t)) => format!("{} [{}]", l, t),
         (Some(l), None) => format!("{} [in file]", l),
-        (None, Some(t)) => t,
+        (None, Some(t)) => format!("{} [in file]", t),
         (None, None) => format!("Track {} [in file]", index),
     }
 }
@@ -635,7 +635,7 @@ const CONVERT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60)
 
 /// Runs `cmd` and returns its stdout. The child is killed and reaped when it runs past
 /// `deadline` or writes more than `limit` bytes, and on every error path.
-fn run_capped(mut cmd: std::process::Command, deadline: std::time::Duration, limit: u64) -> Result<Vec<u8>, String> {
+pub fn run_capped(mut cmd: std::process::Command, deadline: std::time::Duration, limit: u64) -> Result<Vec<u8>, String> {
     use std::io::Read;
     use std::sync::atomic::{AtomicBool, Ordering};
     let mut child = cmd
@@ -676,6 +676,9 @@ fn run_capped(mut cmd: std::process::Command, deadline: std::time::Duration, lim
         let _ = child.wait();
     }
     let bytes = reader.join().map_err(|_| "reader failed".to_string())?;
+    if exceeded.load(Ordering::Relaxed) {
+        return Err("the tool wrote too much".to_string());
+    }
     match status {
         Some(s) if s.success() && !bytes.is_empty() => Ok(bytes),
         Some(_) => Err("the tool failed".to_string()),

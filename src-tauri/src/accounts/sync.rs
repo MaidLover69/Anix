@@ -220,6 +220,27 @@ async fn ensure_queue(pool: &SqlitePool) -> Result<(), AppError> {
 
 /// Queues one push. A later episode of the same anime replaces an earlier one; an earlier
 /// episode never replaces a later one.
+/// Queues exactly this count for the service, replacing a queued one even when it was higher:
+/// an explicit edit outranks older watched progress.
+async fn replace_progress(pool: &SqlitePool, service: Service, anilist_id: i32, progress: i32) -> Result<(), AppError> {
+    ensure_queue(pool).await?;
+    sqlx::query(
+        r#"
+        INSERT INTO account_sync_queue (service, anilist_id, kind, progress, attempts, last_error, updated_at)
+        VALUES (?1, ?2, 'progress', ?3, 0, NULL, ?4)
+        ON CONFLICT(service, anilist_id, kind) DO UPDATE SET
+            progress = excluded.progress, attempts = 0, last_error = NULL, updated_at = excluded.updated_at;
+        "#,
+    )
+    .bind(service.key())
+    .bind(anilist_id)
+    .bind(progress)
+    .bind(crate::db::current_unix_millis())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn enqueue(
     pool: &SqlitePool,
     service: Service,
@@ -752,6 +773,17 @@ pub struct DrainReport {
 
 static DRAIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// How long an edit waits for a running drain before it is refused with [`SYNC_BUSY`].
+const DRAIN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The error of an edit that found a drain still running; the frontend shows a translated text.
+pub const SYNC_BUSY: &str = "sync_busy";
+
+/// Holds the drain lock (tests use it to play a long drain).
+pub async fn lock_drain() -> tokio::sync::MutexGuard<'static, ()> {
+    DRAIN.lock().await
+}
+
 /// Sends everything queued for the connected services. One drain runs at a time. Nothing is
 /// returned as an error: a push that fails is logged and stays queued.
 pub async fn drain(ctx: &Context<'_>) -> DrainReport {
@@ -1023,11 +1055,18 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
     let mut down: Vec<Service> = Vec::new();
     for (id, status) in waiting {
         let mut done = true;
+        // Services that already took this status in an earlier drain are not asked again.
+        let took = db::status_done_services(ctx.pool, id).await.unwrap_or_default();
         for &service in &connected {
+            if took.iter().any(|key| key == service.key()) {
+                continue;
+            }
             if down.contains(&service) {
                 done = false;
                 continue;
             }
+            // Whether this service is finished with the status (sent, or nowhere to put it).
+            let mut finished = true;
             match push_status(ctx, service, id, &status, cache).await {
                 Ok(true) => {
                     report.updated += 1;
@@ -1039,8 +1078,9 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
                     tracing::warn!("Comick refused the status of anime {}: {}", id, e);
                     report.skipped += 1;
                 }
-                // A Comick 403 or 5xx may be a block page or an outage: Comick rests for this
-                // drain, and the row is given up only after many failures over a day.
+                // Another Comick HTTP error may be a block page (403) or an outage (5xx): the row
+                // is given up only after many failures over a day. A 403 counts against this
+                // row alone; a 5xx rests Comick for the rest of the drain.
                 Err(e) if service == Service::Comick && comick_http_status(&e).is_some() => {
                     let (attempts, age_s) = db::bump_status_attempts(ctx.pool, id).await.unwrap_or((0, 0));
                     if attempts >= MAX_ATTEMPTS && age_s >= STATUS_GIVE_UP_AFTER_S {
@@ -1049,20 +1089,29 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
                     } else {
                         tracing::warn!("Comick status sync postponed: {}", e);
                         report.failed += 1;
-                        down.push(service);
+                        finished = false;
                         done = false;
+                        if comick_http_status(&e).is_some_and(|code| code >= 500) {
+                            down.push(service);
+                        }
                     }
                 }
                 Err(e) if is_transient(&e) && !is_refusal(&e) => {
                     tracing::warn!("{} status sync postponed: {}", service.label(), e);
                     report.failed += 1;
                     down.push(service);
+                    finished = false;
                     done = false;
                 }
                 // Refused for good (unknown anime and the like): kept here, not retried.
                 Err(e) => {
                     tracing::warn!("{} refused the status of anime {}: {}", service.label(), id, e);
                     report.skipped += 1;
+                }
+            }
+            if finished {
+                if let Err(e) = db::mark_status_service_done(ctx.pool, id, &status, service.key()).await {
+                    tracing::error!("could not note that {} has the status of anime {}: {}", service.label(), id, e);
                 }
             }
         }
@@ -1238,11 +1287,11 @@ pub struct SavedEntry {
 }
 
 /// Queues the episode count of an edit whose copy failed, so the next drain sends it. The queue
-/// never lowers: a count lower than a queued or remote one is lost (an edit to a lower count
-/// cannot be retried that way).
+/// replaces an older queued count (an edit may lower it); a remote count higher than this one is
+/// still never lowered by the push.
 async fn keep_count_for_later(ctx: &Context<'_>, service: Service, anilist_id: i32, progress: Option<i32>) {
     let Some(count) = progress.filter(|count| *count >= 1) else { return };
-    if let Err(e) = enqueue(ctx.pool, service, anilist_id, PendingKind::Progress, count).await {
+    if let Err(e) = replace_progress(ctx.pool, service, anilist_id, count).await {
         tracing::warn!("could not queue the {} episode count of anime {}: {}", service.label(), anilist_id, e);
     }
 }
@@ -1273,7 +1322,9 @@ pub async fn save_entry(
 
     // Serialised with the drain, so a drain that read an older status cannot push it after
     // this edit's mirrors and status row.
-    let _guard = DRAIN.lock().await;
+    let _guard = tokio::time::timeout(DRAIN_WAIT, DRAIN.lock())
+        .await
+        .map_err(|_| AppError::Other(SYNC_BUSY.to_string()))?;
     let entry = session::with_anilist(ctx, |token| {
         let status = status.clone();
         async move {

@@ -19,7 +19,7 @@ interface LocalMatchDialogProps {
   match: SeriesMatch | undefined;
   onClose: () => void;
   onPick: (series: LocalSeries, candidate: MatchCandidate) => void;
-  /** Forgets the match and searches again. */
+  /** Searches again; a confirmed match stays, only the candidates are refreshed. */
   onResearch: (series: LocalSeries) => void;
   busy: boolean;
 }

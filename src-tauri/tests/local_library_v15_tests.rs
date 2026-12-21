@@ -77,7 +77,8 @@ fn auto_guess() -> SeriesMatch {
 }
 
 #[tokio::test]
-async fn a_confirmation_landing_during_the_save_is_not_overwritten() {
+async fn guards_against_the_read_then_write_save_a_confirmation_in_between_is_kept() {
+    // Guards against a return of the read-then-write save (it ends 'auto' here).
     // Arrange: an auto row exists; a trigger confirms media 42 right before the save's write.
     let pool = db::init_db_in_memory().await.unwrap();
     local_library::save_found_match(&pool, &auto_guess(), false).await.unwrap();
@@ -106,6 +107,7 @@ async fn a_found_auto_guess_never_overwrites_a_confirmed_row() {
     let stored = local_library::load_matches(&pool, &["k".to_string()]).await.unwrap().remove("k").unwrap();
     assert_eq!((out.status, out.media.map(|c| c.id)), (MatchStatus::Confirmed, Some(2)));
     assert_eq!((stored.status, stored.media.map(|c| c.id)), (MatchStatus::Confirmed, Some(2)));
+    assert_eq!(stored.updated_at, out.updated_at, "what is returned is what is stored");
 }
 
 #[tokio::test]
@@ -131,7 +133,8 @@ async fn confirm_into_an_empty_or_damaged_list_still_works() {
 }
 
 #[tokio::test]
-async fn a_refresh_landing_during_confirm_survives() {
+async fn guards_against_the_read_then_write_confirm_a_refresh_in_between_survives() {
+    // Guards against a return of the read-then-write confirm (it writes its stale list back).
     // Arrange: a fresh candidate list is stored right before confirm's write (a trigger does it).
     let pool = db::init_db_in_memory().await.unwrap();
     local_library::save_found_match(&pool, &auto_guess(), false).await.unwrap();
@@ -149,4 +152,44 @@ async fn a_refresh_landing_during_confirm_survives() {
     let out = local_library::confirm_match(&pool, "k", candidate(5, "New")).await.unwrap();
     // Assert: the fresh list survived, with the choice put first.
     assert_eq!(out.candidates.iter().map(|c| c.id).collect::<Vec<_>>(), vec![5, 77]);
+}
+
+#[tokio::test]
+async fn confirm_replaces_a_stored_list_that_is_not_a_list_of_candidates() {
+    for bad in ["{\"a\":1}", "5", "\"text\"", "[\"abc\"]", "[1, null]"] {
+        let pool = db::init_db_in_memory().await.unwrap();
+        local_library::save_found_match(&pool, &auto_guess(), false).await.unwrap();
+        sqlx::query("UPDATE local_library_matches SET candidates_json = ?1").bind(bad).execute(&pool).await.unwrap();
+        let out = local_library::confirm_match(&pool, "k", candidate(6, "Six")).await.unwrap();
+        assert_eq!(out.status, MatchStatus::Confirmed, "{bad}");
+        assert_eq!(out.candidates.iter().map(|c| c.id).collect::<Vec<_>>(), vec![6], "{bad}");
+        let (valid, first): (bool, i64) =
+            sqlx::query_as("SELECT json_valid(candidates_json), json_extract(candidates_json, '$[0].id') FROM local_library_matches")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(valid && first == 6, "{bad}");
+    }
+}
+
+fn refreshed(candidates: Vec<MatchCandidate>) -> SeriesMatch {
+    SeriesMatch { candidates, ..auto_guess() }
+}
+
+#[tokio::test]
+async fn a_forced_refresh_that_already_holds_the_pick_does_not_duplicate_it() {
+    let pool = db::init_db_in_memory().await.unwrap();
+    local_library::confirm_match(&pool, "k", candidate(2, "Chosen")).await.unwrap();
+    let out = local_library::save_found_match(&pool, &refreshed(vec![candidate(7, "A"), candidate(2, "Chosen"), candidate(1, "B")]), true)
+        .await
+        .unwrap();
+    assert_eq!(out.candidates.iter().map(|c| c.id).collect::<Vec<_>>(), vec![7, 2, 1]);
+}
+
+#[tokio::test]
+async fn a_forced_refresh_with_no_results_leaves_just_the_pick() {
+    let pool = db::init_db_in_memory().await.unwrap();
+    local_library::confirm_match(&pool, "k", candidate(2, "Chosen")).await.unwrap();
+    let out = local_library::save_found_match(&pool, &refreshed(vec![]), true).await.unwrap();
+    assert_eq!(out.candidates.iter().map(|c| c.id).collect::<Vec<_>>(), vec![2]);
 }

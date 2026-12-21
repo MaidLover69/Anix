@@ -9,7 +9,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSettings } from '../../hooks/useSettings';
-import { movedTo, nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
+import { isNewPage, movedTo, nextDock, routeMark, watchPathOf } from '../../lib/playerDock';
 import type { DockSession } from '../../lib/playerDock';
 
 // The player's code loads with the Watch screen, not at start.
@@ -71,7 +71,7 @@ export const PlayerHost: React.FC<{ onClosed: () => void }> = ({ onClosed }) => 
   const watchPath = watchPathOf(location.pathname, location.search);
   if (mark !== seen) {
     setSeen(mark);
-    setSession(nextDock(session, { watchPath, playing, cornerAllowed, pushed: navigationType === 'PUSH' }));
+    setSession(nextDock(session, { watchPath, playing, cornerAllowed, pushed: isNewPage(navigationType, location.key) }));
   }
   // Docked on a URL that leaves out the audio or extension, or on one of its own older entries: the tab shows what plays.
   const stalePath = session && !session.corner && watchPath !== null && session.path !== watchPath ? session.path : null;

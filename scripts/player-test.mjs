@@ -1016,3 +1016,18 @@ assert.equal(isSoundOutputFailure('papa_bear(1)'), false);
 assert.equal(isSoundOutputFailure(''), false);
 assert.equal(isSoundOutputFailure(undefined), false);
 console.log('sound output errors: ok');
+
+// A hand-set hash (`dev app go`, a typed address) is a new page even when the session once played that episode.
+{
+  const { isNewPage, movedTo, nextDock } = await import('../src/lib/playerDock.ts');
+  const first = nextDock(null, { watchPath: '/watch/21/1', playing: true, cornerAllowed: true, pushed: true });
+  const advanced = movedTo(first, '/watch/21/2'); // auto-advance: episode 1 is now one of its own
+  const input = (pushed) => ({ watchPath: '/watch/21/1', playing: true, cornerAllowed: true, pushed });
+  assert.equal(nextDock(advanced, input(false)), advanced, 'Back to its own entry keeps the session');
+  const handSet = nextDock(advanced, input(isNewPage('POP', 'default')));
+  assert.equal(handSet.path, '/watch/21/1', 'a hand-set hash opens the episode in the route');
+  assert.equal(handSet.generation, advanced.generation + 1);
+  assert.equal(isNewPage('POP', 'k3x9a'), false, 'Back or Forward to a router entry');
+  assert.equal(isNewPage('PUSH', 'k3x9a'), true);
+  console.log('hand-set hash opens the route episode: ok');
+}

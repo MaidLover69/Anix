@@ -290,6 +290,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const isMpv = engineKind === 'mpv';
   const [mpvMedia] = useState(() => (isMpv ? new MpvMedia(sendMpv) : null));
   if (mpvMedia) (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = mpvMedia as unknown as HTMLVideoElement;
+  // Under WebDriver only (`anix dev app player`): one handle for both engines, the `<video>` or the stand-in.
+  useEffect(() => {
+    if (!navigator.webdriver) return;
+    const handle = { engine: engineKind, media: videoRef.current };
+    (window as unknown as { __anixMedia?: unknown }).__anixMedia = handle;
+    return () => {
+      const w = window as unknown as { __anixMedia?: unknown };
+      if (w.__anixMedia === handle) delete w.__anixMedia;
+    };
+  }, [engineKind]);
   const noElementRef = useRef<HTMLVideoElement>(null);
   const elementRef = isMpv ? noElementRef : videoRef;
   const regionRef = useRef<HTMLDivElement>(null);

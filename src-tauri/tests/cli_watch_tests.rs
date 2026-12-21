@@ -353,3 +353,75 @@ async fn continue_steps_past_a_finished_episode_to_the_next_one() {
     let half = entry(11, 5.0, 400_000, 1_400_000, "sub");
     assert_eq!(continue_episode(&half, Some(5)), Some(5));
 }
+
+/// A site that lists a season continuing the earlier numbering, shown with season numbers.
+struct Renumbered {
+    asked: Mutex<Vec<EpisodeItem>>,
+}
+
+#[async_trait]
+impl AnimeProvider for Renumbered {
+    fn name(&self) -> &'static str {
+        "renumbered"
+    }
+    fn verifies_streams(&self) -> bool {
+        true
+    }
+    async fn get_episodes(&self, _query: &AnimeQuery) -> Result<ProviderData, AppError> {
+        let sub = (1..=12)
+            .map(|n| {
+                let mut ep = EpisodeItem::new(format!("{{\"number\":{}}}", 48 + n), f64::from(n), None, None, false);
+                ep.raw_number = Some(f64::from(48 + n));
+                ep
+            })
+            .collect();
+        Ok(ProviderData { name: "renumbered".into(), sub, dub: vec![] })
+    }
+    async fn get_sources(&self, episode: &EpisodeItem, category: Category) -> Result<SourcesResult, AppError> {
+        self.asked.lock().unwrap().push(episode.clone());
+        Ok(SourcesResult::new(vec![StreamItem::new(
+            "https://renumbered.example/master.m3u8".to_string(),
+            "hls".to_string(),
+            None,
+            Some(category.as_str().to_string()),
+            None,
+            true,
+        )]))
+    }
+}
+
+#[tokio::test]
+async fn a_site_number_saved_before_renumbering_plays_this_seasons_episode() {
+    english_ui();
+    let provider = Arc::new(Renumbered { asked: Mutex::new(Vec::new()) });
+    let pool = db::init_db_in_memory().await.unwrap();
+    let title = Title { released: Some(12), episodes: Some(12), ..frieren() };
+    let deps = Deps {
+        state: Arc::new(anix_lib::state::AppState::new(pool.clone())),
+        pool,
+        lookup: Arc::new(Catalogue(vec![title.clone()])),
+        providers: Some(ProviderManager::with_providers_and_hints(
+            vec![provider.clone() as Arc<dyn AnimeProvider>],
+            Arc::new(|_| {
+                Box::pin(async {
+                    Ok(anix_lib::clients::anilist::MediaHint {
+                        id_mal: None,
+                        titles: vec!["Sousou no Frieren".into()],
+                        english: None,
+                        year: None,
+                        episodes: Some(12),
+                        format: None,
+                    })
+                })
+            }),
+        )),
+    };
+    // 1.5.0 saved 50 for the season's second episode; it used to fail with "not aired".
+    let played = play_episode(&deps, &plan(title.clone(), 50.0), false).await.unwrap();
+    assert_eq!(played.provider, "renumbered");
+    assert_eq!(provider.asked.lock().unwrap()[0].number, 2.0);
+    // Continue steps past a finished raw number to the next season episode, not to "no newer".
+    let mut done = entry(title.id as i32, 50.0, 1_400_000, 1_400_000, "sub");
+    done.episode_number = anix_lib::cli::watch::season_number(deps.manager(), &title, 50.0).await;
+    assert_eq!(continue_episode(&done, title.last_episode()), Some(3));
+}

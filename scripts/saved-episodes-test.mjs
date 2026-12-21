@@ -1,0 +1,29 @@
+// Checks how numbers saved before renumbering (site numbers 49..60 for a 12-episode season) are read.
+// Run with: node --experimental-strip-types scripts/saved-episodes-test.mjs
+import assert from 'node:assert/strict';
+import { seasonNumber, seasonNumbers, withRawNumbers } from '../src/lib/savedEpisodes.ts';
+
+const season = Array.from({ length: 12 }, (_, i) => ({ number: i + 1, raw_number: i + 49 }));
+assert.equal(seasonNumber(50, season), 2, 'a saved site number maps to its season episode');
+assert.equal(seasonNumber(2, season), 2, 'a season number stays');
+assert.equal(seasonNumber(99, season), 99, 'an unknown number stays');
+assert.deepEqual(seasonNumbers([49, 50, 2, 60], season), [1, 2, 12], 'repeats collapse');
+
+// A list without site numbers (an ordinary one, or the catalogue) is read as it is.
+const plain = [{ number: 1 }, { number: 2 }, { number: 3, raw_number: null }];
+assert.equal(seasonNumber(50, plain), 50);
+assert.deepEqual(seasonNumbers([1, 3], plain), [1, 3]);
+
+// Overlap: site numbers 3..14. Season numbers win, so a saved 5 stays season 5.
+const overlap = Array.from({ length: 12 }, (_, i) => ({ number: i + 1, raw_number: i + 3 }));
+assert.equal(seasonNumber(5, overlap), 5);
+assert.equal(seasonNumber(14, overlap), 12);
+// The catalogue (season numbers only) learns the site numbers from a renumbered provider list;
+// a provider that lists 1..60 as they are adds nothing, so a saved 50 is not taken for a season number.
+const catalogue = Array.from({ length: 12 }, (_, i) => ({ number: i + 1 }));
+const asProvider = Array.from({ length: 60 }, (_, i) => ({ number: i + 1 }));
+const learned = withRawNumbers(catalogue, [asProvider, season]);
+assert.equal(seasonNumber(50, learned), 2);
+assert.equal(seasonNumber(50, withRawNumbers(catalogue, [asProvider])), 50);
+assert.equal(withRawNumbers(season, [season]), season);
+console.log('saved-episodes-test: ok');

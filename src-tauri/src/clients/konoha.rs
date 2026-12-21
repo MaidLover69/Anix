@@ -63,6 +63,7 @@ pub async fn fetch_konoha_episodes(anilist_id: i64) -> Result<Vec<EpisodeItem>, 
             image: ep.image,
             synopsis: None,
             filler: ep.filler.unwrap_or(false),
+            raw_number: None,
         })
         .collect();
 

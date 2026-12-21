@@ -292,6 +292,21 @@ fn verification_sites(message: &str) -> String {
     if names.is_empty() { "A site".to_string() } else { names.join(", ") }
 }
 
+/// A saved episode number as this season's number. Only a number past `last_episode` can be a
+/// site's own number saved before continuous lists were renumbered, so only then are the
+/// extensions' listings asked; anything else is returned as it is.
+pub async fn season_number(manager: &ProviderManager, title: &Title, saved: f64) -> f64 {
+    if title.last_episode().is_none_or(|last| saved <= f64::from(last)) {
+        return saved;
+    }
+    let lists = manager.get_all_episodes(title.id, title.mal_id, Some(title.title.clone())).await.unwrap_or_default();
+    lists
+        .iter()
+        .map(|data| crate::providers::matching::season_number_for(saved, &data.sub))
+        .find(|n| (n - saved).abs() > 0.01)
+        .unwrap_or(saved)
+}
+
 /// Finds the stream for one episode and, unless `launch` is false, runs the player until it exits.
 pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Played, Failure> {
     let lang = i18n::current();
@@ -304,6 +319,14 @@ pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Play
             return Err(fail(EXIT_NO_PLAYER, crate::cli::out::fill(lang, "cli_no_player", &[("player", plan.program)])));
         }
     }
+    let remapped;
+    let plan = match season_number(deps.manager(), &plan.title, plan.episode).await {
+        n if (n - plan.episode).abs() > 0.01 => {
+            remapped = Plan { episode: n, ..plan.clone() };
+            &remapped
+        }
+        _ => plan,
+    };
     if let Some(latest) = plan.title.released.filter(|r| plan.episode > f64::from(*r)) {
         let (episode, last) = (crate::providers::common::fmt_ep(plan.episode), latest.to_string());
         return Err(fail(EXIT_NOT_FOUND, crate::cli::out::fill(lang, "cli_not_aired", &[("episode", &episode), ("last", &last)])));

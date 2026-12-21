@@ -3,6 +3,7 @@ import { Search, List, Grid, Menu, ListPlus, X, HardDrive } from 'lucide-react';
 import { EpisodeItem } from './EpisodeItem';
 import { EpisodeActionsMenu } from './EpisodeActionsMenu';
 import type { MenuAction } from './EpisodeActionsMenu';
+import { seasonNumbers, withRawNumbers } from '../lib/savedEpisodes';
 import { CustomSelect } from './CustomSelect';
 import { AddToPlaylistModal } from './AddToPlaylistModal';
 import { Button } from './ui/Button';
@@ -288,7 +289,16 @@ export const EpisodeBrowser: React.FC<EpisodeBrowserProps> = ({
     trigger: HTMLElement;
   } | null>(null);
   const closeActions = useCallback(() => setActionsFor(null), []);
-  const isWatched = (n: number) => watchedEpisodes.some((we) => Math.abs(we - n) < 0.01);
+  // Marks saved before a continuous list was renumbered carry the site's numbers.
+  const watchedInSeason = useMemo(
+    () =>
+      seasonNumbers(
+        watchedEpisodes,
+        withRawNumbers(allEpisodes, Object.values(episodesData).flatMap((p) => [p?.sub ?? [], p?.dub ?? []]))
+      ),
+    [watchedEpisodes, allEpisodes, episodesData]
+  );
+  const isWatched = (n: number) => watchedInSeason.some((we) => Math.abs(we - n) < 0.01);
 
   const markEpisodes = (numbers: number[], watched: boolean, done: string) => {
     if (numbers.length === 0) return;

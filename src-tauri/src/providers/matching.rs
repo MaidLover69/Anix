@@ -1,6 +1,6 @@
 //! Deciding whether a search hit on a provider site is the anime that was asked for.
 
-use crate::models::AnimeQuery;
+use crate::models::{AnimeQuery, EpisodeItem};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::BTreeSet;
@@ -190,4 +190,19 @@ pub fn continuous_offset(numbers: &[f64], episodes: Option<i32>) -> Option<f64> 
     let whole = numbers.iter().all(|n| n.fract() == 0.0);
     // Starting at 2 is an ordinary list with a missing first episode.
     (whole && first > 2.0 && last - first + 1.0 == total).then_some(first - 1.0)
+}
+
+/// The season number of an episode number saved earlier. A number that is one of the list's own
+/// season numbers is kept; else a number equal to an entry's site number (`raw_number`) maps to
+/// that entry's season number; else it is returned as it is.
+/// shortcut: season numbers win, so when the offset is smaller than the season length an old
+/// site number inside the season's range reads as a season number; upgrade with prequel counts.
+pub fn season_number_for(saved: f64, list: &[EpisodeItem]) -> f64 {
+    let is = |a: f64, b: f64| (a - b).abs() < 0.01;
+    if list.iter().any(|ep| is(ep.number, saved)) {
+        return saved;
+    }
+    list.iter()
+        .find(|ep| ep.raw_number.is_some_and(|raw| is(raw, saved)))
+        .map_or(saved, |ep| ep.number)
 }

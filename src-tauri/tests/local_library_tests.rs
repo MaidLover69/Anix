@@ -474,7 +474,7 @@ async fn match_cache_round_trip() {
     let pool = db::init_db_in_memory().await.expect("database");
     let req = request("Cowboy Bebop", None, ReleaseKind::Episode, Some(3.0));
     let found = match_from_candidates(&req, vec![candidate(1, "Cowboy Bebop", None, "TV", 1998, Some(26))], 1000);
-    local_library::save_match(&pool, &found).await.unwrap();
+    local_library::save_found_match(&pool, &found, false).await.unwrap();
 
     let loaded = local_library::load_matches(&pool, &[req.key.clone(), "missing".to_string()]).await.unwrap();
     assert_eq!(loaded.len(), 1);

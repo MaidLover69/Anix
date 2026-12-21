@@ -25,7 +25,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Read;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
@@ -142,13 +142,20 @@ struct Shared {
 /// has been quiet for a while (`system::memory`); playback and other lookups do not count.
 static LAST_ACTIVITY: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Calls running right now; trimming never happens while one runs.
+static RUNNING_CALLS: AtomicUsize = AtomicUsize::new(0);
+
 /// Records that plugins are busy now.
 pub fn note_activity() {
     *LAST_ACTIVITY.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
 }
 
-/// How long ago a plugin last ran or finished a call; `None` before the first.
+/// How long ago a plugin last ran or finished a call; zero while a call is running; `None`
+/// before the first.
 pub fn since_last_activity() -> Option<Duration> {
+    if RUNNING_CALLS.load(Ordering::SeqCst) > 0 {
+        return Some(Duration::ZERO);
+    }
     LAST_ACTIVITY.lock().unwrap_or_else(|p| p.into_inner()).map(|at| at.elapsed())
 }
 
@@ -166,6 +173,8 @@ struct CallGuard<'a> {
 
 impl Drop for CallGuard<'_> {
     fn drop(&mut self) {
+        RUNNING_CALLS.fetch_sub(1, Ordering::SeqCst);
+        note_activity();
         if !self.finished {
             self.engine.send(Message::Abandon(self.id));
         }
@@ -234,7 +243,8 @@ impl PluginEngine {
         self.shared.alive.load(Ordering::SeqCst)
     }
 
-    /// How many idle garbage collections this engine has run.
+    /// How many idle garbage collections this engine has run. For tests.
+    #[doc(hidden)]
     pub fn collections(&self) -> u64 {
         self.shared.collections.load(Ordering::SeqCst)
     }
@@ -268,6 +278,7 @@ impl PluginEngine {
         if !sent {
             return Err(PluginError::Stopped("the plugin is not running".to_string()));
         }
+        RUNNING_CALLS.fetch_add(1, Ordering::SeqCst);
         let mut guard = CallGuard {
             engine: self,
             id,

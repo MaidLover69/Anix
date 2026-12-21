@@ -128,6 +128,10 @@ async fn fixture() -> Fixture {
                 "lang": "ru", "languages": { "dub": ["RU"] },
                 "payload": "class Provider { getSettings() { return { episodeServers: ['only'], supportsDub: false }; } }"
             })),
+            "/repo/slow.json" => Resp::json(json!({
+                "id": "slow", "name": "Slow", "version": "1.0.0", "type": "onlinestream-provider", "language": "javascript",
+                "payload": "const began = Date.now(); while (Date.now() - began < 700) {}\nclass Provider { getSettings() { return { episodeServers: ['late'], supportsDub: false }; } }"
+            })),
             "/repo/empty.json" => Resp::json(json!([{ "id": "m", "type": "manga-provider" }])),
             "/repo/big.json" => Resp::new(200, "application/json", vec![b' '; 3 * 1024 * 1024]),
 
@@ -1725,4 +1729,36 @@ async fn an_idle_plugin_collects_garbage_once_after_its_calls_finish() {
         .await
         .unwrap();
     assert_eq!(settled(&engine, 2).await, 2, "one more call, one more collection, and no others");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lookup_while_a_plugin_starts_shares_its_runtime() {
+    let dir = scratch_dir("start-race");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.site.url("/repo/slow.json")).await.unwrap();
+    }
+    let registry = open(&dir);
+    assert!(registry.runtime("slow").is_none());
+
+    // The delayed load starts the plugin, whose top-level code runs for about 0.7 s.
+    let loading = tokio::spawn({
+        let registry = registry.clone();
+        async move { registry.load_all().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // A lookup lands in the middle of the start: it must find the runtime that is starting.
+    assert!(registry.providers().iter().any(|p| p.name() == "slow"));
+    let shared = registry.runtime("slow").expect("the start registered its runtime first");
+    let answer = shared
+        .call("getSettings", &[], std::time::Duration::from_secs(10), anix_lib::web_session::SessionUse::Existing)
+        .await
+        .unwrap();
+    assert_eq!(answer["episodeServers"], json!(["late"]));
+    loading.await.unwrap();
+
+    assert!(Arc::ptr_eq(&shared, &registry.runtime("slow").unwrap()), "one runtime for the plugin");
+    let plugin = registry.list_plugins().into_iter().find(|p| p.id == "slow").unwrap();
+    assert_eq!(plugin.servers, ["late"]);
+    assert!(plugin.error.is_none());
 }

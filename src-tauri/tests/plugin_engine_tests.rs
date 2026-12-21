@@ -820,7 +820,9 @@ async fn documents_a_script_loads_are_bounded_per_call() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn empty_documents_are_not_free() {
-    let engine = runtime(
+    // The document cap is under test, not the time limit: a long slice keeps a loaded machine from
+    // ending the loop first.
+    let mut slow_allowed = spec(
         "emptydocs",
         r#"class Provider {
   getSettings() { return { episodeServers: [], supportsDub: false }; }
@@ -831,6 +833,8 @@ async fn empty_documents_are_not_free() {
   }
 }"#,
     );
+    slow_allowed.limits = EngineLimits { slice: Duration::from_secs(30), ..EngineLimits::default() };
+    let engine = PluginRuntime::new(slow_allowed);
     let out = run(&engine, "x", Value::Null).await.unwrap();
     assert!(out["error"].as_str().unwrap_or("").contains("too many documents"), "{}", out);
     assert!(out["loaded"].as_u64().unwrap() < 200_000, "{}", out);

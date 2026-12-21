@@ -16,7 +16,8 @@
 //! cut search is recorded (`cut_checks`). The first extension is asked on every check; after
 //! cut checks the others are walked from a start moved on by the number of cut checks, so over
 //! a few checks they get their turn too (not guaranteed with more than [`MAX_CHECKS`]
-//! extensions, or when uploads are late). Uncut checks walk in the plain preferred order.
+//! extensions, or when uploads are late). A track with no cut checks walks in the plain
+//! preferred order.
 //! A track whose every check was cut ends quietly: [`missing_note_due`].
 //!
 //! Every track's state is a row of `release_checks`; a hit or a final note is recorded with an
@@ -116,6 +117,8 @@ pub fn next_check_at(row: &CheckRow, limit_s: i64) -> i64 {
 /// Whether the final "no source yet" note is sent for a row that is given up: the decision
 /// says so and at least one check walked every extension. After cut checks only, nothing is
 /// known, so it ends quietly.
+// shortcut: one full walk at any point allows the note; upgrade to a `last_full_check_at` if
+// a late upload is ever missed because an early walk was complete.
 pub fn missing_note_due(row: &CheckRow, announce: bool) -> bool {
     announce && row.checks > row.cut_checks
 }
@@ -245,17 +248,16 @@ pub struct Hit {
 #[async_trait]
 pub trait ReleaseProbe: Send + Sync {
     /// For each of `tracks`, the first extension that has `episode` of the anime. The first
-    /// extension of the order is always asked first; the walk over the others starts `rotate`
-    /// places in and wraps around. No new extension is asked once `deadline` has passed (the
+    /// extension of the order is always asked first; the walk over the others starts the given
+    /// rotation (per track) places in and wraps around. No new extension is asked once `deadline` has passed (the
     /// first one per track always is, and one whose list is already known costs nothing); an
     /// extension already being asked is never cut short.
     async fn find(
         &self,
         bell: &Bell,
         episode: i32,
-        tracks: &[Category],
+        tracks: &[(Category, usize)],
         deadline: Option<std::time::Instant>,
-        rotate: usize,
     ) -> Vec<Searched>;
 }
 
@@ -432,16 +434,16 @@ impl ReleaseProbe for ExtensionProbe {
         &self,
         bell: &Bell,
         episode: i32,
-        tracks: &[Category],
+        tracks: &[(Category, usize)],
         deadline: Option<std::time::Instant>,
-        rotate: usize,
     ) -> Vec<Searched> {
         let providers = (self.providers)();
         let prefs = (self.prefs)();
         let query = query_for(bell).await;
         let mut listings: Vec<Option<ProviderData>> = vec![None; providers.len()];
         let mut out = Vec::new();
-        for track in tracks {
+        for (track, rotate) in tracks {
+            let rotate = *rotate;
             let (hit, cut) =
                 find_first(&providers, &query, episode, track, &prefs, &mut listings, Walk { deadline, rotate }).await;
             out.push(Searched { track: track.clone(), hit, cut });

@@ -1,6 +1,7 @@
 //! Release notifications: the planning rules, the notifier driven with a fake schedule and a
 //! fake display, its tables, and the AniList request against a loopback server.
 
+mod dead_catalogue;
 mod english_ui;
 use english_ui::english_ui;
 
@@ -791,13 +792,12 @@ impl anix_lib::release_check::ReleaseProbe for SubOnly {
         &self,
         _bell: &Bell,
         _episode: i32,
-        tracks: &[anix_lib::models::Category],
+        tracks: &[(anix_lib::models::Category, usize)],
         _deadline: Option<std::time::Instant>,
-        _rotate: usize,
     ) -> Vec<anix_lib::release_check::Searched> {
         use anix_lib::models::Category;
         let hit = anix_lib::release_check::Hit { provider: "site".into(), language: Some("en".into()) };
-        tracks.iter().map(|t| Searched::new(t.clone(), (*t == Category::Sub).then(|| hit.clone()))).collect()
+        tracks.iter().map(|(t, _)| Searched::new(t.clone(), (*t == Category::Sub).then(|| hit.clone()))).collect()
     }
 }
 
@@ -1249,10 +1249,10 @@ struct FakeProbe {
 
 #[async_trait]
 impl ReleaseProbe for FakeProbe {
-    async fn find(&self, bell: &Bell, episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
+    async fn find(&self, bell: &Bell, episode: i32, tracks: &[(Category, usize)], _deadline: Option<std::time::Instant>) -> Vec<Searched> {
         tracks
             .iter()
-            .map(|track| {
+            .map(|(track, _)| {
                 self.asked.lock().unwrap().push((bell.media_id, episode, track.clone()));
                 let hit = match track {
                     Category::Sub => self.sub.lock().unwrap().clone(),
@@ -1468,10 +1468,10 @@ struct OrderProbe {
 
 #[async_trait]
 impl ReleaseProbe for OrderProbe {
-    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
+    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[(Category, usize)], _deadline: Option<std::time::Instant>) -> Vec<Searched> {
         let titles = self.display.shown().into_iter().map(|(title, _)| title).collect();
         self.seen_at_probe.lock().unwrap().push(titles);
-        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
+        tracks.iter().map(|(t, _)| Searched::new(t.clone(), None)).collect()
     }
 }
 
@@ -1531,12 +1531,12 @@ struct SlowProbe {
 
 #[async_trait]
 impl ReleaseProbe for SlowProbe {
-    async fn find(&self, bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
+    async fn find(&self, bell: &Bell, _episode: i32, tracks: &[(Category, usize)], _deadline: Option<std::time::Instant>) -> Vec<Searched> {
         self.asked.lock().unwrap().push(bell.media_id);
         if bell.media_id == SHOW_A {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         }
-        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
+        tracks.iter().map(|(t, _)| Searched::new(t.clone(), None)).collect()
     }
 }
 
@@ -1606,10 +1606,25 @@ async fn pruning_runs_at_most_once_a_day() {
     assert_eq!(recorded(&pool, SHOW_A, 1).await, None);
 }
 
-/// An extension that answers after `delay_ms` and has episode 1 (sub) or not.
-struct SlowExtension {
+/// What a fake extension has and offers.
+#[derive(Clone, Copy)]
+struct Ext {
     name: &'static str,
-    has_episode: bool,
+    /// Offers a dub; `false` with `dub_only` unset means subtitles only.
+    dub: bool,
+    /// Its only version is the dub (no subtitled one).
+    dub_only: bool,
+    has_sub: bool,
+    has_dub: bool,
+}
+
+const fn sub_ext(name: &'static str, has_sub: bool) -> Ext {
+    Ext { name, dub: false, dub_only: false, has_sub, has_dub: false }
+}
+
+/// An extension that answers after `delay_ms`.
+struct SlowExtension {
+    ext: Ext,
     delay_ms: u64,
     asked: Arc<Mutex<Vec<&'static str>>>,
 }
@@ -1617,26 +1632,36 @@ struct SlowExtension {
 #[async_trait]
 impl anix_lib::providers::AnimeProvider for SlowExtension {
     fn name(&self) -> &'static str {
-        self.name
+        self.ext.name
     }
 
     fn supports_dub(&self) -> bool {
-        false
+        self.ext.dub
     }
 
     fn languages(&self) -> Option<anix_lib::providers::languages::Languages> {
-        Some(anix_lib::providers::languages::Languages { sub: vec!["en".into()], dub: vec![] })
+        let en = || vec!["en".to_string()];
+        Some(anix_lib::providers::languages::Languages {
+            sub: if self.ext.dub_only { vec![] } else { en() },
+            dub: if self.ext.dub || self.ext.dub_only { en() } else { vec![] },
+        })
     }
 
     async fn get_episodes(&self, _query: &anix_lib::models::AnimeQuery) -> Result<anix_lib::models::ProviderData, AppError> {
-        self.asked.lock().unwrap().push(self.name);
+        self.asked.lock().unwrap().push(self.ext.name);
         tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
-        let sub = if self.has_episode {
-            vec![anix_lib::models::EpisodeItem::new(format!("{}-1", self.name), 1.0, None, None, false)]
-        } else {
-            vec![]
+        let list = |has: bool| {
+            if has {
+                vec![anix_lib::models::EpisodeItem::new(format!("{}-1", self.ext.name), 1.0, None, None, false)]
+            } else {
+                vec![]
+            }
         };
-        Ok(anix_lib::models::ProviderData { name: self.name.to_string(), sub, dub: vec![] })
+        Ok(anix_lib::models::ProviderData {
+            name: self.ext.name.to_string(),
+            sub: list(self.ext.has_sub),
+            dub: list(self.ext.has_dub),
+        })
     }
 
     async fn get_sources(
@@ -1648,41 +1673,32 @@ impl anix_lib::providers::AnimeProvider for SlowExtension {
     }
 }
 
-/// The real `ExtensionProbe` over three fake extensions, and a catalogue that cannot be reached.
-fn real_probe(has: [bool; 3], delay_ms: u64, asked: &Arc<Mutex<Vec<&'static str>>>) -> Arc<dyn ReleaseProbe> {
-    use anix_lib::catalogue::{Catalogue, Endpoints};
-    let dead = "http://127.0.0.1:9";
-    let at = |p: &str| format!("{}/{}", dead, p);
-    let endpoints = Endpoints {
-        anilist: at("a"),
-        mal: at("m"),
-        kitsu: at("k"),
-        shikimori: at("s"),
-        shikimori_studios: at("ss"),
-        comick: at("c"),
-        jikan: at("j"),
-        imdb: at("i"),
-        arm: at("arm"),
-        anizip: at("z"),
-    };
-    anix_lib::catalogue::install(Arc::new(Catalogue::with_endpoints(reqwest::Client::new(), None, endpoints, None).with_down(anix_lib::catalogue::Source::ALL.to_vec())));
-    let names = ["one", "two", "three"];
-    let providers: Vec<Arc<dyn anix_lib::providers::AnimeProvider>> = (0..3)
-        .map(|i| {
-            Arc::new(SlowExtension { name: names[i], has_episode: has[i], delay_ms, asked: asked.clone() })
-                as Arc<dyn anix_lib::providers::AnimeProvider>
+/// The real `ExtensionProbe` over fake extensions, and a catalogue that cannot be reached.
+fn real_probe(exts: &[Ext], delay_ms: u64, asked: &Arc<Mutex<Vec<&'static str>>>) -> Arc<dyn ReleaseProbe> {
+    dead_catalogue::install_dead_catalogue();
+    let providers: Vec<Arc<dyn anix_lib::providers::AnimeProvider>> = exts
+        .iter()
+        .map(|ext| {
+            Arc::new(SlowExtension { ext: *ext, delay_ms, asked: asked.clone() }) as Arc<dyn anix_lib::providers::AnimeProvider>
         })
         .collect();
     let prefs = anix_lib::providers::languages::LanguagePrefs {
         sub: vec!["en".into()],
-        dub: vec![],
+        dub: vec!["en".into()],
         strict: true,
         pinned: None,
     };
     Arc::new(anix_lib::release_check::ExtensionProbe::new(Arc::new(move || providers.clone()), Arc::new(move || prefs.clone())))
 }
 
-async fn run_checks(has: [bool; 3], delay_ms: u64, budget_ms: u64) -> (Vec<(String, String)>, Vec<&'static str>) {
+/// What a run of checks showed, which extensions it asked, and how the sub row ended.
+struct Run {
+    shown: Vec<String>,
+    asked: Vec<&'static str>,
+    sub_outcome: Option<String>,
+}
+
+async fn run_checks(exts: &[Ext], delay_ms: u64, budget_ms: u64) -> Run {
     english_ui();
     let pool = memory_db().await;
     let schedule = FakeSchedule::default();
@@ -1692,7 +1708,7 @@ async fn run_checks(has: [bool; 3], delay_ms: u64, budget_ms: u64) -> (Vec<(Stri
     schedule.set(vec![airing(SHOW_A, 1, T - 1300)]);
     let mut notifier = Notifier::load(&pool).await.unwrap();
     notifier.set_release_checks(Some(ReleaseChecks {
-        probe: real_probe(has, delay_ms, &asked),
+        probe: real_probe(exts, delay_ms, &asked),
         settings: CheckSettings::default(),
         prefs: LanguagePrefs::default(),
     }));
@@ -1702,60 +1718,82 @@ async fn run_checks(has: [bool; 3], delay_ms: u64, budget_ms: u64) -> (Vec<(Stri
         notifier.step(&pool, &schedule, &display, true, T + step * 900).await;
     }
     notifier.step(&pool, &schedule, &display, true, T + 4 * HOUR).await;
-    let shown = display.shown();
+    let sub_outcome = sqlx::query("SELECT outcome FROM release_checks WHERE track = 'sub'")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get::<Option<String>, _>("outcome");
     let asked = asked.lock().unwrap().clone();
-    (shown, asked)
+    Run { shown: display.shown().into_iter().map(|(_, body)| body).collect(), asked, sub_outcome }
 }
 
-fn note_bodies() -> (String, String) {
-    let found = anix_lib::release_check::found_body(1, &Category::Sub, Some("en"));
-    let missing = anix_lib::release_check::missing_body(1, &Category::Sub, &LanguagePrefs::default());
-    (found, missing)
+fn found_body(track: &Category) -> String {
+    anix_lib::release_check::found_body(1, track, Some("en"))
+}
+
+fn missing_body() -> String {
+    anix_lib::release_check::missing_body(1, &Category::Sub, &LanguagePrefs::default())
 }
 
 #[tokio::test]
 async fn cut_checks_still_find_an_episode_on_a_later_extension() {
-    // 70 ms per extension, 120 ms budget: each walk asks two extensions, then is cut. The
-    // episode is only on the third one, which the rotation reaches on the second check.
-    let (shown, asked) = run_checks([false, false, true], 70, 120).await;
-    let (found, missing) = note_bodies();
-    let bodies: Vec<String> = shown.into_iter().map(|(_, b)| b).collect();
-    assert!(bodies.contains(&found), "found: {:?} after asking {:?}", bodies, asked);
-    assert!(!bodies.contains(&missing));
-    assert_eq!(asked[0], "one", "the first extension leads");
+    // 100 ms per extension, 250 ms budget: each walk asks three extensions, then is cut. The
+    // episode is only on the fourth one, which the rotation reaches on the second check.
+    let exts = [sub_ext("one", false), sub_ext("two", false), sub_ext("three", false), sub_ext("four", true)];
+    let run = run_checks(&exts, 100, 250).await;
+    assert!(run.shown.contains(&found_body(&Category::Sub)), "found: {:?} after asking {:?}", run.shown, run.asked);
+    assert!(!run.shown.contains(&missing_body()));
+    assert_eq!(run.asked[0], "one", "the first extension leads");
 }
 
 #[tokio::test]
-async fn a_track_whose_every_walk_was_cut_ends_without_a_no_source_note() {
-    // 150 ms per extension: only the first is ever asked before the deadline.
-    let (shown, asked) = run_checks([false, false, true], 150, 100).await;
-    let (found, missing) = note_bodies();
-    let bodies: Vec<String> = shown.into_iter().map(|(_, b)| b).collect();
-    assert!(!bodies.contains(&missing), "no false 'no source': {:?}", bodies);
-    assert!(!bodies.contains(&found));
-    assert!(asked.iter().all(|n| *n == "one"), "the first extension on every check: {:?}", asked);
+async fn a_track_whose_every_walk_was_cut_ends_quietly_but_closed() {
+    // 150 ms per extension, 100 ms budget: only the first is ever asked before the deadline.
+    let exts = [sub_ext("one", false), sub_ext("two", false), sub_ext("three", true)];
+    let run = run_checks(&exts, 150, 100).await;
+    assert!(!run.shown.contains(&missing_body()), "no false 'no source': {:?}", run.shown);
+    assert!(!run.shown.contains(&found_body(&Category::Sub)));
+    assert!(run.asked.iter().all(|n| *n == "one"), "the first extension on every check: {:?}", run.asked);
+    assert_eq!(run.sub_outcome.as_deref(), Some("missing"), "the row is closed, not left open");
 }
 
-/// Misses at once, so no walk is ever cut; records the rotation it was given.
+#[tokio::test]
+async fn each_track_rotates_by_its_own_cut_checks() {
+    // Sub (the main track) has one extension, so its walks are never cut. The dub walks
+    // one, then two, then is cut; it only reaches the episode on "four" once its own rotation
+    // has moved on, which a rotation taken from the sub track (always 0) would never do.
+    let exts = [
+        Ext { name: "one", dub: true, dub_only: false, has_sub: false, has_dub: false },
+        Ext { name: "two", dub: false, dub_only: true, has_sub: false, has_dub: false },
+        Ext { name: "three", dub: false, dub_only: true, has_sub: false, has_dub: false },
+        Ext { name: "four", dub: false, dub_only: true, has_sub: false, has_dub: true },
+    ];
+    let run = run_checks(&exts, 100, 300).await;
+    assert!(run.shown.contains(&found_body(&Category::Dub)), "dub found: {:?} after asking {:?}", run.shown, run.asked);
+    // The sub track's walks were all complete, so its final note is still right.
+    assert!(run.shown.contains(&missing_body()), "{:?}", run.shown);
+}
+
+/// Misses at once, so no walk is ever cut; records the tracks and rotations it was given.
 struct RotationProbe {
-    rotations: Mutex<Vec<usize>>,
+    calls: Mutex<Vec<Vec<(Category, usize)>>>,
 }
 
 #[async_trait]
 impl ReleaseProbe for RotationProbe {
-    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, rotate: usize) -> Vec<Searched> {
-        self.rotations.lock().unwrap().push(rotate);
-        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
+    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[(Category, usize)], _deadline: Option<std::time::Instant>) -> Vec<Searched> {
+        self.calls.lock().unwrap().push(tracks.to_vec());
+        tracks.iter().map(|(t, _)| Searched::new(t.clone(), None)).collect()
     }
 }
 
 #[tokio::test]
-async fn uncut_checks_always_walk_in_the_preferred_order() {
+async fn a_track_with_no_cut_checks_walks_in_the_preferred_order_and_the_main_track_goes_first() {
     english_ui();
     let pool = memory_db().await;
     let schedule = FakeSchedule::default();
     let display = FakeDisplay::default();
-    let probe = Arc::new(RotationProbe { rotations: Mutex::default() });
+    let probe = Arc::new(RotationProbe { calls: Mutex::default() });
     set_bell(&pool, SHOW_A, true, T - 5000).await;
     schedule.set(vec![airing(SHOW_A, 1, T - 1300)]);
     let mut notifier = Notifier::load(&pool).await.unwrap();
@@ -1767,7 +1805,10 @@ async fn uncut_checks_always_walk_in_the_preferred_order() {
     for step in 0..8 {
         notifier.step(&pool, &schedule, &display, true, T + step * 900).await;
     }
-    let rotations = probe.rotations.lock().unwrap().clone();
-    assert!(rotations.len() >= 6, "{:?}", rotations);
-    assert!(rotations.iter().all(|r| *r == 0), "no rotation without cuts: {:?}", rotations);
+    let calls = probe.calls.lock().unwrap().clone();
+    assert!(calls.len() >= 6, "{:?}", calls);
+    for tracks in &calls {
+        assert_eq!(tracks.first().map(|t| &t.0), Some(&Category::Sub), "the main track first: {:?}", tracks);
+        assert!(tracks.iter().all(|(_, rotate)| *rotate == 0), "no rotation without cuts: {:?}", tracks);
+    }
 }

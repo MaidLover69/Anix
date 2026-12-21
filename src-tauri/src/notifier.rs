@@ -654,7 +654,8 @@ impl Notifier {
                 plan.check.iter().filter(|r| r.media_id == media_id && r.episode == episode).collect();
             // The track the user watches first: a cut search must not leave it for last.
             due.sort_by_key(|r| r.track != checks.settings.main_track);
-            let tracks: Vec<Category> = due.iter().map(|r| r.track.clone()).collect();
+            // Each track rotates by its own cut checks.
+            let tracks: Vec<(Category, usize)> = due.iter().map(|r| (r.track.clone(), r.cut_checks as usize)).collect();
             // The budget is only checked between episodes: an episode that was asked is always
             // noted as checked, and the ones left over are asked at the next step.
             if asked > 0 && started.elapsed() >= budget {
@@ -666,8 +667,7 @@ impl Notifier {
             for row in &due {
                 release_check::note_check(pool, row, now).await?;
             }
-            let rotate = due.first().map_or(0, |r| r.cut_checks as usize);
-            let found = checks.probe.find(bell, episode, &tracks, Some(deadline), rotate).await;
+            let found = checks.probe.find(bell, episode, &tracks, Some(deadline)).await;
             for row in due {
                 let search = found.iter().find(|s| s.track == row.track);
                 let cut = search.is_some_and(|s| s.cut);
@@ -709,15 +709,17 @@ impl Notifier {
             if !release_check::finish(pool, row, None, now).await? {
                 continue;
             }
-            if *announce_it && row.track == checks.settings.main_track && !release_check::missing_note_due(row, true) {
+            if !*announce_it || row.track != checks.settings.main_track {
+                continue;
+            }
+            if !release_check::missing_note_due(row, true) {
                 info!(
                     "Release check: {} episode {} ({}) not announced, the search never completed within the budget",
                     bell.media_title,
                     row.episode,
                     row.track.as_str()
                 );
-            }
-            if release_check::missing_note_due(row, *announce_it) && row.track == checks.settings.main_track {
+            } else {
                 let note = release_check::missing_body_in(crate::i18n::current(), row.episode, &row.track, &checks.prefs);
                 info!(
                     "Release check: {} — {}",

@@ -1,6 +1,8 @@
 //! Release checks: when tracks are checked and given up, the alert wording, the order and
 //! pacing of the extension search, and the table that makes every alert go out once.
 
+mod dead_catalogue;
+
 use anix_lib::db;
 use anix_lib::error::AppError;
 use anix_lib::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
@@ -508,33 +510,14 @@ async fn the_extension_probe_asks_one_extension_per_track_after_the_deadline() {
         site("dub-one", &["en"], &["en"], &[1.0], &[1.0], &meter),
         site("dub-two", &["en"], &["en"], &[1.0], &[1.0], &meter),
     ];
-    // No live request: the catalogue's endpoints are a closed loopback port.
-    let at = |p: &str| format!("http://127.0.0.1:9/{}", p);
-    anix_lib::catalogue::install(Arc::new(anix_lib::catalogue::Catalogue::with_endpoints(
-        reqwest::Client::new(),
-        None,
-        anix_lib::catalogue::Endpoints {
-            anilist: at("a"),
-            mal: at("m"),
-            kitsu: at("k"),
-            shikimori: at("s"),
-            shikimori_studios: at("ss"),
-            comick: at("c"),
-            jikan: at("j"),
-            imdb: at("i"),
-            arm: at("arm"),
-            anizip: at("z"),
-        },
-        None,
-    )
-    .with_down(anix_lib::catalogue::Source::ALL.to_vec())));
+    dead_catalogue::install_dead_catalogue();
     let source: anix_lib::providers::ProviderSource = Arc::new(move || providers.clone());
     let wanted = prefs(&["en"], &["en"], None);
     let language: anix_lib::providers::LanguageSource = Arc::new(move || wanted.clone());
     let probe = release_check::ExtensionProbe::new(source, language);
 
     let past = Some(std::time::Instant::now());
-    let found = release_check::ReleaseProbe::find(&probe, &bell(7, 0), 9, &[Category::Sub, Category::Dub], past, 0).await;
+    let found = release_check::ReleaseProbe::find(&probe, &bell(7, 0), 9, &[(Category::Sub, 0), (Category::Dub, 0)], past).await;
 
     assert_eq!(found.len(), 2);
     assert!(found.iter().all(|s| s.hit.is_none() && s.cut));

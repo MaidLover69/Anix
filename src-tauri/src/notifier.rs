@@ -465,6 +465,7 @@ impl Notifier {
     }
 
     /// Replaces the per-step time budget for asking extensions (for tests).
+    #[doc(hidden)]
     pub fn set_probe_budget(&mut self, budget: std::time::Duration) {
         self.probe_budget = Some(budget);
     }
@@ -656,9 +657,14 @@ impl Notifier {
                 break;
             }
             asked += 1;
-            let found = checks.probe.find(bell, episode, &tracks).await;
-            for row in due {
+            // Noted before the search, so a crash in the middle does not make the same rows the
+            // first to be asked again at every start.
+            for row in &due {
                 release_check::note_check(pool, row, now).await?;
+            }
+            let deadline = started + self.probe_budget.unwrap_or(PROBE_BUDGET);
+            let found = checks.probe.find(bell, episode, &tracks, Some(deadline)).await;
+            for row in due {
                 let hit = found.iter().find(|(track, _)| *track == row.track).and_then(|(_, hit)| hit.as_ref());
                 let Some(hit) = hit else {
                     info!(
@@ -721,8 +727,9 @@ impl Notifier {
     }
 
     /// Removes `notified_episodes` rows of episodes that aired long ago, at most every
-    /// `PRUNE_EVERY_S`. The schedule never lists such episodes, so none can be announced again.
+    /// `PRUNE_EVERY_S` per notifier instance. The schedule never lists such episodes, so none can be announced again.
     async fn prune_if_due(&mut self, pool: &SqlitePool, now: i64) {
+        // shortcut: prune limit is per process, re-runs on start/takeover (cheap DELETE); add a stored timestamp if it ever matters
         if self.pruned_at != 0 && (now - self.pruned_at).abs() < PRUNE_EVERY_S {
             return;
         }

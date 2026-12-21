@@ -228,7 +228,15 @@ pub struct Hit {
 #[async_trait]
 pub trait ReleaseProbe: Send + Sync {
     /// For each of `tracks`, the first extension that has `episode` of the anime.
-    async fn find(&self, bell: &Bell, episode: i32, tracks: &[Category]) -> Vec<(Category, Option<Hit>)>;
+    /// No new extension is asked once `deadline` has passed (one is always asked); an extension
+    /// already being asked is never cut short.
+    async fn find(
+        &self,
+        bell: &Bell,
+        episode: i32,
+        tracks: &[Category],
+        deadline: Option<std::time::Instant>,
+    ) -> Vec<(Category, Option<Hit>)>;
 }
 
 fn dub_only(provider: &dyn AnimeProvider) -> bool {
@@ -323,8 +331,12 @@ pub async fn find_first(
     track: &Category,
     prefs: &LanguagePrefs,
     listings: &mut [Option<ProviderData>],
+    deadline: Option<std::time::Instant>,
 ) -> Option<Hit> {
-    for (idx, language) in probe_order(providers, track, prefs) {
+    for (n, (idx, language)) in probe_order(providers, track, prefs).into_iter().enumerate() {
+        if n > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+            break;
+        }
         let provider = providers[idx].as_ref();
         if has_episode(provider, query, episode, track, &mut listings[idx]).await {
             return Some(Hit { provider: provider.name().to_string(), language });
@@ -363,14 +375,20 @@ async fn query_for(bell: &Bell) -> AnimeQuery {
 
 #[async_trait]
 impl ReleaseProbe for ExtensionProbe {
-    async fn find(&self, bell: &Bell, episode: i32, tracks: &[Category]) -> Vec<(Category, Option<Hit>)> {
+    async fn find(
+        &self,
+        bell: &Bell,
+        episode: i32,
+        tracks: &[Category],
+        deadline: Option<std::time::Instant>,
+    ) -> Vec<(Category, Option<Hit>)> {
         let providers = (self.providers)();
         let prefs = (self.prefs)();
         let query = query_for(bell).await;
         let mut listings: Vec<Option<ProviderData>> = vec![None; providers.len()];
         let mut out = Vec::new();
         for track in tracks {
-            let hit = find_first(&providers, &query, episode, track, &prefs, &mut listings).await;
+            let hit = find_first(&providers, &query, episode, track, &prefs, &mut listings, deadline).await;
             out.push((track.clone(), hit));
         }
         out

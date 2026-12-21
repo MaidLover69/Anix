@@ -1,10 +1,11 @@
-//! Plugin engine limits that a hostile or careless extension can run into: the fetch cap and
-//! the cost of a big selection.
+//! Plugin engine limits that a hostile or careless extension can run into (the fetch cap, the
+//! cost of a big selection), search error ordering, and renumbering of continuous episode lists.
 
 mod plugin_support;
 use anix_lib::models::AnimeQuery;
 use anix_lib::error::AppError;
 use anix_lib::plugins::provider::combine_searches;
+use anix_lib::release_check::Walk;
 
 use anix_lib::web_session::SessionUse;
 use plugin_support::runtime;
@@ -263,9 +264,9 @@ async fn the_release_check_sees_season_numbers_of_a_continuous_list() {
     let providers: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(continuous_plugin(49, 60))];
     let prefs = LanguagePrefs { sub: vec![], dub: vec![], strict: false, pinned: None };
     let mut listings = vec![None; 1];
-    let found = anix_lib::release_check::find_first(&providers, &query, 12, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
+    let found = anix_lib::release_check::find_first(&providers, &query, 12, &Category::Sub, &prefs, &mut listings, Walk::default()).await.0;
     assert!(found.is_some());
-    let raw = anix_lib::release_check::find_first(&providers, &query, 60, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
+    let raw = anix_lib::release_check::find_first(&providers, &query, 60, &Category::Sub, &prefs, &mut listings, Walk::default()).await.0;
     assert!(raw.is_none(), "the site's own number must not be listed as a season episode");
 }
 
@@ -273,4 +274,87 @@ async fn the_release_check_sees_season_numbers_of_a_continuous_list() {
 fn a_failed_sub_with_a_found_dub_keeps_the_dub() {
     let got = combine_searches("p", Err(AppError::provider("p", "timed out")), Ok(Some("d".into()))).unwrap();
     assert_eq!(got, (None, Some("d".to_string())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_list_outside_the_deciding_range_uses_its_own_offset() {
+    use anix_lib::providers::AnimeProvider;
+    let mut query = AnimeQuery::new(1, None, Some("Made Up Title"));
+    query.episodes = Some(12);
+    // Sub 49..60 decides; the dub 50..61 is not inside it, so it works out offset 49 itself.
+    let data = two_series_plugin((49, 60), (50, 61)).get_episodes(&query).await.unwrap();
+    assert_eq!(data.dub.first().map(|e| e.number), Some(1.0));
+    assert_eq!(raw_number(&data.dub[0].pipe_id), 50.0);
+    // No sub offset (ordinary 1..12): the dub decides on its own.
+    let data = two_series_plugin((1, 12), (49, 60)).get_episodes(&query).await.unwrap();
+    assert_eq!(data.sub.first().map(|e| e.number), Some(1.0));
+    assert_eq!(data.dub.first().map(|e| e.number), Some(1.0));
+    assert_eq!(raw_number(&data.dub[0].pipe_id), 49.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn episode_titles_naming_the_raw_number_are_dropped_in_any_case() {
+    use anix_lib::providers::AnimeProvider;
+    let source = r#"class Provider {
+        getSettings() { return { episodeServers: ['a'], supportsDub: false }; }
+        async search() { return [{ id: 's', title: 'Made Up Title' }]; }
+        async findEpisodes() {
+          const t = ['episode 49', 'Episode 050', 'EPISODE 51', 'Finale', 'Episode 99', 'Ep 54', 'Episode 55', 'x', 'y', 'z', 'w', 'v'];
+          return t.map((title, i) => ({ id: 'e' + i, number: 49 + i, title, url: '' }));
+        }
+    }"#;
+    let settings = anix_lib::plugins::provider::ProviderSettings { episode_servers: vec!["a".into()], supports_dub: false };
+    let provider = anix_lib::plugins::provider::PluginProvider::new("t", plugin_support::runtime("t", source), settings, "1");
+    let mut query = AnimeQuery::new(1, None, Some("Made Up Title"));
+    query.episodes = Some(12);
+    let sub = provider.get_episodes(&query).await.unwrap().sub;
+    let titles: Vec<_> = sub.iter().take(7).map(|e| e.title.as_deref()).collect();
+    assert_eq!(titles, [None, None, None, Some("Finale"), Some("Episode 99"), Some("Ep 54"), None]);
+}
+
+/// A stub that only answers sources, listing the numbers it is given as a plain site list.
+struct Raw(Vec<f64>, std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl anix_lib::providers::AnimeProvider for Raw {
+    fn name(&self) -> &'static str {
+        "raw"
+    }
+    async fn get_episodes(&self, _q: &AnimeQuery) -> Result<anix_lib::models::ProviderData, AppError> {
+        let list = self
+            .0
+            .iter()
+            .enumerate()
+            .map(|(i, raw)| {
+                // As the plugin makes them: season numbers, the site's own number in the id.
+                let id = serde_json::json!({ "id": format!("e{raw}"), "number": raw }).to_string();
+                anix_lib::models::EpisodeItem::new(id, (i + 1) as f64, None, None, false)
+            })
+            .collect();
+        Ok(anix_lib::models::ProviderData { name: "raw".into(), sub: list, dub: vec![] })
+    }
+    async fn get_sources(
+        &self,
+        episode: &anix_lib::models::EpisodeItem,
+        _c: anix_lib::models::Category,
+    ) -> Result<anix_lib::models::SourcesResult, AppError> {
+        self.1.lock().unwrap().push(episode.pipe_id.clone());
+        Err(AppError::provider("raw", "stop here"))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_saved_before_renumbering_still_plays_its_own_episode() {
+    use anix_lib::providers::manager::ProviderManager;
+    use anix_lib::providers::AnimeProvider;
+    let provider = Arc::new(Raw((49..=60).map(f64::from).collect(), Default::default()));
+    let manager = ProviderManager::with_providers_and_hints(vec![provider.clone() as Arc<dyn AnimeProvider>], hints_with(12));
+    // 50 is no season number of the list 1..12 here: it is the site's own, saved by 1.5.0.
+    let _ = manager.get_sources_for_episode(5, None, 50.0, "sub", Some("Made Up Title".into()), None).await;
+    // 2 is a season number and wins over any raw match.
+    let _ = manager.get_sources_for_episode(5, None, 2.0, "sub", Some("Made Up Title".into()), None).await;
+    let asked = provider.1.lock().unwrap().clone();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(raw_number(&asked[0]), 50.0);
+    assert_eq!(raw_number(&asked[1]), 50.0);
 }

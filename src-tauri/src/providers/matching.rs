@@ -183,7 +183,6 @@ pub fn pick_best<T>(query: &AnimeQuery, candidates: Vec<Candidate<T>>) -> Option
 /// span exactly the season's known episode count. A list one longer (it would hold the previous
 /// season's finale) could be off by one, so it is left alone, and so is a partial window of a
 /// long show.
-/// shortcut: renumbers only once a site lists the whole season; airing seasons stay raw until then, upgrade with prequel episode counts
 pub fn continuous_offset(numbers: &[f64], episodes: Option<i32>) -> Option<f64> {
     let total = f64::from(episodes.filter(|n| *n > 0)?);
     let first = numbers.iter().copied().fold(f64::INFINITY, f64::min);

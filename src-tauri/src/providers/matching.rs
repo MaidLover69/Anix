@@ -187,6 +187,8 @@ pub fn continuous_offset(numbers: &[f64], episodes: Option<i32>) -> Option<f64> 
     let first = numbers.iter().copied().fold(f64::INFINITY, f64::min);
     let last = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let whole = numbers.iter().all(|n| n.fract() == 0.0);
-    // Slack of one for a site that lists one episode more or fewer than AniList.
-    (whole && first > 1.0 && (last - first + 1.0 - total).abs() < 1.5).then_some(first - 1.0)
+    // Starting at 2 is an ordinary list with a missing first episode; slack only on the high side.
+    // shortcut: a list shorter than the season (airing) is never renumbered, a long show's recent window would be wrong.
+    let span = last - first + 1.0;
+    (whole && first > 2.0 && span >= total && span <= total + 1.0).then_some(first - 1.0)
 }

@@ -2,6 +2,9 @@
 //! the cost of a big selection.
 
 mod plugin_support;
+use anix_lib::models::AnimeQuery;
+use anix_lib::error::AppError;
+use anix_lib::plugins::provider::combine_searches;
 
 use anix_lib::web_session::SessionUse;
 use plugin_support::runtime;
@@ -66,18 +69,73 @@ async fn selecting_every_element_of_a_big_page_is_fast() {
     assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_failed_dub_search_is_reported_when_nothing_else_was_found() {
-    use anix_lib::models::AnimeQuery;
+fn verify() -> AppError {
+    AppError::VerificationRequired { site: "example".into(), origin: "https://x.example".into() }
+}
+
+#[test]
+fn verification_wins_when_both_searches_fail() {
+    let timeout = AppError::provider("p", "timed out");
+    let got = combine_searches("p", Err(timeout), Err(verify())).unwrap_err();
+    assert!(matches!(got, AppError::VerificationRequired { .. }));
+    let sub_first = combine_searches("p", Err(AppError::provider("p", "a")), Err(AppError::provider("p", "b"))).unwrap_err();
+    assert_eq!(sub_first.reason(), AppError::provider("p", "a").reason());
+    // A dub-only site's Verify prompt is not lost behind a clean empty sub side.
+    assert!(combine_searches("p", Ok(None), Err(verify())).is_err());
+}
+
+#[test]
+fn a_found_sub_survives_a_failed_dub_search() {
+    let got = combine_searches("p", Ok(Some("s".into())), Err(verify())).unwrap();
+    assert_eq!(got, (Some("s".to_string()), None));
+}
+
+#[test]
+fn a_timeout_on_the_other_side_keeps_not_listed() {
+    let got = combine_searches("p", Ok(None), Err(AppError::provider("p", "timed out"))).unwrap();
+    assert_eq!(got, (None, None));
+}
+
+fn continuous_plugin(first: i32, last: i32) -> anix_lib::plugins::provider::PluginProvider {
     use anix_lib::plugins::provider::{PluginProvider, ProviderSettings};
+    let source = format!(
+        r#"class Provider {{
+        getSettings() {{ return {{ episodeServers: ['a'], supportsDub: false }}; }}
+        async search() {{ return [{{ id: 'show', title: 'Made Up Title' }}]; }}
+        async findEpisodes() {{ const out = []; for (let n = {first}; n <= {last}; n++) out.push({{ id: 'e' + n, number: n, url: '' }}); return out; }}
+    }}"#
+    );
+    let settings = ProviderSettings { episode_servers: vec!["a".into()], supports_dub: false };
+    PluginProvider::new("cont", plugin_support::runtime("cont", &source), settings, "1")
+}
+
+async fn listed(first: i32, last: i32, total: i32) -> Vec<(f64, String)> {
     use anix_lib::providers::AnimeProvider;
-    let source = r#"class Provider {
-        getSettings() { return { episodeServers: ['a'], supportsDub: true }; }
-        async search(opts) { if (opts.dub) throw new Error('blocked by a check'); return []; }
-    }"#;
-    let settings = ProviderSettings { episode_servers: vec!["a".into()], supports_dub: true };
-    let provider = PluginProvider::new("dubonly", plugin_support::runtime("dubonly", source), settings, "1");
-    let query = AnimeQuery::new(1, None, Some("Made Up Title"));
-    let result = provider.get_episodes(&query).await;
-    assert!(result.is_err(), "an empty list would hide the failure: {:?}", result.map(|d| d.sub.len()));
+    let mut query = AnimeQuery::new(1, None, Some("Made Up Title"));
+    query.episodes = Some(total);
+    let data = continuous_plugin(first, last).get_episodes(&query).await.unwrap();
+    data.sub.into_iter().map(|e| (e.number, e.pipe_id)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_continuous_list_shows_season_numbers_and_keeps_the_raw_id() {
+    let list = listed(49, 60, 12).await;
+    assert_eq!(list.first().map(|e| e.0), Some(1.0));
+    assert_eq!(list.last().map(|e| e.0), Some(12.0));
+    assert!(list[0].1.contains("e49"), "episode 1 must play raw 49: {}", list[0].1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listed_number_inside_the_season_is_not_shifted_twice() {
+    let list = listed(13, 25, 13).await;
+    assert_eq!(list[0].0, 1.0);
+    assert!(list[0].1.contains("e13"));
+    assert_eq!(list.len(), 13);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ordinary_lists_are_left_alone() {
+    assert_eq!(listed(1, 12, 12).await[0].0, 1.0);
+    assert_eq!(listed(2, 12, 12).await[0].0, 2.0);
+    assert_eq!(listed(1100, 1110, 1200).await[0].0, 1100.0);
 }

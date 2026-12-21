@@ -179,6 +179,13 @@ fn continuous_numbering_is_found_by_shape() {
     assert_eq!(continuous_offset(&normal, Some(12)), None);
     // Unknown episode count: never shifted.
     assert_eq!(continuous_offset(&list, None), None);
+    // Starting at 2 is an ordinary list; slack is only on the high side.
+    for (a, b, n) in [(2, 12, 12), (2, 25, 25), (1, 12, 12)] {
+        let l: Vec<f64> = (a..=b).map(f64::from).collect();
+        assert_eq!(continuous_offset(&l, Some(n)), None);
+    }
+    let split: Vec<f64> = (13..=25).map(f64::from).collect();
+    assert_eq!(continuous_offset(&split, Some(13)), Some(12.0));
     // A recent-episodes window of a long show does not span the season's count.
     let window: Vec<f64> = (1100..=1110).map(f64::from).collect();
     assert_eq!(continuous_offset(&window, Some(24)), None);

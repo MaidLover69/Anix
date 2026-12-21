@@ -597,6 +597,8 @@
   "editListEntryModal.savesToAniListComick": "Saved to AniList and Comick.",
   "editListEntryModal.savesToAll": "Saved to AniList, MyAnimeList and Comick.",
   "editListEntryModal.savedMalNotComick": "Saved to AniList and MyAnimeList, but not to Comick",
+  "editListEntryModal.savedAll": "Saved to AniList, MyAnimeList and Comick",
+  "editListEntryModal.savedAniListComick": "Saved to AniList and Comick",
   "editListEntryModal.comickReadOnly": "Reconnect Comick and allow it to change your list.",
   "editListEntryModal.savesToAniList": "Saved to AniList.",
   "editListEntryModal.savesToBoth": "Saved to AniList and MyAnimeList.",

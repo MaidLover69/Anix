@@ -70,7 +70,7 @@ pub const RATE_LIMIT_MAX_S: i64 = 3600;
 const STORAGE_RETRY_S: i64 = 60;
 /// While notifications are switched off, the time of the last check is saved this often.
 const SILENCE_SAVE_EVERY_S: i64 = 10 * 60;
-/// Longest a step spends asking extensions about releases.
+/// After this long in one step no further episode is asked (the one in progress finishes).
 const PROBE_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 /// Notified-episode rows older than this (by air time) are removed, at most every `PRUNE_EVERY_S`.
 const NOTIFIED_KEEP_S: i64 = 90 * 24 * 3600;
@@ -453,6 +453,7 @@ pub struct Notifier {
     failures: u32,
     storage_failing: bool,
     pruned_at: i64,
+    probe_budget: Option<std::time::Duration>,
     /// Without it, nothing is asked of the extensions.
     checks: Option<ReleaseChecks>,
 }
@@ -461,6 +462,11 @@ impl Notifier {
     /// Turns the release checks on (or off with `None`) from the next step on.
     pub fn set_release_checks(&mut self, checks: Option<ReleaseChecks>) {
         self.checks = checks;
+    }
+
+    /// Replaces the per-step time budget for asking extensions (for tests).
+    pub fn set_probe_budget(&mut self, budget: std::time::Duration) {
+        self.probe_budget = Some(budget);
     }
 
     pub async fn load(pool: &SqlitePool) -> Result<Self, AppError> {
@@ -636,6 +642,7 @@ impl Notifier {
 
         // Both tracks of an episode are looked for in one search, which lists each provider once.
         let started = std::time::Instant::now();
+        let mut asked = 0;
         let mut episodes: Vec<(i64, i32)> = plan.check.iter().map(|r| (r.media_id, r.episode)).collect();
         episodes.dedup();
         for (media_id, episode) in episodes {
@@ -643,11 +650,13 @@ impl Notifier {
             let due: Vec<&release_check::CheckRow> =
                 plan.check.iter().filter(|r| r.media_id == media_id && r.episode == episode).collect();
             let tracks: Vec<Category> = due.iter().map(|r| r.track.clone()).collect();
-            // Rows not asked about stay pending and are due again at the next step.
-            let Some(left) = PROBE_BUDGET.checked_sub(started.elapsed()) else { break };
-            let Ok(found) = tokio::time::timeout(left, checks.probe.find(bell, episode, &tracks)).await else {
+            // The budget is only checked between episodes: an episode that was asked is always
+            // noted as checked, and the ones left over are asked at the next step.
+            if asked > 0 && started.elapsed() >= self.probe_budget.unwrap_or(PROBE_BUDGET) {
                 break;
-            };
+            }
+            asked += 1;
+            let found = checks.probe.find(bell, episode, &tracks).await;
             for row in due {
                 release_check::note_check(pool, row, now).await?;
                 let hit = found.iter().find(|(track, _)| *track == row.track).and_then(|(_, hit)| hit.as_ref());

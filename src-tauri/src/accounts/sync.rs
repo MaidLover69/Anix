@@ -25,6 +25,9 @@ pub const MAX_ATTEMPTS: i64 = 10;
 /// A waiting status that keeps failing is given up after this long (and [`MAX_ATTEMPTS`]).
 const STATUS_GIVE_UP_AFTER_S: i64 = 24 * 60 * 60;
 
+/// This many Comick 403s in a row within one drain count as a site-wide block.
+const BLOCKED_STREAK_LIMIT: u32 = 3;
+
 pub const LIST_STATUSES: [&str; 6] = [
     "CURRENT",
     "PLANNING",
@@ -74,6 +77,20 @@ pub enum SkipReason {
     UnknownRemoteProgress,
     /// There was nothing to write.
     NothingToSend,
+}
+
+/// The plan for a queued count: watched progress follows [`plan_progress_update`]; a count
+/// chosen by hand is sent as it is, even when it lowers the tracker's.
+fn plan_queued_progress(
+    item: &PendingSync,
+    current: Option<&ListEntryState>,
+    total_episodes: Option<i32>,
+    show_finished: bool,
+) -> Result<ProgressUpdate, SkipReason> {
+    if item.explicit && item.progress >= 1 {
+        return Ok(ProgressUpdate { progress: item.progress, status: None });
+    }
+    plan_progress_update(current, item.progress, total_episodes, show_finished)
 }
 
 /// Decides what a watched episode changes on a list. Progress is never lowered and a status
@@ -191,6 +208,8 @@ pub struct PendingSync {
     pub progress: i32,
     pub attempts: i64,
     pub last_error: Option<String>,
+    /// An episode count chosen by hand: sent even when the tracker holds a higher one.
+    pub explicit: bool,
 }
 
 /// The queue lives in its own table, created on first use.
@@ -211,10 +230,44 @@ async fn ensure_queue(pool: &SqlitePool) -> Result<(), AppError> {
     )
     .execute(pool)
     .await?;
+    // Added later: an episode count chosen by hand (add-only).
+    let has_explicit = sqlx::query("PRAGMA table_info(account_sync_queue)")
+        .fetch_all(pool)
+        .await?
+        .iter()
+        .any(|row| row.get::<String, _>("name") == "explicit");
+    if !has_explicit {
+        sqlx::query("ALTER TABLE account_sync_queue ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0")
+            .execute(pool)
+            .await?;
+    }
     // Until when a rate-limited service is left alone (its Retry-After).
     sqlx::query("CREATE TABLE IF NOT EXISTS account_sync_pause (service TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)")
         .execute(pool)
         .await?;
+    Ok(())
+}
+
+/// Queues exactly this count for the service, replacing a queued one even when it was higher,
+/// and marks it explicit so the push may lower the tracker's count: an edit made by hand
+/// outranks older watched progress.
+async fn replace_progress(pool: &SqlitePool, service: Service, anilist_id: i32, progress: i32) -> Result<(), AppError> {
+    ensure_queue(pool).await?;
+    sqlx::query(
+        r#"
+        INSERT INTO account_sync_queue (service, anilist_id, kind, progress, attempts, last_error, updated_at, explicit)
+        VALUES (?1, ?2, 'progress', ?3, 0, NULL, ?4, 1)
+        ON CONFLICT(service, anilist_id, kind) DO UPDATE SET
+            progress = excluded.progress, attempts = 0, last_error = NULL,
+            updated_at = excluded.updated_at, explicit = 1;
+        "#,
+    )
+    .bind(service.key())
+    .bind(anilist_id)
+    .bind(progress)
+    .bind(crate::db::current_unix_millis())
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -235,6 +288,7 @@ pub async fn enqueue(
         ON CONFLICT(service, anilist_id, kind) DO UPDATE SET
             attempts = CASE WHEN excluded.progress > account_sync_queue.progress THEN 0 ELSE account_sync_queue.attempts END,
             last_error = CASE WHEN excluded.progress > account_sync_queue.progress THEN NULL ELSE account_sync_queue.last_error END,
+            explicit = CASE WHEN excluded.progress > account_sync_queue.progress THEN 0 ELSE account_sync_queue.explicit END,
             progress = MAX(account_sync_queue.progress, excluded.progress),
             updated_at = excluded.updated_at;
         "#,
@@ -311,7 +365,7 @@ pub async fn pending(pool: &SqlitePool, service: Service) -> Result<Vec<PendingS
     ensure_queue(pool).await?;
     let rows = sqlx::query(
         r#"
-        SELECT anilist_id, kind, progress, attempts, last_error
+        SELECT anilist_id, kind, progress, attempts, last_error, explicit
         FROM account_sync_queue
         WHERE service = ?1
         ORDER BY updated_at ASC, anilist_id ASC
@@ -334,6 +388,7 @@ pub async fn pending(pool: &SqlitePool, service: Service) -> Result<Vec<PendingS
             progress: row.get::<i64, _>("progress") as i32,
             attempts: row.get("attempts"),
             last_error: row.get("last_error"),
+            explicit: row.get::<i64, _>("explicit") != 0,
         })
         .collect())
 }
@@ -427,9 +482,9 @@ async fn push_to_anilist(
             status: Some("PLANNING"),
         },
         PendingKind::Progress => {
-            let plan = plan_progress_update(
+            let plan = plan_queued_progress(
+                item,
                 media.entry.as_ref(),
-                item.progress,
                 media.episodes,
                 show_finished(&media),
             );
@@ -500,9 +555,9 @@ async fn push_to_mal(
             status: Some("PLANNING"),
         },
         PendingKind::Progress => {
-            let plan = plan_progress_update(
+            let plan = plan_queued_progress(
+                item,
                 current.as_ref(),
-                item.progress,
                 media.episodes,
                 show_finished(&media),
             );
@@ -694,9 +749,9 @@ async fn push_to_comick(
             status: Some("PLANNING"),
         },
         PendingKind::Progress => {
-            let plan = plan_progress_update(
+            let plan = plan_queued_progress(
+                item,
                 current.as_ref(),
-                item.progress,
                 media.episodes,
                 show_finished(&media),
             );
@@ -751,6 +806,18 @@ pub struct DrainReport {
 }
 
 static DRAIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// How long an edit waits for a running drain before it is refused with [`SYNC_BUSY`].
+const DRAIN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The error of an edit that found a drain still running; the frontend shows a translated text.
+pub const SYNC_BUSY: &str = "sync_busy";
+
+/// Holds the drain lock. Only for tests, to play a long drain.
+#[doc(hidden)]
+pub async fn lock_drain() -> tokio::sync::MutexGuard<'static, ()> {
+    DRAIN.lock().await
+}
 
 /// Sends everything queued for the connected services. One drain runs at a time. Nothing is
 /// returned as an error: a push that fails is logged and stays queued.
@@ -1021,13 +1088,22 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
         }
     };
     let mut down: Vec<Service> = Vec::new();
+    let mut blocked_streak = 0;
     for (id, status) in waiting {
         let mut done = true;
+        // Services that already took this status in an earlier drain are not asked again.
+        let took = db::status_done_services(ctx.pool, id).await.unwrap_or_default();
         for &service in &connected {
+            if took.iter().any(|key| key == service.key()) {
+                continue;
+            }
             if down.contains(&service) {
                 done = false;
                 continue;
             }
+            // Whether this service is finished with the status (sent, or nowhere to put it).
+            let mut finished = true;
+            let mut was_403 = false;
             match push_status(ctx, service, id, &status, cache).await {
                 Ok(true) => {
                     report.updated += 1;
@@ -1039,8 +1115,9 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
                     tracing::warn!("Comick refused the status of anime {}: {}", id, e);
                     report.skipped += 1;
                 }
-                // A Comick 403 or 5xx may be a block page or an outage: Comick rests for this
-                // drain, and the row is given up only after many failures over a day.
+                // Another Comick HTTP error may be a block page (403) or an outage (5xx): the row
+                // is given up only after many failures over a day. A 403 counts against this
+                // row alone; a 5xx rests Comick for the rest of the drain.
                 Err(e) if service == Service::Comick && comick_http_status(&e).is_some() => {
                     let (attempts, age_s) = db::bump_status_attempts(ctx.pool, id).await.unwrap_or((0, 0));
                     if attempts >= MAX_ATTEMPTS && age_s >= STATUS_GIVE_UP_AFTER_S {
@@ -1049,20 +1126,37 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
                     } else {
                         tracing::warn!("Comick status sync postponed: {}", e);
                         report.failed += 1;
-                        down.push(service);
+                        finished = false;
                         done = false;
+                        // Several 403s in a row look like a block page for every request: rest too.
+                        let blocked = comick_http_status(&e) == Some(403);
+                        was_403 = blocked;
+                        if (blocked && blocked_streak + 1 >= BLOCKED_STREAK_LIMIT)
+                            || comick_http_status(&e).is_some_and(|code| code >= 500)
+                        {
+                            down.push(service);
+                        }
                     }
                 }
                 Err(e) if is_transient(&e) && !is_refusal(&e) => {
                     tracing::warn!("{} status sync postponed: {}", service.label(), e);
                     report.failed += 1;
                     down.push(service);
+                    finished = false;
                     done = false;
                 }
                 // Refused for good (unknown anime and the like): kept here, not retried.
                 Err(e) => {
                     tracing::warn!("{} refused the status of anime {}: {}", service.label(), id, e);
                     report.skipped += 1;
+                }
+            }
+            if service == Service::Comick {
+                blocked_streak = if was_403 { blocked_streak + 1 } else { 0 };
+            }
+            if finished {
+                if let Err(e) = db::mark_status_service_done(ctx.pool, id, &status, service.key()).await {
+                    tracing::error!("could not note that {} has the status of anime {}: {}", service.label(), id, e);
                 }
             }
         }
@@ -1238,11 +1332,11 @@ pub struct SavedEntry {
 }
 
 /// Queues the episode count of an edit whose copy failed, so the next drain sends it. The queue
-/// never lowers: a count lower than a queued or remote one is lost (an edit to a lower count
-/// cannot be retried that way).
+/// replaces an older queued count (an edit may lower it); a remote count higher than this one is
+/// still never lowered by the push.
 async fn keep_count_for_later(ctx: &Context<'_>, service: Service, anilist_id: i32, progress: Option<i32>) {
     let Some(count) = progress.filter(|count| *count >= 1) else { return };
-    if let Err(e) = enqueue(ctx.pool, service, anilist_id, PendingKind::Progress, count).await {
+    if let Err(e) = replace_progress(ctx.pool, service, anilist_id, count).await {
         tracing::warn!("could not queue the {} episode count of anime {}: {}", service.label(), anilist_id, e);
     }
 }
@@ -1273,7 +1367,9 @@ pub async fn save_entry(
 
     // Serialised with the drain, so a drain that read an older status cannot push it after
     // this edit's mirrors and status row.
-    let _guard = DRAIN.lock().await;
+    let _guard = tokio::time::timeout(DRAIN_WAIT, DRAIN.lock())
+        .await
+        .map_err(|_| AppError::Other(SYNC_BUSY.to_string()))?;
     let entry = session::with_anilist(ctx, |token| {
         let status = status.clone();
         async move {

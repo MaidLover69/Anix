@@ -1104,6 +1104,11 @@ async fn migrate_watchlist_status(conn: &mut SqliteConnection) -> Result<(), App
             .execute(&mut *conn)
             .await?;
     }
+    if !columns.iter().any(|c| c == "sync_done") {
+        sqlx::query("ALTER TABLE watchlist ADD COLUMN sync_done TEXT NOT NULL DEFAULT ''")
+            .execute(&mut *conn)
+            .await?;
+    }
     if !columns.iter().any(|c| c == "sync_failed_since") {
         sqlx::query("ALTER TABLE watchlist ADD COLUMN sync_failed_since INTEGER")
             .execute(&mut *conn)
@@ -1198,7 +1203,7 @@ pub async fn set_watchlist_status(
         r#"
         INSERT INTO watchlist (anilist_id, title, cover, format, average_score, added_at, status, synced)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-        ON CONFLICT(anilist_id) DO UPDATE SET status = excluded.status, synced = excluded.synced, sync_attempts = 0, sync_failed_since = NULL
+        ON CONFLICT(anilist_id) DO UPDATE SET status = excluded.status, synced = excluded.synced, sync_attempts = 0, sync_failed_since = NULL, sync_done = ''
         "#,
     )
     .bind(anilist_id)
@@ -1238,12 +1243,41 @@ pub async fn take_remote_status(pool: &SqlitePool, anilist_id: i32, status: &str
 /// An explicit edit: the new status replaces whatever was waiting, `synced` says whether every
 /// connected list has it. Only anime already on the watchlist are changed.
 pub async fn replace_status(pool: &SqlitePool, anilist_id: i32, status: &str, synced: bool) -> Result<(), AppError> {
-    sqlx::query("UPDATE watchlist SET status = ?2, synced = ?3, sync_attempts = 0, sync_failed_since = NULL WHERE anilist_id = ?1")
+    sqlx::query("UPDATE watchlist SET status = ?2, synced = ?3, sync_attempts = 0, sync_failed_since = NULL, sync_done = '' WHERE anilist_id = ?1")
         .bind(anilist_id)
         .bind(status)
         .bind(synced as i64)
         .execute(pool)
         .await?;
+    Ok(())
+}
+
+/// The services (by key) that already took the waiting status of this anime.
+pub async fn status_done_services(pool: &SqlitePool, anilist_id: i32) -> Result<Vec<String>, AppError> {
+    let row = sqlx::query("SELECT sync_done FROM watchlist WHERE anilist_id = ?1")
+        .bind(anilist_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row
+        .map(|r| r.get::<String, _>("sync_done"))
+        .unwrap_or_default()
+        .split(',')
+        .filter(|key| !key.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// Notes that a service took the waiting status, unless the status changed meanwhile.
+pub async fn mark_status_service_done(pool: &SqlitePool, anilist_id: i32, status: &str, service: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE watchlist SET sync_done = CASE WHEN sync_done = '' THEN ?3 ELSE sync_done || ',' || ?3 END \
+         WHERE anilist_id = ?1 AND status = ?2 AND instr(',' || sync_done || ',', ',' || ?3 || ',') = 0",
+    )
+    .bind(anilist_id)
+    .bind(status)
+    .bind(service)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

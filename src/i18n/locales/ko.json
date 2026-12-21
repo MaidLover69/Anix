@@ -576,6 +576,7 @@
   "editListEntryModal.savesToAniListComick": "AniList와 Comick에 저장돼요.",
   "editListEntryModal.savesToAll": "AniList, MyAnimeList와 Comick에 저장돼요.",
   "editListEntryModal.savedMalNotComick": "AniList와 MyAnimeList에는 저장했지만 Comick에는 저장하지 못했어요",
+  "editListEntryModal.syncBusy": "동기화가 진행 중이에요. 잠시 후 다시 시도해 주세요.",
   "editListEntryModal.savedAll": "AniList, MyAnimeList와 Comick에 저장했어요",
   "editListEntryModal.savedAniListComick": "AniList와 Comick에 저장했어요",
   "editListEntryModal.comickReadOnly": "Comick을 다시 연결하고 목록 변경을 허용해 주세요.",

@@ -1610,16 +1610,16 @@ async fn pruning_runs_at_most_once_a_day() {
 #[derive(Clone, Copy)]
 struct Ext {
     name: &'static str,
-    /// Offers a dub; `false` with `dub_only` unset means subtitles only.
+    /// Offers a subtitled version.
+    sub: bool,
+    /// Offers a dub.
     dub: bool,
-    /// Its only version is the dub (no subtitled one).
-    dub_only: bool,
     has_sub: bool,
     has_dub: bool,
 }
 
 const fn sub_ext(name: &'static str, has_sub: bool) -> Ext {
-    Ext { name, dub: false, dub_only: false, has_sub, has_dub: false }
+    Ext { name, sub: true, dub: false, has_sub, has_dub: false }
 }
 
 /// An extension that answers after `delay_ms`.
@@ -1636,14 +1636,14 @@ impl anix_lib::providers::AnimeProvider for SlowExtension {
     }
 
     fn supports_dub(&self) -> bool {
-        self.ext.dub
+        self.ext.sub && self.ext.dub
     }
 
     fn languages(&self) -> Option<anix_lib::providers::languages::Languages> {
         let en = || vec!["en".to_string()];
         Some(anix_lib::providers::languages::Languages {
-            sub: if self.ext.dub_only { vec![] } else { en() },
-            dub: if self.ext.dub || self.ext.dub_only { en() } else { vec![] },
+            sub: if self.ext.sub { en() } else { vec![] },
+            dub: if self.ext.dub { en() } else { vec![] },
         })
     }
 
@@ -1759,14 +1759,15 @@ async fn a_track_whose_every_walk_was_cut_ends_quietly_but_closed() {
 
 #[tokio::test]
 async fn each_track_rotates_by_its_own_cut_checks() {
-    // Sub (the main track) has one extension, so its walks are never cut. The dub walks
-    // one, then two, then is cut; it only reaches the episode on "four" once its own rotation
-    // has moved on, which a rotation taken from the sub track (always 0) would never do.
+    // Sub (the main track) has one extension, so its walks are never cut. The dub reuses
+    // one's list from the sub walk, asks two and three, and is cut before four; it only
+    // reaches the episode on "four" once its own rotation has moved on, which a rotation
+    // taken from the sub track (always 0) would never do.
     let exts = [
-        Ext { name: "one", dub: true, dub_only: false, has_sub: false, has_dub: false },
-        Ext { name: "two", dub: false, dub_only: true, has_sub: false, has_dub: false },
-        Ext { name: "three", dub: false, dub_only: true, has_sub: false, has_dub: false },
-        Ext { name: "four", dub: false, dub_only: true, has_sub: false, has_dub: true },
+        Ext { name: "one", sub: true, dub: true, has_sub: false, has_dub: false },
+        Ext { name: "two", sub: false, dub: true, has_sub: false, has_dub: false },
+        Ext { name: "three", sub: false, dub: true, has_sub: false, has_dub: false },
+        Ext { name: "four", sub: false, dub: true, has_sub: false, has_dub: true },
     ];
     let run = run_checks(&exts, 100, 300).await;
     assert!(run.shown.contains(&found_body(&Category::Dub)), "dub found: {:?} after asking {:?}", run.shown, run.asked);
@@ -1789,6 +1790,12 @@ impl ReleaseProbe for RotationProbe {
 
 #[tokio::test]
 async fn a_track_with_no_cut_checks_walks_in_the_preferred_order_and_the_main_track_goes_first() {
+    for main_track in [Category::Sub, Category::Dub] {
+        uncut_checks_walk_plainly_main_track_first(main_track).await;
+    }
+}
+
+async fn uncut_checks_walk_plainly_main_track_first(main_track: Category) {
     english_ui();
     let pool = memory_db().await;
     let schedule = FakeSchedule::default();
@@ -1799,7 +1806,7 @@ async fn a_track_with_no_cut_checks_walks_in_the_preferred_order_and_the_main_tr
     let mut notifier = Notifier::load(&pool).await.unwrap();
     notifier.set_release_checks(Some(ReleaseChecks {
         probe: probe.clone(),
-        settings: CheckSettings::default(),
+        settings: CheckSettings { main_track: main_track.clone(), ..CheckSettings::default() },
         prefs: LanguagePrefs::default(),
     }));
     for step in 0..8 {
@@ -1808,7 +1815,7 @@ async fn a_track_with_no_cut_checks_walks_in_the_preferred_order_and_the_main_tr
     let calls = probe.calls.lock().unwrap().clone();
     assert!(calls.len() >= 6, "{:?}", calls);
     for tracks in &calls {
-        assert_eq!(tracks.first().map(|t| &t.0), Some(&Category::Sub), "the main track first: {:?}", tracks);
+        assert_eq!(tracks.first().map(|t| &t.0), Some(&main_track), "the main track first: {:?}", tracks);
         assert!(tracks.iter().all(|(_, rotate)| *rotate == 0), "no rotation without cuts: {:?}", tracks);
     }
 }

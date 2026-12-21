@@ -247,9 +247,9 @@ pub struct Hit {
 
 #[async_trait]
 pub trait ReleaseProbe: Send + Sync {
-    /// For each of `tracks`, the first extension that has `episode` of the anime. The first
-    /// extension of the order is always asked first; the walk over the others starts the given
-    /// rotation (per track) places in and wraps around. No new extension is asked once `deadline` has passed (the
+    /// For each of `tracks`, the first extension that has `episode` of the anime. Each track
+    /// walks the extensions in order, the first one always first, then the rest rotated by
+    /// that track's own cut count. No new extension is asked once `deadline` has passed (the
     /// first one per track always is, and one whose list is already known costs nothing); an
     /// extension already being asked is never cut short.
     async fn find(

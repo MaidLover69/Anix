@@ -1521,3 +1521,45 @@ async fn old_notified_episodes_are_pruned_and_recent_ones_kept() {
     assert!(recorded(&pool, SHOW_A, 3).await.is_some());
     assert!(display.shown().is_empty());
 }
+
+/// Takes longer than the step budget for show A, answers at once for the rest.
+struct SlowProbe {
+    asked: Mutex<Vec<i64>>,
+}
+
+#[async_trait]
+impl ReleaseProbe for SlowProbe {
+    async fn find(&self, bell: &Bell, _episode: i32, tracks: &[Category]) -> Vec<(Category, Option<Hit>)> {
+        self.asked.lock().unwrap().push(bell.media_id);
+        if bell.media_id == SHOW_A {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        }
+        tracks.iter().map(|t| (t.clone(), None)).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_slow_search_is_noted_and_does_not_starve_the_next_episode() {
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    let probe = Arc::new(SlowProbe { asked: Mutex::default() });
+    set_bell(&pool, SHOW_A, true, T - 5000).await;
+    set_bell(&pool, SHOW_B, true, T - 5000).await;
+    schedule.set(vec![airing(SHOW_A, 1, T - 1300), airing(SHOW_B, 1, T - 1200)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: probe.clone(),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+
+    notifier.set_probe_budget(std::time::Duration::from_millis(100));
+    notifier.step(&pool, &schedule, &display, true, T).await;
+    assert_eq!(*probe.asked.lock().unwrap(), vec![SHOW_A], "the slow search finished, then the budget was spent");
+    notifier.step(&pool, &schedule, &display, true, T + 30).await;
+    notifier.step(&pool, &schedule, &display, true, T + 60).await;
+
+    // A was noted as checked, so it is not asked again within the interval; B was asked once.
+    assert_eq!(*probe.asked.lock().unwrap(), vec![SHOW_A, SHOW_B]);
+}

@@ -236,7 +236,8 @@ only; add `--json` for machine-readable output. `anix --cli dev <command> --help
 - **Drive the real app:** `dev app start [--web-player] [--build <binary>]` starts WebKitWebDriver and Anix in the
   scratch profile (needs a display) and records the processes in `<profile>/dev-app.json`; then `dev app go <route>`,
   `eval '<js>'`, `invoke <command> '<json>'`, `shot <file.png>` (the page only: the embedded mpv picture is not in
-  it), and `dev app stop`, which stops only the recorded processes. One app per profile.
+  it), `player [state|play|pause|seek <s>]` (time, duration, paused and engine on the web player and on embedded
+  mpv alike), and `dev app stop`, which stops only the recorded processes. One app per profile.
 - Exit codes of `--cli`: 0 ok, 1 failed, 2 usage, 3 not found, 4 needs Verify, 5 no extension, 6 no player.
 - A `dev` command must never write outside a scratch profile, print a login, start network traffic in `selftest`
   without `--net`, or stop a process it did not start.

@@ -366,7 +366,7 @@ async fn drive(dir: &Path, command: AppCmd) -> Result<Value, String> {
 }
 
 /// The page script for `dev app player`. The player publishes `window.__anixMedia` (engine plus an
-/// element-like handle: the `<video>` or the embedded mpv stand-in) only under WebDriver, so one
+/// element-like handle: the `<video>` or the embedded mpv stand-in) only in an automation run (TAURI_WEBVIEW_AUTOMATION=true at launch), so one
 /// path serves both engines. `null` when no player is mounted.
 fn player_script(op: PlayerOp) -> String {
     let act = match op {
@@ -375,7 +375,8 @@ fn player_script(op: PlayerOp) -> String {
         PlayerOp::Pause => "m.pause();".to_string(),
         PlayerOp::Seek(ms) => format!("m.currentTime = {};", ms as f64 / 1000.0),
     };
-    // A short pause lets mpv's own report (or the element's event) land before the state is read.
+    // A short pause, then the handle's state as the page holds it: embedded mpv applies play, pause and seek
+    // optimistically, so this is the requested state until mpv's own report lands.
     format!(
         "var h = window.__anixMedia; if (!h) return null; var m = h.media; {act} \
          await new Promise(function (r) {{ setTimeout(r, 400); }}); \

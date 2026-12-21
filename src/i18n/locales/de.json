@@ -593,6 +593,7 @@
   "editListEntryModal.savedAniList": "In AniList gespeichert",
   "editListEntryModal.savedBoth": "In AniList und MyAnimeList gespeichert",
   "editListEntryModal.savedNotMal": "In AniList gespeichert, aber nicht in MyAnimeList",
+  "editListEntryModal.savedNotComick": "In AniList gespeichert, aber nicht in Comick",
   "editListEntryModal.savesToAniList": "Wird in AniList gespeichert.",
   "editListEntryModal.savesToBoth": "Wird in AniList und MyAnimeList gespeichert.",
   "editListEntryModal.saving": "Wird gespeichert…",

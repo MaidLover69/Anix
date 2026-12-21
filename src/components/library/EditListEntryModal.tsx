@@ -62,16 +62,24 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
       // The backend copied the new status to the watchlist row of this anime, if it has one.
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
       queryClient.invalidateQueries({ queryKey: ['listStatus', entry.id] });
+      const comickFailed = saved.comick.state === 'failed' || saved.comick.state === 'no_write_access';
       if (saved.mal.state === 'failed') {
         showToast({
           type: 'warning',
           title: t('editListEntryModal.savedNotMal'),
           message: saved.mal.message,
         });
-      } else {
+      } else if (!comickFailed) {
         showToast({
           type: 'success',
           title: saved.mal.state === 'saved' ? t('editListEntryModal.savedBoth') : t('editListEntryModal.savedAniList'),
+        });
+      }
+      if (comickFailed) {
+        showToast({
+          type: 'warning',
+          title: t('editListEntryModal.savedNotComick'),
+          message: saved.comick.state === 'failed' ? saved.comick.message : undefined,
         });
       }
       onClose();

@@ -593,6 +593,7 @@
   "editListEntryModal.savedAniList": "AniList में सेव हो गया",
   "editListEntryModal.savedBoth": "AniList और MyAnimeList में सेव हो गया",
   "editListEntryModal.savedNotMal": "AniList में सेव हो गया, लेकिन MyAnimeList में नहीं",
+  "editListEntryModal.savedNotComick": "AniList में सेव हो गया, लेकिन Comick में नहीं",
   "editListEntryModal.savesToAniList": "AniList में सेव होता है।",
   "editListEntryModal.savesToBoth": "AniList और MyAnimeList में सेव होता है।",
   "editListEntryModal.saving": "सेव हो रहा है…",

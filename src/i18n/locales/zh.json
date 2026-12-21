@@ -572,6 +572,7 @@
   "editListEntryModal.savedAniList": "已保存到 AniList",
   "editListEntryModal.savedBoth": "已保存到 AniList 和 MyAnimeList",
   "editListEntryModal.savedNotMal": "已保存到 AniList，但未保存到 MyAnimeList",
+  "editListEntryModal.savedNotComick": "已保存到 AniList，但未保存到 Comick",
   "editListEntryModal.savesToAniList": "将保存到 AniList。",
   "editListEntryModal.savesToBoth": "将保存到 AniList 和 MyAnimeList。",
   "editListEntryModal.saving": "正在保存…",

@@ -572,6 +572,7 @@
   "editListEntryModal.savedAniList": "AniList에 저장했어요",
   "editListEntryModal.savedBoth": "AniList와 MyAnimeList에 저장했어요",
   "editListEntryModal.savedNotMal": "AniList에는 저장했지만 MyAnimeList에는 저장하지 못했어요",
+  "editListEntryModal.savedNotComick": "AniList에는 저장했지만 Comick에는 저장하지 못했어요",
   "editListEntryModal.savesToAniList": "AniList에 저장돼요.",
   "editListEntryModal.savesToBoth": "AniList와 MyAnimeList에 저장돼요.",
   "editListEntryModal.saving": "저장하는 중…",

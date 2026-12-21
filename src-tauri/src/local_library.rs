@@ -842,8 +842,10 @@ pub async fn confirm_match(pool: &SqlitePool, key: &str, candidate: MatchCandida
             updated_at = excluded.updated_at,
             candidates_json = CASE
                 WHEN NOT json_valid(local_library_matches.candidates_json) THEN '[' || ?3 || ']'
-                WHEN EXISTS (SELECT 1 FROM json_each(local_library_matches.candidates_json)
-                             WHERE json_extract(value, '$.id') = ?2) THEN local_library_matches.candidates_json
+                WHEN json_type(local_library_matches.candidates_json) <> 'array' THEN '[' || ?3 || ']'
+                WHEN EXISTS (SELECT 1 FROM json_each(local_library_matches.candidates_json) WHERE type <> 'object') THEN '[' || ?3 || ']'
+                WHEN EXISTS (SELECT 1 FROM json_each(local_library_matches.candidates_json) AS e
+                             WHERE json_extract(local_library_matches.candidates_json, '$[' || e.key || '].id') = ?2) THEN local_library_matches.candidates_json
                 WHEN local_library_matches.candidates_json = '[]' THEN '[' || ?3 || ']'
                 ELSE '[' || ?3 || ',' || substr(local_library_matches.candidates_json, 2)
             END

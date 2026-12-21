@@ -290,7 +290,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const isMpv = engineKind === 'mpv';
   const [mpvMedia] = useState(() => (isMpv ? new MpvMedia(sendMpv) : null));
   if (mpvMedia) (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = mpvMedia as unknown as HTMLVideoElement;
-  // Only in a run started with TAURI_WEBVIEW_AUTOMATION=true (`anix dev app start`), where `navigator.webdriver` is set: one handle for both engines, the `<video>` or the stand-in.
+  // `anix dev app player`: one handle for both engines, the `<video>` or the stand-in. Needs
+  // TAURI_WEBVIEW_AUTOMATION=true at launch and a live WebDriver session (`navigator.webdriver`).
   useEffect(() => {
     if (!navigator.webdriver) return;
     const handle = { engine: engineKind, media: videoRef.current };

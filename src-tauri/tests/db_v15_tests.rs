@@ -41,6 +41,6 @@ async fn watched_list_and_unread_count_use_their_indexes() {
     let watched = plan(&pool, db::WATCHED_HISTORY_SQL).await;
     assert!(watched.contains("idx_history_completed"), "{watched}");
     assert!(!watched.contains("TEMP B-TREE"), "{watched}");
-    let unread = plan(&pool, "SELECT COUNT(*) FROM notices WHERE read = 0").await;
+    let unread = plan(&pool, anix_lib::notices::UNREAD_COUNT_SQL).await;
     assert!(unread.contains("idx_notices_unread"), "{unread}");
 }

@@ -4,6 +4,7 @@ import type { LibraryFile, LocalLibraryScan, SeriesMatch } from './useLocalLibra
 import { useDownloadDirectory } from './useDownloads';
 import { errorMessage } from '../components/ui/ErrorState';
 import { t } from '../i18n';
+import { mergeMatches } from '../lib/mergeMatches';
 
 export type LocalScanStatus = 'idle' | 'scanning' | 'done' | 'error';
 
@@ -102,11 +103,7 @@ export function useLocalScan({ active }: { active: boolean }): LocalScan {
 
   const setMatches = useCallback((found: SeriesMatch[]) => {
     if (!mountedRef.current || found.length === 0) return;
-    setMatchState((current) => {
-      const next = { ...current };
-      for (const match of found) next[match.key] = match;
-      return next;
-    });
+    setMatchState((current) => mergeMatches(current, found));
   }, []);
 
   const markLinked = useCallback((seriesKey: string, anilistId: number) => {

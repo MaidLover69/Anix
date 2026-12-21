@@ -166,6 +166,9 @@ pub struct SubtitleItem {
     pub language: String,
     pub format: String,
     pub is_default: Option<bool>,
+    /// A track stored inside the local video file (the web player's copy of it).
+    #[serde(default)]
+    pub embedded: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

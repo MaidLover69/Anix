@@ -124,6 +124,7 @@ impl AnimeProvider for Site {
                 language: label.to_string(),
                 format: "vtt".to_string(),
                 is_default: None,
+                embedded: false,
             })
             .collect();
         Ok(result)

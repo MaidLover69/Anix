@@ -194,6 +194,7 @@ export const Slider: React.FC<SliderProps> = ({
           />
         ))}
         <div
+          data-slider-thumb=""
           className={`absolute top-1/2 -ml-1.5 -mt-1.5 h-3 w-3 rounded-full bg-white shadow transition-transform duration-100 group-hover/slider:scale-125 group-focus-visible/slider:scale-125 ${
             dragging ? 'scale-125' : 'scale-75'
           }`}

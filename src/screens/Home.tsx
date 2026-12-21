@@ -41,7 +41,8 @@ export const Home: React.FC = () => {
         localHistory ?? data?.continue_watching ?? [],
         hidden,
         (id) => watchlist.find((w) => w.anilist_id === id)?.status ?? null,
-        isHistoryEntryFinished
+        isHistoryEntryFinished,
+        (id) => watchlist.find((w) => w.anilist_id === id)?.episodes ?? null
       ),
     [localHistory, data?.continue_watching, hidden, watchlist]
   );

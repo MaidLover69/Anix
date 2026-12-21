@@ -235,7 +235,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             // The chip is always black, so the saved state uses a fixed light colour in every theme.
             inWatchlist
               ? 'text-white'
-              : 'text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
+              : 'tv-reveal text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
           )}
         >
           <Bookmark aria-hidden="true" className={clsx('h-4 w-4', inWatchlist && 'fill-current')} />

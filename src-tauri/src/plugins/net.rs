@@ -122,6 +122,8 @@ pub enum NetNote {
     /// either, for this reason.
     SessionFailed(String),
     Unreachable(String),
+    /// A site answered 403 saying it refuses automated access; there is nothing to verify.
+    RefusedAutomation,
     Answered,
 }
 
@@ -245,6 +247,11 @@ impl NetContext {
                 "blocked by anti-bot check, and the in-app browser did not get through ({})",
                 reason
             )));
+        }
+        if recent.iter().any(|note| matches!(note, NetNote::RefusedAutomation)) {
+            return Some(AppError::Network(
+                "refused by the site (HTTP 403, automated access not allowed)".to_string(),
+            ));
         }
         if recent.iter().any(|note| matches!(note, NetNote::Blocked)) {
             return Some(AppError::CaptchaRequired);
@@ -502,6 +509,10 @@ impl NetContext {
                 .collect();
             let head = String::from_utf8_lossy(&response.body[..response.body.len().min(32 * 1024)]);
             if detect_barrier(response.meta.status, &lowered, &head).is_none() {
+                if web_session::is_automation_refusal(response.meta.status, &head) {
+                    self.note(NetNote::RefusedAutomation);
+                    return Ok(response);
+                }
                 self.note(NetNote::Answered);
                 if let Some(site) = site {
                     web_session::clear_plain_refusal(site);

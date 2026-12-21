@@ -792,10 +792,12 @@ impl anix_lib::release_check::ReleaseProbe for SubOnly {
         _bell: &Bell,
         _episode: i32,
         tracks: &[anix_lib::models::Category],
-    ) -> Vec<(anix_lib::models::Category, Option<anix_lib::release_check::Hit>)> {
+        _deadline: Option<std::time::Instant>,
+        _rotate: usize,
+    ) -> Vec<anix_lib::release_check::Searched> {
         use anix_lib::models::Category;
         let hit = anix_lib::release_check::Hit { provider: "site".into(), language: Some("en".into()) };
-        tracks.iter().map(|t| (t.clone(), (*t == Category::Sub).then(|| hit.clone()))).collect()
+        tracks.iter().map(|t| Searched::new(t.clone(), (*t == Category::Sub).then(|| hit.clone()))).collect()
     }
 }
 
@@ -1202,7 +1204,7 @@ async fn anilist_schedule_reports_rate_limits_and_failures() {
 
 use anix_lib::models::Category;
 use anix_lib::providers::languages::LanguagePrefs;
-use anix_lib::release_check::{CheckSettings, Hit, ReleaseChecks, ReleaseProbe};
+use anix_lib::release_check::{CheckSettings, Hit, ReleaseChecks, ReleaseProbe, Searched};
 use notifier::MarkedAirings;
 
 /// A MyAnimeList-only stand-in id.
@@ -1247,7 +1249,7 @@ struct FakeProbe {
 
 #[async_trait]
 impl ReleaseProbe for FakeProbe {
-    async fn find(&self, bell: &Bell, episode: i32, tracks: &[Category]) -> Vec<(Category, Option<Hit>)> {
+    async fn find(&self, bell: &Bell, episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
         tracks
             .iter()
             .map(|track| {
@@ -1256,7 +1258,7 @@ impl ReleaseProbe for FakeProbe {
                     Category::Sub => self.sub.lock().unwrap().clone(),
                     Category::Dub => self.dub.lock().unwrap().clone(),
                 };
-                (track.clone(), hit)
+                Searched::new(track.clone(), hit)
             })
             .collect()
     }
@@ -1456,4 +1458,225 @@ async fn drive_reads_the_state_again_after_letting_go_of_the_lock() {
     assert!(display.shown().is_empty());
     assert_eq!(probe.searches(Category::Sub), 0);
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Records which notifications were already on screen when an extension was asked.
+struct OrderProbe {
+    display: Arc<FakeDisplay>,
+    seen_at_probe: Mutex<Vec<Vec<String>>>,
+}
+
+#[async_trait]
+impl ReleaseProbe for OrderProbe {
+    async fn find(&self, _bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
+        let titles = self.display.shown().into_iter().map(|(title, _)| title).collect();
+        self.seen_at_probe.lock().unwrap().push(titles);
+        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_due_reminder_is_shown_before_the_extensions_are_asked() {
+    english_ui();
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = Arc::new(FakeDisplay::default());
+    let probe = Arc::new(OrderProbe { display: display.clone(), seen_at_probe: Mutex::default() });
+
+    // Show A aired 20 minutes ago (a check is due); show B airs in 5 minutes with a 10-minute reminder.
+    set_bell(&pool, SHOW_A, true, T - 5000).await;
+    set_bell(&pool, SHOW_B, true, T - 5000).await;
+    anix_lib::reminders::set_lead_minutes(&pool, SHOW_B, 10).await.unwrap();
+    schedule.set(vec![airing(SHOW_A, 1, T - 1200), airing(SHOW_B, 2, T + 300)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: probe.clone(),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+
+    notifier.step(&pool, &schedule, display.as_ref(), true, T).await;
+
+    let seen = probe.seen_at_probe.lock().unwrap().clone();
+    assert!(!seen.is_empty(), "the extensions were asked");
+    assert!(seen.iter().all(|titles| titles.contains(&format!("Show {}", SHOW_B))), "reminder first: {:?}", seen);
+    let reminders = display.shown().into_iter().filter(|(t, _)| *t == format!("Show {}", SHOW_B)).count();
+    assert_eq!(reminders, 1);
+}
+
+#[tokio::test]
+async fn old_notified_episodes_are_pruned_and_recent_ones_kept() {
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    set_bell(&pool, SHOW_A, true, T - 1000).await;
+    let day = 24 * HOUR;
+    db::record_notified_episode(&pool, SHOW_A, 1, T - 100 * day, T - 100 * day, true).await.unwrap();
+    db::record_notified_episode(&pool, SHOW_A, 2, T - 89 * day, T - 89 * day, true).await.unwrap();
+    db::record_notified_episode(&pool, SHOW_A, 3, T - day, T - day, true).await.unwrap();
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+
+    notifier.step(&pool, &schedule, &display, true, T).await;
+
+    assert_eq!(recorded(&pool, SHOW_A, 1).await, None);
+    assert!(recorded(&pool, SHOW_A, 2).await.is_some());
+    assert!(recorded(&pool, SHOW_A, 3).await.is_some());
+    assert!(display.shown().is_empty());
+}
+
+/// Takes longer than the step budget for show A, answers at once for the rest.
+struct SlowProbe {
+    asked: Mutex<Vec<i64>>,
+}
+
+#[async_trait]
+impl ReleaseProbe for SlowProbe {
+    async fn find(&self, bell: &Bell, _episode: i32, tracks: &[Category], _deadline: Option<std::time::Instant>, _rotate: usize) -> Vec<Searched> {
+        self.asked.lock().unwrap().push(bell.media_id);
+        if bell.media_id == SHOW_A {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        }
+        tracks.iter().map(|t| Searched::new(t.clone(), None)).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_slow_search_is_noted_and_does_not_starve_the_next_episode() {
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    let probe = Arc::new(SlowProbe { asked: Mutex::default() });
+    set_bell(&pool, SHOW_A, true, T - 5000).await;
+    set_bell(&pool, SHOW_B, true, T - 5000).await;
+    schedule.set(vec![airing(SHOW_A, 1, T - 1300), airing(SHOW_B, 1, T - 1200)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: probe.clone(),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+
+    notifier.set_probe_budget(std::time::Duration::from_millis(100));
+    notifier.step(&pool, &schedule, &display, true, T).await;
+    assert_eq!(*probe.asked.lock().unwrap(), vec![SHOW_A], "the slow search finished, then the budget was spent");
+    notifier.step(&pool, &schedule, &display, true, T + 30).await;
+    notifier.step(&pool, &schedule, &display, true, T + 60).await;
+
+    // A was noted as checked, so it is not asked again within the interval; B was asked once.
+    assert_eq!(*probe.asked.lock().unwrap(), vec![SHOW_A, SHOW_B]);
+}
+
+#[tokio::test]
+async fn a_budget_of_zero_still_asks_one_episode_per_step() {
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    let probe = Arc::new(SlowProbe { asked: Mutex::default() });
+    set_bell(&pool, SHOW_B, true, T - 5000).await;
+    set_bell(&pool, SHOW_A + 1, true, T - 5000).await;
+    schedule.set(vec![airing(SHOW_B, 1, T - 1300), airing(SHOW_A + 1, 1, T - 1200)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: probe.clone(),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+    notifier.set_probe_budget(std::time::Duration::ZERO);
+
+    notifier.step(&pool, &schedule, &display, true, T).await;
+
+    assert_eq!(probe.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn pruning_runs_at_most_once_a_day() {
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    set_bell(&pool, SHOW_A, true, T - 1000).await;
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.step(&pool, &schedule, &display, true, T).await;
+
+    let old = T - 100 * 24 * HOUR;
+    db::record_notified_episode(&pool, SHOW_A, 1, old, old, true).await.unwrap();
+    notifier.step(&pool, &schedule, &display, true, T + HOUR).await;
+    assert!(recorded(&pool, SHOW_A, 1).await.is_some(), "not pruned again within a day");
+
+    notifier.step(&pool, &schedule, &display, true, T + 25 * HOUR).await;
+    assert_eq!(recorded(&pool, SHOW_A, 1).await, None);
+}
+
+/// Extensions that each take 150 ms to answer: sub has `sub_has` per extension in order, the
+/// dub has none. Walks them like `find_first` (rotating start, no new one after the deadline).
+struct WalkProbe {
+    sub_has: Vec<bool>,
+    log: Mutex<Vec<(Category, usize, bool)>>,
+}
+
+#[async_trait]
+impl ReleaseProbe for WalkProbe {
+    async fn find(
+        &self,
+        _bell: &Bell,
+        _episode: i32,
+        tracks: &[Category],
+        deadline: Option<std::time::Instant>,
+        rotate: usize,
+    ) -> Vec<Searched> {
+        let mut out = Vec::new();
+        for track in tracks {
+            let has: Vec<bool> = if *track == Category::Sub { self.sub_has.clone() } else { vec![false] };
+            let mut hit = None;
+            let mut cut = false;
+            for n in 0..has.len() {
+                if n > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+                    cut = true;
+                    break;
+                }
+                let idx = (n + rotate) % has.len();
+                self.log.lock().unwrap().push((track.clone(), idx, deadline.is_some()));
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                if has[idx] {
+                    hit = Some(Hit { provider: "site".into(), language: Some("en".into()) });
+                    break;
+                }
+            }
+            out.push(Searched { track: track.clone(), hit, cut });
+        }
+        out
+    }
+}
+
+#[tokio::test]
+async fn a_cut_search_still_reaches_every_extension_and_the_main_track_goes_first() {
+    english_ui();
+    let pool = memory_db().await;
+    let schedule = FakeSchedule::default();
+    let display = FakeDisplay::default();
+    // Only the second sub extension has the episode; every answer takes longer than the budget.
+    let probe = Arc::new(WalkProbe { sub_has: vec![false, true, false], log: Mutex::default() });
+    let air = T - 1300;
+    set_bell(&pool, SHOW_A, true, T - 5000).await;
+    schedule.set(vec![airing(SHOW_A, 1, air)]);
+    let mut notifier = Notifier::load(&pool).await.unwrap();
+    notifier.set_release_checks(Some(ReleaseChecks {
+        probe: probe.clone(),
+        settings: CheckSettings::default(),
+        prefs: LanguagePrefs::default(),
+    }));
+    notifier.set_probe_budget(std::time::Duration::from_millis(100));
+
+    // The dub is listed first by the table, but the sub (the main track) is searched first.
+    for now in [T, T + 900, T + 1800, T + 4 * HOUR] {
+        notifier.step(&pool, &schedule, &display, true, now).await;
+    }
+
+    let log = probe.log.lock().unwrap().clone();
+    assert_eq!(log[0].0, Category::Sub, "main track first: {:?}", log);
+    assert!(log.iter().all(|(_, _, with_deadline)| *with_deadline), "the notifier passes a deadline");
+    let found = anix_lib::release_check::found_body(1, &Category::Sub, Some("en"));
+    let missing = anix_lib::release_check::missing_body(1, &Category::Sub, &LanguagePrefs::default());
+    let bodies: Vec<String> = display.shown().into_iter().map(|(_, body)| body).collect();
+    assert!(bodies.contains(&found), "found on the second sub extension: {:?}", bodies);
+    assert!(!bodies.contains(&missing), "no 'no source' note: {:?}", bodies);
 }

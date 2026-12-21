@@ -770,8 +770,14 @@ pub async fn load_matches(pool: &SqlitePool, keys: &[String]) -> Result<HashMap<
     Ok(found)
 }
 
-pub async fn save_match(pool: &SqlitePool, m: &SeriesMatch) -> Result<(), AppError> {
+/// Stores a match a search found, unless the user confirmed one for the series meanwhile.
+/// A confirmed match keeps its status and media; with `refresh_candidates` (a search the user
+/// asked for) only its candidate list is replaced by the fresh results. The guard is part of
+/// the write itself, so a confirmation that lands meanwhile is never overwritten.
+/// Returns what is stored afterwards.
+pub async fn save_found_match(pool: &SqlitePool, m: &SeriesMatch, refresh_candidates: bool) -> Result<SeriesMatch, AppError> {
     let media = m.media.as_ref().map(serde_json::to_string).transpose()?;
+    let candidates = serde_json::to_string(&m.candidates)?;
     sqlx::query(
         r#"
         INSERT INTO local_library_matches
@@ -783,52 +789,76 @@ pub async fn save_match(pool: &SqlitePool, m: &SeriesMatch) -> Result<(), AppErr
             media_json = excluded.media_json,
             candidates_json = excluded.candidates_json,
             updated_at = excluded.updated_at
+        WHERE local_library_matches.status <> 'confirmed'
         "#,
     )
     .bind(&m.key)
     .bind(status_text(m.status))
     .bind(m.media.as_ref().map(|c| c.id))
     .bind(media)
-    .bind(serde_json::to_string(&m.candidates)?)
+    .bind(&candidates)
     .bind(m.updated_at)
     .execute(pool)
     .await?;
-    Ok(())
-}
-
-/// Stores a match a search found, unless the user confirmed one for the series meanwhile.
-/// Returns the match that is stored afterwards (the confirmed one when it was kept).
-pub async fn save_found_match(pool: &SqlitePool, m: &SeriesMatch) -> Result<SeriesMatch, AppError> {
-    let confirmed: Option<String> =
-        sqlx::query_scalar("SELECT status FROM local_library_matches WHERE series_key = ?1").bind(&m.key).fetch_optional(pool).await?;
-    if confirmed.as_deref().map(status_from) == Some(MatchStatus::Confirmed) {
-        if let Some(kept) = load_matches(pool, std::slice::from_ref(&m.key)).await?.remove(&m.key) {
-            return Ok(kept);
-        }
+    if refresh_candidates {
+        // The fresh list, with the confirmed pick put first when the search did not return it.
+        sqlx::query(
+            r#"
+            UPDATE local_library_matches SET candidates_json = CASE
+                WHEN media_json IS NULL OR NOT json_valid(media_json)
+                     OR EXISTS (SELECT 1 FROM json_each(?2) WHERE json_extract(value, '$.id') = anilist_id)
+                    THEN ?2
+                WHEN ?2 = '[]' THEN '[' || media_json || ']'
+                ELSE '[' || media_json || ',' || substr(?2, 2)
+            END
+            WHERE series_key = ?1 AND status = 'confirmed'
+            "#,
+        )
+        .bind(&m.key)
+        .bind(&candidates)
+        .execute(pool)
+        .await?;
     }
-    save_match(pool, m).await?;
-    Ok(m.clone())
+    load_matches(pool, std::slice::from_ref(&m.key))
+        .await?
+        .remove(&m.key)
+        .ok_or_else(|| AppError::Other("the match was not stored".into()))
 }
 
-/// Stores `candidate` as the user's choice for the series, keeping cached search results.
+/// Stores `candidate` as the user's choice for the series, keeping cached search results (the
+/// choice is added to them when missing). One statement, so a refresh meanwhile is not lost.
 pub async fn confirm_match(pool: &SqlitePool, key: &str, candidate: MatchCandidate) -> Result<SeriesMatch, AppError> {
-    let mut candidates = load_matches(pool, &[key.to_string()])
+    // The candidate JSON is spliced into the stored list as text, so the list stays one statement.
+    let candidate_json = serde_json::to_string(&candidate)?;
+    sqlx::query(
+        r#"
+        INSERT INTO local_library_matches
+            (series_key, status, anilist_id, media_json, candidates_json, updated_at)
+        VALUES (?1, 'confirmed', ?2, ?3, '[' || ?3 || ']', ?4)
+        ON CONFLICT(series_key) DO UPDATE SET
+            status = 'confirmed',
+            anilist_id = excluded.anilist_id,
+            media_json = excluded.media_json,
+            updated_at = excluded.updated_at,
+            candidates_json = CASE
+                WHEN NOT json_valid(local_library_matches.candidates_json) THEN '[' || ?3 || ']'
+                WHEN EXISTS (SELECT 1 FROM json_each(local_library_matches.candidates_json)
+                             WHERE json_extract(value, '$.id') = ?2) THEN local_library_matches.candidates_json
+                WHEN local_library_matches.candidates_json = '[]' THEN '[' || ?3 || ']'
+                ELSE '[' || ?3 || ',' || substr(local_library_matches.candidates_json, 2)
+            END
+        "#,
+    )
+    .bind(key)
+    .bind(candidate.id)
+    .bind(&candidate_json)
+    .bind(current_unix_millis())
+    .execute(pool)
+    .await?;
+    load_matches(pool, &[key.to_string()])
         .await?
         .remove(key)
-        .map(|m| m.candidates)
-        .unwrap_or_default();
-    if !candidates.iter().any(|c| c.id == candidate.id) {
-        candidates.insert(0, candidate.clone());
-    }
-    let m = SeriesMatch {
-        key: key.to_string(),
-        status: MatchStatus::Confirmed,
-        media: Some(candidate),
-        candidates,
-        updated_at: current_unix_millis(),
-    };
-    save_match(pool, &m).await?;
-    Ok(m)
+        .ok_or_else(|| AppError::Other("the match was not stored".into()))
 }
 
 /// Every file linked under "Your files", by path, with its title.

@@ -114,6 +114,8 @@ impl UpstreamParams {
                 set(&name, value);
             }
         }
+        // An empty Origin from the extension means "send none" (a Referer alone is enough).
+        headers.retain(|(n, v)| !(n.eq_ignore_ascii_case("origin") && v.is_empty()));
         headers
     }
 }
@@ -685,6 +687,15 @@ pub fn decode_subtitle_text(bytes: Vec<u8>) -> String {
 fn handle_local_subtitle(request: Request, key: &str, raw: bool) {
     use crate::local_media::{playable_path, PlayableKind};
 
+    if let Some((video, index)) = crate::local_media::embedded_subtitle_source(key) {
+        if *request.method() == Method::Head {
+            return respond_bytes(request, 200, "text/vtt; charset=utf-8", Vec::new());
+        }
+        return match crate::local_media::embedded_subtitle_vtt(key, &video, index) {
+            Ok(vtt) => respond_bytes(request, 200, "text/vtt; charset=utf-8", vtt.into_bytes()),
+            Err(message) => respond_text(request, 404, &message),
+        };
+    }
     let Some(path) = playable_path(PlayableKind::Subtitle, key) else {
         return respond_text(request, 404, "Not found");
     };

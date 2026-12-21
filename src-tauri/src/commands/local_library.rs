@@ -207,11 +207,8 @@ pub async fn match_local_series(
                 lists.reverse();
                 let candidates: Vec<MatchCandidate> = lists.into_iter().flatten().collect();
                 let m = match_from_candidates(request, candidates, current_unix_millis());
-                let stored = if force {
-                    local_library::save_match(&state.pool, &m).await.map(|()| m)
-                } else {
-                    local_library::save_found_match(&state.pool, &m).await
-                };
+                // A search never replaces the user's confirmed choice; a forced one only refreshes its candidates.
+                let stored = local_library::save_found_match(&state.pool, &m, force).await;
                 batch.matches.push(stored.map_err(|e| e.to_string())?);
             }
         }

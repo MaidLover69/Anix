@@ -683,6 +683,12 @@ pub fn request_headers(source: &DownloadSource) -> RequestHeaders {
     let mut headers: Vec<(String, String)> = Vec::new();
 
     let referer = source.referer.as_deref().map(clean_header_value).filter(|v| !v.is_empty());
+    // An empty Origin, given directly or as a custom header, means "send none".
+    let no_origin = source.origin.as_deref().is_some_and(|v| clean_header_value(v).is_empty())
+        || source
+            .headers
+            .iter()
+            .any(|(n, v)| n.trim().eq_ignore_ascii_case("origin") && clean_header_value(v).is_empty());
     let origin = source
         .origin
         .as_deref()
@@ -692,7 +698,8 @@ pub fn request_headers(source: &DownloadSource) -> RequestHeaders {
             let parsed = reqwest::Url::parse(referer.as_deref()?).ok()?;
             let origin = parsed.origin();
             origin.is_tuple().then(|| origin.ascii_serialization())
-        });
+        })
+        .filter(|_| !no_origin);
 
     if let Some(referer) = referer {
         headers.push(("Referer".to_string(), referer));
@@ -2774,6 +2781,11 @@ async fn run_queue(pool: SqlitePool, lookup: LookupFn, place: Place, allowed: fn
         // A command-line run that died while this app runs: its rows are the queue's again.
         if let Err(e) = release_dead_owners(&pool).await {
             warn!("Could not check for downloads left by a command-line run: {}", e);
+        }
+        // Paused while the checks above ran: claim nothing.
+        if queue_paused() {
+            drop(permit);
+            continue;
         }
         match db::claim_next_queued_download(&pool).await {
             Ok(Some(record)) => start_try(pool.clone(), record, &lookup, place.clone(), permit),

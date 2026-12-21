@@ -6,6 +6,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { markParts } from '../../lib/textMarks';
 import { t } from '../../i18n';
 import { Meme, useHighModule, useMemeText, type MemeSpot } from '../meme/Meme';
+import { ResetSection } from './ResetSection';
 import '../../theme/settings.css';
 
 /**
@@ -267,6 +268,7 @@ export const Section: React.FC<{
         )}
       >
         <SectionMatchContext.Provider value={titleMatches}>{children}</SectionMatchContext.Provider>
+        {id && !view.query && <ResetSection id={id} title={title} />}
       </div>
     </section>
   );

@@ -1,13 +1,13 @@
 /**
  * Interface text. `t('key', { name })` gives the text in the active language, falling back to
- * English (`locales/en.json`, the source) for anything a catalog lacks. Catalogs other than
- * English load on demand. Changing the language re-mounts the app (App.tsx keys it on
+ * English (`locales/en.json`, the source) for anything a catalog lacks. Every catalog, English
+ * included, loads on demand (`initI18n` before the first render). Changing the language re-mounts the app (App.tsx keys it on
  * `useLocale()`), so `t()` may be called anywhere at render time — but never at module load,
  * where it would keep the language of the first import.
  */
 /// <reference types="vite/client" />
 import React, { useSyncExternalStore } from 'react';
-import en from './locales/en.json';
+import type en from './locales/en.json';
 import {
   type AppLanguage,
   type Catalog,
@@ -24,7 +24,35 @@ export { APP_LANGUAGES, SYSTEM_LANGUAGE, isAppLanguage, resolveLanguage, type Ap
 
 export type TKey = keyof typeof en & string;
 
-const english = en as Catalog;
+// English is the fallback for every language, but a chunk of its own: setLanguage() loads it before
+// the first render (main.tsx awaits initI18n), so t() never runs without it.
+let english: Catalog = {};
+let englishLoad: Promise<void> | null = null;
+function loadEnglish(): Promise<void> {
+  englishLoad ??= import('./locales/en.json').then(
+    (m) => {
+      english = m.default as Catalog;
+      if (current === 'en') catalog = english;
+    },
+    (err) => {
+      englishLoad = null; // the next setLanguage() tries again
+      console.warn('[i18n] could not load the English catalog', err);
+    }
+  );
+  return englishLoad;
+}
+
+/** The catalog for a code; English (whatever has loaded) when it is missing or fails to load. */
+async function loadCatalog(code: AppLanguage): Promise<Catalog> {
+  const load = code === 'en' ? undefined : loaders[`./locales/${code}.json`];
+  if (!load) return english;
+  try {
+    return (await load()).default;
+  } catch (err) {
+    console.warn(`[i18n] could not load the ${code} catalog; English is shown`, err);
+    return english;
+  }
+}
 const loaders = import.meta.glob<{ default: Catalog }>(['./locales/*.json', '!./locales/en.json']);
 
 /** Remembers the `app_language` setting so the next start renders in it from the first frame. */
@@ -118,15 +146,7 @@ let target: AppLanguage | null = null;
 export async function setLanguage(code: AppLanguage): Promise<void> {
   const ticket = ++loading;
   target = code;
-  let next = english;
-  if (code !== 'en') {
-    const load = loaders[`./locales/${code}.json`];
-    try {
-      next = load ? (await load()).default : english;
-    } catch (err) {
-      console.warn(`[i18n] could not load the ${code} catalog; English is shown`, err);
-    }
-  }
+  const [, next] = await Promise.all([loadEnglish(), loadCatalog(code)]);
   // A later choice was made while this catalog loaded.
   if (ticket !== loading) return;
   current = code;
@@ -143,7 +163,8 @@ export function applyLanguageSetting(setting: unknown): Promise<void> {
   const value = isAppLanguage(setting) ? setting : 'system';
   rememberSetting(value);
   const code = resolveLanguage(value, systemLanguages());
-  return code === target ? Promise.resolve() : setLanguage(code);
+  // An empty English catalog means its load failed: go through setLanguage to retry it.
+  return code === target && englishLoad ? Promise.resolve() : setLanguage(code);
 }
 
 /** The language "Use system language" stands for right now. */

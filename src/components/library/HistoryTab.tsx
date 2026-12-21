@@ -1,8 +1,9 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router';
-import { Compass, History, Play } from 'lucide-react';
+import { BrowseAnimeButton } from './BrowseAnimeButton';
+import { Link } from 'react-router';
+import { History, Play } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Button, EmptyState, ErrorState, Spinner } from '../ui';
+import { EmptyState, ErrorState, Spinner } from '../ui';
 import type { HistoryEntry } from '../../types';
 import { isHistoryEntryFinished, watchPath } from '../../hooks/watchProgress';
 import { useMemeLevel, usePlayful } from '../../hooks/useSettings';
@@ -19,7 +20,6 @@ interface HistoryTabProps {
 export const HistoryTab: React.FC<HistoryTabProps> = ({ query }) => {
   const playful = usePlayful();
   const high = useMemeLevel() === 'high';
-  const navigate = useNavigate();
   const history = query.data ?? [];
   // The whole history can be long; render it in steps like the other Library lists.
   const list = useProgressiveList(history);
@@ -54,12 +54,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ query }) => {
         }
         mood="sleepy"
         kaomoji="(-.-)"
-        action={
-          <Button variant="primary" onClick={() => navigate('/discover')}>
-            <Compass className="h-4 w-4" aria-hidden="true" />
-            {t('historyTab.browseAnime')}
-          </Button>
-        }
+        action={<BrowseAnimeButton />}
       />
     );
   }

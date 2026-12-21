@@ -45,6 +45,21 @@ export const GLOBAL_ACTIONS: readonly ShortcutAction[] = [
   g('app.close', 'Escape', 'hotkeyCheatSheet.closeDialog', { fixed: true }),
 ];
 
+/**
+ * TV mode's keys (lib/tvNavigation.ts). Not changeable and only in force while TV mode is on, so
+ * they are kept out of the lists above: arrows move the focus where Tab order is not enough, Esc
+ * (or a remote's Back) goes back, and Enter on the video shows the player's controls. Their labels
+ * are never shown (no cheat sheet or Settings row lists them), so they reuse existing strings.
+ */
+export const TV_ACTIONS: readonly ShortcutAction[] = [
+  g('tv.up', 'ArrowUp', 'tvMode.setting'),
+  g('tv.down', 'ArrowDown', 'tvMode.setting'),
+  g('tv.left', 'ArrowLeft', 'tvMode.setting'),
+  g('tv.right', 'ArrowRight', 'tvMode.setting'),
+  g('tv.back', 'Escape', 'nav.back', { extra: 'BrowserBack' }),
+  g('tv.controls', 'Enter', 'tvMode.setting'),
+];
+
 export interface KeyLike {
   key: string;
   /** The physical key (`Digit1`), for keys whose character depends on the layout. */

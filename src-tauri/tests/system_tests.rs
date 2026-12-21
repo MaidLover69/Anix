@@ -696,6 +696,21 @@ fn a_restart_drops_the_minimised_background_and_link_arguments_but_keeps_other_f
 }
 
 #[test]
+fn the_tv_flag_asks_for_tv_mode_and_survives_a_restart() {
+    use anix_lib::system::{restart_args, tv_mode_asked, TV_ARG};
+    use std::ffi::OsString;
+    assert_eq!(TV_ARG, "--tv");
+    assert!(tv_mode_asked(&["/opt/Anix.AppImage", "--web-player", "--tv"]));
+    assert!(!tv_mode_asked(&["/opt/Anix.AppImage", "--web-player"]), "no flag: the setting decides");
+    assert!(!tv_mode_asked(&["--tv"]), "argv[0] is the program, never a flag");
+    assert!(!tv_mode_asked(&["/opt/Anix.AppImage", "--tv=off", "--TV", "anix://anime/1"]), "only the exact flag counts");
+    assert!(!tv_mode_asked::<&str>(&[]));
+    let args: Vec<OsString> = ["/opt/Anix.AppImage", "--tv", "--minimized"].iter().map(OsString::from).collect();
+    let restarted = restart_args(&args);
+    assert!(tv_mode_asked(&restarted), "a restart (a setting that needs one) stays in TV mode");
+}
+
+#[test]
 fn a_restart_keeps_the_program_name_even_when_it_looks_like_a_flag() {
     use std::ffi::OsString;
     let args = vec![OsString::from("--minimized")];

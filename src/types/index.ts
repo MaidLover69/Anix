@@ -220,6 +220,8 @@ export interface SubtitleItem {
   language: string;
   format: string;
   is_default?: boolean | null;
+  /** A track stored inside the local video file; embedded mpv shows the file's own copy instead. */
+  embedded?: boolean;
 }
 
 export interface SkipTimes {
@@ -558,6 +560,8 @@ export interface AppSettings {
   shortcuts?: Record<string, string | null>;
   /** UI zoom in percent, 80 to 150 (Ctrl+= / Ctrl+-, Settings › Appearance). */
   ui_zoom?: number;
+  /** Settings › Appearance › TV mode: a bigger UI and arrow-key movement (`--tv` turns it on for one start). */
+  tv_mode?: boolean;
   /** Settings › System: the screen Anix opens on start. Unknown values mean Home. */
   start_page?: 'home' | 'last_session';
   /** Settings › Player: keep playing in a corner of the window when leaving the player (default on). */
@@ -698,10 +702,16 @@ export type MalMirror =
   | { state: 'not_connected' | 'no_mal_id' | 'saved' }
   | { state: 'failed'; message: string };
 
+/** What happened to the Comick copy of an entry saved from the AniList tab. */
+export type ComickMirror =
+  | { state: 'not_connected' | 'no_write_access' | 'no_title' | 'saved' }
+  | { state: 'failed'; message: string };
+
 /** `save_anilist_entry` result. */
 export interface SavedListEntry {
   entry: MediaListEntry;
   mal: MalMirror;
+  comick: ComickMirror;
 }
 
 export interface AnimeThemeEntry {

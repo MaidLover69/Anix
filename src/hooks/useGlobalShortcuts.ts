@@ -5,8 +5,10 @@ import { useUIStore } from '../stores/uiStore';
 import { activeOverrides, resolveGlobalKey } from '../lib/shortcuts';
 import { closeTab, cycleTab, goBack, goForward, openTab, tabByKey, useTabsStore } from '../stores/tabsStore';
 import { linkTabTarget, mouseNavDecision } from '../lib/tabs';
-import { parseZoom, stepZoom, maxZoomFor, effectiveZoom, DEFAULT_ZOOM } from '../lib/zoom';
-import { applyZoom } from '../lib/zoomApply';
+import { parseZoom, stepZoom, maxZoomNow, effectiveZoom, DEFAULT_ZOOM } from '../lib/zoom';
+import { applyZoom, storedZoom } from '../lib/zoomApply';
+import { tvZoomFor } from '../lib/tvMode';
+import { useTvMode, useTvModeSync } from './useTvMode';
 
 const ZOOM_SAVE_DELAY_MS = 400;
 
@@ -19,19 +21,25 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function useGlobalShortcuts(): void {
   const settings = useSettings().data;
   const zoom = parseZoom(settings?.ui_zoom);
+  const tv = useTvMode();
+  // Settings alone decide, as before TV mode; a later `--tv` from the start flags re-runs the zoom effect.
   const loaded = settings !== undefined;
   const save = useSaveSettings();
-  const latest = useRef({ zoom, save });
-  latest.current = { zoom, save };
+  const latest = useRef({ zoom, save, tv: tv.on });
+  latest.current = { zoom, save, tv: tv.on };
+  useTvModeSync(tv.on);
 
   // `applied` is what the webview shows now; at 100 % the window is `innerWidth` wide, so the width at any zoom follows from it.
-  const applied = useRef(DEFAULT_ZOOM);
-  const maxNow = () => maxZoomFor((window.innerWidth * applied.current) / 100);
+  const applied = useRef(storedZoom()); // the bootstrap already applied the remembered copy
+  const maxNow = () => maxZoomNow(window.innerWidth, applied.current);
+  // TV mode zooms as far as the window allows (lib/tvMode.ts); the saved zoom comes back when it ends.
+  // innerWidth/innerHeight drop the fraction (960 px at 90 % reads 1066 = 959.4 px), so add the lost CSS pixel back.
+  const tvZoomNow = () => tvZoomFor(((window.innerWidth + 1) * applied.current) / 100, ((window.innerHeight + 1) * applied.current) / 100);
   const show = (saved: number, force = false) => {
-    const shown = effectiveZoom(saved, maxNow());
+    const shown = latest.current.tv ? tvZoomNow() : effectiveZoom(saved, maxNow());
     if (shown === applied.current && !force) return;
     applied.current = shown;
-    applyZoom(shown);
+    applyZoom(shown, !latest.current.tv); // TV mode's zoom is never remembered for the next start
   };
 
   // The saved zoom is the one in force (the bootstrap applied the remembered copy before the first paint),
@@ -42,7 +50,7 @@ export function useGlobalShortcuts(): void {
     const onResize = () => show(latest.current.zoom);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [loaded, zoom]);
+  }, [loaded, zoom, tv.on]);
 
   useEffect(() => {
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -61,6 +69,7 @@ export function useGlobalShortcuts(): void {
       saveTimer = setTimeout(flush, ZOOM_SAVE_DELAY_MS);
     };
     const run = (id: string, ui = useUIStore.getState()): boolean => {
+      if (id.startsWith('zoom.') && latest.current.tv) return true; // TV mode sets the zoom itself
       switch (id) {
         case 'app.palette':
           // Another dialog is in front: do not stack the palette on top of it.

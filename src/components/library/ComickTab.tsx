@@ -11,6 +11,7 @@ import type { ComickLibraryEntry } from '../../types';
 import { CoverThumb } from './CoverThumb';
 import { PosterGrid, PosterGridSkeleton, ShowMore } from './PosterGrid';
 import { t } from '../../i18n';
+import { BrowseAnimeButton } from './BrowseAnimeButton';
 
 /** Comick's status numbers, in the order of the AniList tab. Labels are getters so they follow the interface language. */
 const COMICK_STATUSES: { value: string; label: string }[] = [
@@ -94,6 +95,7 @@ export const ComickTab: React.FC = () => {
           icon={<ListChecks className="w-8 h-8" aria-hidden="true" />}
           title={t('comickTab.emptyTitle', { status: statusLabel })}
           description={t('comickTab.emptyHint')}
+          action={<BrowseAnimeButton />}
         />
       ) : (
         <ComickEntries key={status} entries={entries} />

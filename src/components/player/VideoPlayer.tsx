@@ -290,6 +290,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const isMpv = engineKind === 'mpv';
   const [mpvMedia] = useState(() => (isMpv ? new MpvMedia(sendMpv) : null));
   if (mpvMedia) (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = mpvMedia as unknown as HTMLVideoElement;
+  // `anix dev app player`: one handle for both engines, the `<video>` or the stand-in. Needs
+  // TAURI_WEBVIEW_AUTOMATION=true at launch and a live WebDriver session (`navigator.webdriver`).
+  useEffect(() => {
+    if (!navigator.webdriver) return;
+    const handle = { engine: engineKind, media: videoRef.current };
+    (window as unknown as { __anixMedia?: unknown }).__anixMedia = handle;
+    return () => {
+      const w = window as unknown as { __anixMedia?: unknown };
+      if (w.__anixMedia === handle) delete w.__anixMedia;
+    };
+  }, [engineKind]);
   const noElementRef = useRef<HTMLVideoElement>(null);
   const elementRef = isMpv ? noElementRef : videoRef;
   const regionRef = useRef<HTMLDivElement>(null);
@@ -376,6 +387,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     : t('party.chipGuest');
 
   const subtitleFontSize = usePlayerStore((s) => s.subtitleFontSize);
+  const liveVolume = usePlayerStore((s) => s.volume);
   const subtitleRaise = usePlayerStore((s) => s.subtitleRaise);
   const subtitleColor = usePlayerStore((s) => s.subtitleColor);
   const subtitleBackgroundOn = usePlayerStore((s) => s.subtitleBackgroundOn);
@@ -449,6 +461,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // Per-show choices, and "rewind shows subtitles" (a short jump back shows them for 10 s).
   const episodeLoad = `${anilistId}:${episodeNumber}:${loadKey}`;
   const setRateRef = useRef<(rate: number) => void>(() => {});
+  const setVolumeRef = useRef<(level: number, keepMute?: boolean) => void>(() => {});
   const showChoices = useShowChoices({
     anilistId,
     category,
@@ -464,6 +477,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setDelayMs: (delayMs) => usePlayerStore.getState().setSubtitleDelayMs(delayMs),
     // A guest's speed is the host's.
     setSpeed: (rate) => !guest && setRateRef.current(rate),
+    volume: liveVolume,
+    subtitleSize: subtitleFontSize,
+    // Restoring a saved level must not unmute a muted player.
+    setVolume: (level) => {
+      setVolumeRef.current(level, true);
+    },
+    guest,
   });
   const wantedSubtitle = defaultSubtitleIndex(allSubtitles, languagePrefs.sub);
   const rewindOn = usePlayerStore((s) => s.rewindSubtitles);
@@ -651,7 +671,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   );
 
   // Volume and mute are written to the element only; the UI follows its `volumechange`.
-  const setVolume = useCallback((volume: number) => {
+  const setVolume = useCallback((volume: number, keepMute = false) => {
     const video = videoRef.current;
     if (!video) return;
     // The level goes up to 130 %. An element takes at most 1 (the rest is a Web Audio gain), so the
@@ -659,8 +679,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const next = clampLevel(Math.round(volume * 100) / 100);
     usePlayerStore.getState().setVolume(next, video.muted);
     video.volume = isMpv ? next : elementVolume(next);
-    if (next > 0 && video.muted) video.muted = false;
+    if (next > 0 && video.muted && !keepMute) video.muted = false;
   }, [isMpv]);
+  setVolumeRef.current = setVolume;
 
   const volumeBy = useCallback(
     (delta: number) => {
@@ -1525,7 +1546,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           transform: ${extras.cueStyle};
         }
         .anilili-video.anilili-chrome-visible::-webkit-media-text-track-container {
-          height: calc(100% - max(${subtitleRaise}%, 80px)) !important;
+          height: calc(100% - max(${subtitleRaise}%, var(--chrome-cue-lift, 80px))) !important;
         }
       `}</style>
 
@@ -1775,7 +1796,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             locked={guest}
             volume={volumeLevel}
             muted={media.muted}
-            onVolumeChange={setVolume}
+            onVolumeChange={(level) => setVolume(level)}
             onToggleMute={toggleMute}
             subtitlesOn={subtitles.selectedId !== SUBTITLES_OFF}
             onOpenSubtitles={() => setSubtitleSettingsOpen(true)}

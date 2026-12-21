@@ -38,11 +38,21 @@ export function watchPathOf(pathname: string, search: string): string | null {
   return match && parseAnimeId(match[1]) !== null ? path + search : null;
 }
 
+/**
+ * Whether a router move opened a new page. A PUSH did; so did a hash set by hand (`dev app go`, a typed
+ * address): it arrives as POP on an entry with the placeholder key "default", which is never one of the
+ * session's own entries while docked (it replaces its entries, and a replace gives them a fresh key). In the
+ * corner the session does not touch the tab's entries, so a webview-level POP to such an entry also starts a
+ * new player. Without this, a hand-set hash to an episode the session had moved on from showed the
+ * episode it plays now.
+ */
+export const isNewPage = (navigationType: string, key: string): boolean => navigationType === 'PUSH' || key === 'default';
+
 const pathnameOf = (path: string): string => path.split('?')[0];
 
 /**
  * Tells one router move from the next. The key alone is not enough: hash history gives every
- * entry without history state (the first page after a load, a hash set by hand or a deep link)
+ * entry without history state (the first page after a load or a hash set by hand)
  * the same key, "default".
  */
 export const routeMark = (key: string, pathname: string, search: string): string => `${key}|${pathname}${search}`;

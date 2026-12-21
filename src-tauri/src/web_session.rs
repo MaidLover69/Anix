@@ -384,6 +384,10 @@ const BLOCK_MARKERS: [&str; 4] = [
     "error code: 1020",
 ];
 
+/// Markers of a check page that is safe to trust on a 200: ordinary pages that merely load the
+/// protection's scripts (`challenge-platform`, `cf-turnstile`) do not have them.
+const STATUS_200_CHALLENGE_MARKERS: [&str; 3] = ["<title>Just a moment", "<title>Checking your browser", "_cf_chl_opt"];
+
 const CHALLENGE_MARKERS: [&str; 7] = [
     "Just a moment",
     "_cf_chl_opt",
@@ -418,10 +422,17 @@ pub fn detect_barrier(status: u16, headers: &HashMap<String, String>, body: &str
     if mitigated {
         return Some(Barrier::Challenge);
     }
+    let head = head_of(body, BARRIER_SCAN_BYTES);
+    // Some sites send their check page with 200; only markers a normal page never carries count.
+    if status == 200 {
+        return STATUS_200_CHALLENGE_MARKERS
+            .iter()
+            .any(|marker| head.contains(marker))
+            .then_some(Barrier::Challenge);
+    }
     if !matches!(status, 403 | 503) {
         return None;
     }
-    let head = head_of(body, BARRIER_SCAN_BYTES);
     // The block page loads the challenge scripts too, so it is looked for first.
     if BLOCK_MARKERS.iter().any(|marker| head.contains(marker)) {
         Some(Barrier::Block)
@@ -430,6 +441,18 @@ pub fn detect_barrier(status: u16, headers: &HashMap<String, String>, body: &str
     } else {
         None
     }
+}
+
+/// A 403 whose JSON body says the site refuses automated access. Nothing to pass, so it is no
+/// `Barrier`: the request is reported as refused, not offered for verification.
+pub fn is_automation_refusal(status: u16, body: &str) -> bool {
+    let head = head_of(body, BARRIER_SCAN_BYTES).trim_start();
+    if status != 403 || !head.starts_with('{') {
+        return false;
+    }
+    let lower = head.to_ascii_lowercase();
+    lower.contains("api_abuse")
+        || (lower.contains("automated") && ["denied", "refused", "blocked", "forbidden"].iter().any(|w| lower.contains(w)))
 }
 
 /// What marks the document a window shows as a check or block page. A document has no status

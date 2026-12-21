@@ -7,8 +7,20 @@ const saved = new Map<number, string>();
 
 export const rememberFilters = (tabId: number, search: string): void => void saved.set(tabId, search);
 
-/** The search string to restore for a tab that opened Discover with none, or null. */
-export function filtersToRestore(tabId: number, current: string): string | null {
-  const last = saved.get(tabId);
-  return !current && last ? last : null;
+/**
+ * What Discover does when its tab or its search string changed. `restoredFor` is the tab whose
+ * filters were last brought back: that happens once per tab, so clearing the filters afterwards
+ * stays cleared. Returns the search string to put in the URL (or null) and the new `restoredFor`.
+ */
+export function onFiltersChange(
+  tabId: number,
+  current: string,
+  restoredFor: number | null
+): { restore: string | null; restoredFor: number } {
+  if (restoredFor !== tabId) {
+    const last = saved.get(tabId);
+    if (!current && last) return { restore: last, restoredFor: tabId };
+  }
+  rememberFilters(tabId, current);
+  return { restore: null, restoredFor: tabId };
 }

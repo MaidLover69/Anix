@@ -4,7 +4,7 @@
 
 use super::fail;
 use super::seed::scratch_profile;
-use crate::cli::args::AppCmd;
+use crate::cli::args::{AppCmd, PlayerOp};
 use crate::cli::out::{Out, EXIT_OK};
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -353,8 +353,37 @@ async fn drive(dir: &Path, command: AppCmd) -> Result<Value, String> {
             std::io::Write::write_all(&mut target, &bytes).map_err(|e| format!("{}: {}", file.display(), e))?;
             Ok(json!({ "screenshot": file, "bytes": bytes.len(), "note": "the page only; the embedded mpv plane is not in it" }))
         }
+        AppCmd::Player(op) => {
+            let source = player_script(op);
+            let state = run_script(&record, &source, &[]).await?;
+            if state.is_null() {
+                return Err("no episode is playing (open one with `dev app go /watch/<id>/<n>` and wait for it to start)".to_string());
+            }
+            Ok(state)
+        }
         AppCmd::Start { .. } | AppCmd::Stop => unreachable!("handled by run"),
     }
+}
+
+/// The page script for `dev app player`. The player publishes `window.__anixMedia` (engine plus an
+/// element-like handle: the `<video>` or the embedded mpv stand-in) only when the app was launched
+/// with TAURI_WEBVIEW_AUTOMATION=true and a WebDriver session is live (`navigator.webdriver`), so one
+/// path serves both engines. `null` when no player is mounted.
+fn player_script(op: PlayerOp) -> String {
+    let act = match op {
+        PlayerOp::State => String::new(),
+        PlayerOp::Play => "await m.play();".to_string(),
+        PlayerOp::Pause => "m.pause();".to_string(),
+        PlayerOp::Seek(ms) => format!("m.currentTime = {};", ms as f64 / 1000.0),
+    };
+    // A short pause, then the handle's state as the page holds it: embedded mpv applies play, pause and seek
+    // optimistically, so this is the requested state until mpv's own report lands.
+    format!(
+        "var h = window.__anixMedia; if (!h) return null; var m = h.media; {act} \
+         await new Promise(function (r) {{ setTimeout(r, 400); }}); \
+         return {{ engine: h.engine, time: m.currentTime, duration: Number.isFinite(m.duration) ? m.duration : null, \
+         paused: m.paused, route: window.location.hash }};"
+    )
 }
 
 /// SIGTERM, a short wait, then SIGKILL, for one recorded process. True when it was running.
@@ -419,7 +448,16 @@ async fn stop(dir: &Path) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_parse_error;
+    use super::{is_parse_error, player_script};
+    use crate::cli::args::PlayerOp;
+
+    #[test]
+    fn player_script_acts_then_reads_the_same_handle() {
+        assert!(player_script(PlayerOp::Pause).contains("m.pause();"));
+        assert!(player_script(PlayerOp::Play).contains("await m.play();"));
+        assert!(player_script(PlayerOp::Seek(12_500)).contains("m.currentTime = 12.5;"));
+        assert!(!player_script(PlayerOp::State).contains("m.pause();") && player_script(PlayerOp::State).contains("window.__anixMedia"));
+    }
 
     #[test]
     fn webkit_parse_errors_count_as_parse_errors() {

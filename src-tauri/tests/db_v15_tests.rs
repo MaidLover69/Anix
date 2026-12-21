@@ -22,3 +22,25 @@ async fn a_mapping_that_flips_back_does_not_duplicate_bookmarks() {
     assert_eq!(bookmarks::list(&pool, a, 1.0).await.unwrap().len(), 1, "one copy under A");
     assert_eq!(bookmarks::list(&pool, b, 1.0).await.unwrap().len(), 1, "one copy under B");
 }
+
+async fn plan(pool: &sqlx::SqlitePool, sql: &str) -> String {
+    use sqlx::Row;
+    sqlx::query(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get::<String, _>("detail"))
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+#[tokio::test]
+async fn watched_list_and_unread_count_use_their_indexes() {
+    let pool = db::init_db_in_memory().await.unwrap();
+    let watched = plan(&pool, db::WATCHED_HISTORY_SQL).await;
+    assert!(watched.contains("idx_history_completed"), "{watched}");
+    assert!(!watched.contains("TEMP B-TREE"), "{watched}");
+    let unread = plan(&pool, anix_lib::notices::UNREAD_COUNT_SQL).await;
+    assert!(unread.contains("idx_notices_unread"), "{unread}");
+}

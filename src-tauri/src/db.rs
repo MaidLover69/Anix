@@ -164,6 +164,10 @@ pub async fn init_db_at(db_path: &Path) -> Result<SqlitePool, AppError> {
     if let Err(e) = merge_stand_in_ids(&pool).await {
         warn!("could not merge stand-in ids: {}", e);
     }
+    // Refreshes the planner's statistics where they are stale; cheap, and once per start is enough.
+    if let Err(e) = sqlx::query("PRAGMA optimize=0x10002").execute(&pool).await {
+        warn!("PRAGMA optimize failed: {}", e);
+    }
 
     Ok(pool)
 }
@@ -387,6 +391,13 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), AppError> {
         .execute(&mut *tx)
         .await?;
     sqlx::query("CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status, created_at)")
+        .execute(&mut *tx)
+        .await?;
+    // The watched list (newest first) and the unread-notice count read only these rows.
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_history_completed ON watch_history(updated_at DESC) WHERE completed = 1")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_notices_unread ON notices(id) WHERE read = 0")
         .execute(&mut *tx)
         .await?;
 
@@ -974,16 +985,17 @@ pub struct WatchedEpisodeRow {
     pub updated_at: i64,
 }
 
-/// Every episode that counts as watched, newest first.
-pub async fn get_watched_history(pool: &SqlitePool) -> Result<Vec<WatchedEpisodeRow>, AppError> {
-    let rows = sqlx::query(
-        r#"
+/// The query of `get_watched_history`; shared so a test can read its plan.
+pub const WATCHED_HISTORY_SQL: &str = r#"
         SELECT anilist_id, title, cover, episode_number, duration_ms, updated_at
         FROM watch_history
         WHERE completed = 1 AND anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids)
         ORDER BY updated_at DESC
-        "#,
-    )
+        "#;
+
+/// Every episode that counts as watched, newest first.
+pub async fn get_watched_history(pool: &SqlitePool) -> Result<Vec<WatchedEpisodeRow>, AppError> {
+    let rows = sqlx::query(WATCHED_HISTORY_SQL)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -1092,6 +1104,11 @@ async fn migrate_watchlist_status(conn: &mut SqliteConnection) -> Result<(), App
             .execute(&mut *conn)
             .await?;
     }
+    if !columns.iter().any(|c| c == "sync_attempts") {
+        sqlx::query("ALTER TABLE watchlist ADD COLUMN sync_attempts INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *conn)
+            .await?;
+    }
     if !columns.iter().any(|c| c == "synced") {
         sqlx::query("ALTER TABLE watchlist ADD COLUMN synced INTEGER NOT NULL DEFAULT 1")
             .execute(&mut *conn)
@@ -1176,7 +1193,7 @@ pub async fn set_watchlist_status(
         r#"
         INSERT INTO watchlist (anilist_id, title, cover, format, average_score, added_at, status, synced)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-        ON CONFLICT(anilist_id) DO UPDATE SET status = excluded.status, synced = excluded.synced
+        ON CONFLICT(anilist_id) DO UPDATE SET status = excluded.status, synced = excluded.synced, sync_attempts = 0
         "#,
     )
     .bind(anilist_id)
@@ -1211,6 +1228,27 @@ pub async fn take_remote_status(pool: &SqlitePool, anilist_id: i32, status: &str
         .await?
         .rows_affected();
     Ok(changed > 0)
+}
+
+/// An explicit edit: the new status replaces whatever was waiting, `synced` says whether every
+/// connected list has it. Only anime already on the watchlist are changed.
+pub async fn replace_status(pool: &SqlitePool, anilist_id: i32, status: &str, synced: bool) -> Result<(), AppError> {
+    sqlx::query("UPDATE watchlist SET status = ?2, synced = ?3, sync_attempts = 0 WHERE anilist_id = ?1")
+        .bind(anilist_id)
+        .bind(status)
+        .bind(synced as i64)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Counts one more failed send of the waiting status and returns the total.
+pub async fn bump_status_attempts(pool: &SqlitePool, anilist_id: i32) -> Result<i64, AppError> {
+    let row = sqlx::query("UPDATE watchlist SET sync_attempts = sync_attempts + 1 WHERE anilist_id = ?1 RETURNING sync_attempts")
+        .bind(anilist_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map_or(0, |r| r.get::<i64, _>("sync_attempts")))
 }
 
 /// Statuses chosen here that still have to be sent: (anime, status).

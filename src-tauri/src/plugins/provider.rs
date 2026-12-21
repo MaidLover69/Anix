@@ -265,7 +265,8 @@ fn parse_server(value: &Value, server: &str, category: &Category, allow_private:
                 Value::Number(number) => number.to_string(),
                 _ => continue,
             };
-            if !name.trim().is_empty() && !text.is_empty() {
+            // An empty Origin is kept: it tells the proxy to send a Referer without an Origin.
+            if !name.trim().is_empty() && (!text.is_empty() || name.trim().eq_ignore_ascii_case("origin")) {
                 headers.insert(name.trim().to_string(), text);
             }
         }
@@ -338,6 +339,7 @@ fn parse_server(value: &Value, server: &str, category: &Category, allow_private:
                     .or_else(|| track.get("id").and_then(text_of))
                     .unwrap_or_else(|| "Unknown".to_string()),
                 is_default: track.get("isDefault").and_then(Value::as_bool),
+                embedded: false,
                 url: track_url,
             });
         }

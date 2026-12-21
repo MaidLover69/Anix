@@ -201,7 +201,12 @@ pub async fn get_local_episode_source(
         return Ok(None);
     };
     let base = crate::stream_proxy::start()?;
-    local_episode_source(&base, &path).map(Some).map_err(|e| e.to_string())
+    // ffprobe runs inside, so keep it off the async threads.
+    tokio::task::spawn_blocking(move || local_episode_source(&base, &path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(Some)
+        .map_err(|e| e.to_string())
 }
 
 /// Registers `video` and its sidecars with the proxy and describes them as sources.
@@ -221,7 +226,7 @@ pub fn local_episode_source(proxy_base: &str, video: &std::path::Path) -> std::i
         true,
     );
 
-    let subtitles = find_sidecars(video)
+    let mut subtitles: Vec<SubtitleItem> = find_sidecars(video)
         .into_iter()
         .map(|subtitle| {
             Ok(SubtitleItem {
@@ -237,9 +242,20 @@ pub fn local_episode_source(proxy_base: &str, video: &std::path::Path) -> std::i
                     .unwrap_or("")
                     .to_ascii_lowercase(),
                 is_default: None,
+                embedded: false,
             })
         })
         .collect::<std::io::Result<_>>()?;
+
+    for track in local_media::embedded_subtitle_tracks(video) {
+        subtitles.push(SubtitleItem {
+            url: format!("{}/localsub/{}", proxy_base, local_media::register_embedded_subtitle(video, track.index)?),
+            language: track.label,
+            format: "vtt".to_string(),
+            is_default: None,
+            embedded: true,
+        });
+    }
 
     let mut sources = SourcesResult::new(vec![stream]);
     sources.subtitles = subtitles;

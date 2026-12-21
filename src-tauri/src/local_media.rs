@@ -445,6 +445,8 @@ pub fn find_sidecars(video: &Path) -> Vec<PathBuf> {
 pub enum PlayableKind {
     Video,
     Subtitle,
+    /// A text subtitle stream (by stream index) inside a registered video file.
+    EmbeddedSubtitle(u32),
 }
 
 static PLAYABLE: Lazy<Mutex<HashMap<String, (PlayableKind, PathBuf)>>> =
@@ -478,6 +480,7 @@ pub fn playable_path(kind: PlayableKind, key: &str) -> Option<PathBuf> {
     let allowed = match kind {
         PlayableKind::Video => is_video_file(&path),
         PlayableKind::Subtitle => has_extension(&path, &SUBTITLE_EXTENSIONS),
+        PlayableKind::EmbeddedSubtitle(_) => is_video_file(&path),
     };
     (allowed && is_regular_file(&path)).then_some(path)
 }
@@ -541,4 +544,194 @@ pub fn parse_byte_range(header: Option<&str>, size: u64) -> Result<Option<(u64, 
         end.min(size - 1)
     };
     Ok(Some((start, end)))
+}
+
+// ---------------------------------------------------------------------------------------
+// Subtitles stored inside a video file (the web engine cannot read them itself)
+
+const EMBEDDED_VIDEO_EXTENSIONS: [&str; 2] = ["mkv", "webm"];
+/// Converted track text is capped; a real subtitle track is far smaller.
+const MAX_EMBEDDED_VTT_BYTES: u64 = 16 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedTrack {
+    pub index: u32,
+    pub label: String,
+}
+
+/// Only text codecs ffmpeg can turn into WebVTT; PGS, dvdsub and the like are images.
+pub fn is_text_subtitle_codec(codec: &str) -> bool {
+    matches!(codec, "subrip" | "srt" | "ass" | "ssa" | "webvtt")
+}
+
+/// "eng [Full Subtitles]": the language comes first, where the player's language matching
+/// reads it, and the title stays in brackets so two tracks with the same title differ.
+pub fn embedded_label(index: u32, language: Option<String>, title: Option<String>) -> String {
+    match (language, title) {
+        (Some(l), Some(t)) => format!("{} [{}]", l, t),
+        (Some(l), None) => format!("{} [in file]", l),
+        (None, Some(t)) => t,
+        (None, None) => format!("Track {} [in file]", index),
+    }
+}
+
+/// The text tracks in `ffprobe -of json` output, in file order.
+pub fn parse_embedded_tracks(json: &str) -> Vec<EmbeddedTrack> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let streams = value.get("streams").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+    streams
+        .iter()
+        .filter_map(|stream| {
+            let index = u32::try_from(stream.get("index")?.as_u64()?).ok()?;
+            if !is_text_subtitle_codec(stream.get("codec_name")?.as_str()?) {
+                return None;
+            }
+            let tag = |name: &str| {
+                stream
+                    .get("tags")
+                    .and_then(|t| t.get(name))
+                    .and_then(|v| v.as_str())
+                    .map(|v| v.chars().filter(|c| !c.is_control()).collect::<String>())
+                    .filter(|v| !v.trim().is_empty())
+            };
+            Some(EmbeddedTrack { index, label: embedded_label(index, tag("language"), tag("title")) })
+        })
+        .collect()
+}
+
+fn tool_missing_logged() -> bool {
+    static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The text subtitle tracks stored inside `video` (MKV/WebM only). Without ffprobe, or on any
+/// failure, this is empty and playback uses sidecars only.
+pub fn embedded_subtitle_tracks(video: &Path) -> Vec<EmbeddedTrack> {
+    if !has_extension(video, &EMBEDDED_VIDEO_EXTENSIONS) {
+        return Vec::new();
+    }
+    let Ok(path) = std::fs::canonicalize(video) else {
+        return Vec::new();
+    };
+    let mut cmd = crate::commands::player::sanitized_command("ffprobe");
+    cmd.args(["-v", "error", "-select_streams", "s", "-show_entries"])
+        .args(["stream=index,codec_name:stream_tags=language,title", "-of", "json", "-i"])
+        .arg(&path);
+    match run_capped(cmd, PROBE_DEADLINE, 1024 * 1024) {
+        Ok(out) => parse_embedded_tracks(&String::from_utf8_lossy(&out)),
+        Err(e) => {
+            if !tool_missing_logged() {
+                tracing::info!("ffprobe failed, embedded subtitles are not offered: {}", e);
+            }
+            Vec::new()
+        }
+    }
+}
+
+const PROBE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+const CONVERT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Runs `cmd` and returns its stdout. The child is killed and reaped when it runs past
+/// `deadline` or writes more than `limit` bytes, and on every error path.
+fn run_capped(mut cmd: std::process::Command, deadline: std::time::Duration, limit: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut child = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("no output pipe".to_string());
+    };
+    let exceeded = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = exceeded.clone();
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.take(limit + 1).read_to_end(&mut bytes);
+        if bytes.len() as u64 > limit {
+            flag.store(true, Ordering::Relaxed);
+        }
+        bytes
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(_) => break None,
+        }
+        if exceeded.load(Ordering::Relaxed) || started.elapsed() > deadline {
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let bytes = reader.join().map_err(|_| "reader failed".to_string())?;
+    match status {
+        Some(s) if s.success() && !bytes.is_empty() => Ok(bytes),
+        Some(_) => Err("the tool failed".to_string()),
+        None => Err("the tool timed out or wrote too much".to_string()),
+    }
+}
+
+/// The proxy key for stream `index` of `video`.
+pub fn register_embedded_subtitle(video: &Path, index: u32) -> std::io::Result<String> {
+    register_playable(PlayableKind::EmbeddedSubtitle(index), &std::fs::canonicalize(video)?)
+}
+
+/// The video and stream index behind an embedded-subtitle key.
+pub fn embedded_subtitle_source(key: &str) -> Option<(PathBuf, u32)> {
+    let index = {
+        let map = PLAYABLE.lock().unwrap_or_else(|e| e.into_inner());
+        match map.get(key) {
+            Some((PlayableKind::EmbeddedSubtitle(i), _)) => *i,
+            _ => return None,
+        }
+    };
+    playable_path(PlayableKind::EmbeddedSubtitle(index), key).map(|p| (p, index))
+}
+
+static EMBEDDED_VTT_CACHE: Lazy<Mutex<HashMap<String, String>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+/// One lock per key, so two requests for the same track run one ffmpeg.
+static EMBEDDED_VTT_LOCKS: Lazy<Mutex<HashMap<String, std::sync::Arc<Mutex<()>>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn cached_vtt(key: &str) -> Option<String> {
+    EMBEDDED_VTT_CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+}
+
+/// Stream `index` of `video` as WebVTT, converted once per session.
+// shortcut: one ffmpeg run per track, not one pass for all tracks; upgrade if files with many tracks feel slow.
+pub fn embedded_subtitle_vtt(key: &str, video: &Path, index: u32) -> Result<String, String> {
+    if let Some(text) = cached_vtt(key) {
+        return Ok(text);
+    }
+    let lock = EMBEDDED_VTT_LOCKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(key.to_string())
+        .or_default()
+        .clone();
+    let _running = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(text) = cached_vtt(key) {
+        return Ok(text);
+    }
+    let mut cmd = crate::commands::player::sanitized_command("ffmpeg");
+    cmd.args(["-nostdin", "-v", "error", "-i"])
+        .arg(video)
+        .args(["-map", &format!("0:{}", index), "-f", "webvtt", "-"]);
+    let bytes = run_capped(cmd, CONVERT_DEADLINE, MAX_EMBEDDED_VTT_BYTES)
+        .map_err(|e| format!("Could not read the subtitle track: {}", e))?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    EMBEDDED_VTT_CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(key.to_string(), text.clone());
+    Ok(text)
 }

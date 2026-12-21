@@ -150,8 +150,11 @@ pub async fn list(pool: &SqlitePool, kind: Option<&str>) -> Result<Vec<Notice>, 
         .collect())
 }
 
+/// The query of `unread_count`; shared so a test can read its plan.
+pub const UNREAD_COUNT_SQL: &str = "SELECT COUNT(*) FROM notices WHERE read = 0";
+
 pub async fn unread_count(pool: &SqlitePool) -> Result<i64, AppError> {
-    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM notices WHERE read = 0")
+    Ok(sqlx::query_scalar(UNREAD_COUNT_SQL)
         .fetch_one(pool)
         .await?)
 }

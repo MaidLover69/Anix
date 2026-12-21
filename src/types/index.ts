@@ -704,7 +704,7 @@ export type MalMirror =
 
 /** What happened to the Comick copy of an entry saved from the AniList tab. */
 export type ComickMirror =
-  | { state: 'not_connected' | 'no_write_access' | 'no_title' | 'saved' }
+  | { state: 'not_connected' | 'no_write_access' | 'no_title' | 'nothing_to_send' | 'saved' }
   | { state: 'failed'; message: string };
 
 /** `save_anilist_entry` result. */

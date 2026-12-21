@@ -67,7 +67,7 @@ struct Remote {
     /// Status every Comick library write is answered with instead, while set.
     comick_broken: Option<u16>,
     /// AniList answers the anime lookups (not the list writes) with a server error while set.
-    lookup_broken: bool,
+    lookup_broken: Option<u16>,
 }
 
 type Shared = Arc<Mutex<Remote>>;
@@ -121,8 +121,9 @@ fn respond(remote: &Shared, request: &Recorded) -> (u16, String) {
             return (200, json!({ "data": { "MediaListCollection": { "lists": [{ "name": "all", "entries": entries }] } } }).to_string());
         }
 
-        if remote.lookup_broken {
-            return (500, r#"{"errors":[{"message":"broken","status":500}],"data":null}"#.to_string());
+        if let Some(status) = remote.lookup_broken {
+            let message = if status == 403 { "The AniList API has been temporarily disabled" } else { "broken" };
+            return (status, json!({ "errors": [{ "message": message, "status": status }], "data": null }).to_string());
         }
         let id = variables["id"].as_i64().unwrap_or(0) as i32;
         return match remote.anime.get(&id) {
@@ -1122,7 +1123,7 @@ async fn test_account_edit_with_a_failed_mal_copy_stays_unsynced_until_a_drain_s
 
     remote.lock().unwrap().mal_broken = None;
     sync::drain(&world.ctx()).await;
-    assert_eq!(mal_entry(&remote, 100), some("on_hold", 2));
+    assert_eq!(mal_entry(&remote, 100), some("on_hold", 4));
     assert_eq!(local_status(&world, 100).await, Some(("PAUSED".to_string(), true)));
 }
 
@@ -1149,38 +1150,123 @@ async fn test_account_progress_only_edit_leaves_the_status_row_alone() {
     assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), false)));
 }
 
+async fn attempts_of(world: &World, id: i32) -> (i64, Option<i64>) {
+    use sqlx::Row;
+    let row = sqlx::query("SELECT sync_attempts, sync_failed_since FROM watchlist WHERE anilist_id = ?1")
+        .bind(id)
+        .fetch_one(&world.pool)
+        .await
+        .unwrap();
+    (row.get("sync_attempts"), row.get("sync_failed_since"))
+}
+
 #[tokio::test]
-async fn test_account_persistent_comick_server_error_is_given_up_after_the_attempt_limit() {
+async fn test_account_comick_server_error_rests_comick_for_the_drain() {
+    let (remote, _server, world) = all_connected(show()).await;
+    remote.lock().unwrap().anime.insert(101, show());
+    sync::remember_comick_hid(&world.pool, 101, Some("other-hid")).await.unwrap();
+    db::add_to_watchlist(&world.pool, 101, "Other", None, None, None).await.unwrap();
+    remote.lock().unwrap().comick_broken = Some(500);
+    sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
+    sync::set_status(&world.pool, 101, "Other", None, None, None, "DROPPED").await.unwrap();
+
+    sync::drain(&world.ctx()).await;
+    assert_eq!(comick_puts(&remote).len(), 1, "one request for two waiting rows");
+    assert_eq!(mal_entry(&remote, 101), some("dropped", 2));
+}
+
+#[tokio::test]
+async fn test_account_comick_failures_are_given_up_only_after_the_attempts_and_a_day() {
     let (remote, _server, world) = all_connected(show()).await;
     remote.lock().unwrap().comick_broken = Some(500);
     sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
 
-    for _ in 0..(MAX_ATTEMPTS - 1) {
+    // Many failures within a day: still waiting.
+    for _ in 0..(MAX_ATTEMPTS + 2) {
         sync::drain(&world.ctx()).await;
-        assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), false)));
     }
     assert_eq!(anilist_entry(&remote, 100), some("DROPPED", 2));
     assert_eq!(mal_entry(&remote, 100), some("dropped", 2));
+    assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), false)));
+    assert!(attempts_of(&world, 100).await.0 >= MAX_ATTEMPTS);
+
+    // The first failure was more than a day ago: given up.
+    sqlx::query("UPDATE watchlist SET sync_failed_since = sync_failed_since - 90000 WHERE anilist_id = 100")
+        .execute(&world.pool)
+        .await
+        .unwrap();
     sync::drain(&world.ctx()).await;
     assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), true)));
 }
 
 #[tokio::test]
-async fn test_account_comick_403_on_a_status_is_a_refusal() {
+async fn test_account_comick_403_is_counted_not_refused() {
     let (remote, _server, world) = all_connected(show()).await;
     remote.lock().unwrap().comick_broken = Some(403);
     sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
 
     sync::drain(&world.ctx()).await;
-    assert_eq!(comick_puts(&remote).len(), 1);
     assert_eq!(mal_entry(&remote, 100), some("dropped", 2));
-    assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), true)));
+    assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), false)));
+    assert_eq!(attempts_of(&world, 100).await.0, 1);
+}
+
+#[tokio::test]
+async fn test_account_comick_404_and_422_are_given_up_at_once() {
+    for code in [404, 422] {
+        let (remote, _server, world) = all_connected(show()).await;
+        remote.lock().unwrap().comick_broken = Some(code);
+        sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
+
+        sync::drain(&world.ctx()).await;
+        assert_eq!(comick_puts(&remote).len(), 1, "{}", code);
+        assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), true)), "{}", code);
+    }
+}
+
+#[tokio::test]
+async fn test_account_unreachable_comick_is_not_counted() {
+    let world = World::new(&closed_address()).await;
+    connect_comick(&world);
+    sync::remember_comick_hid(&world.pool, 100, Some("show-hid")).await.unwrap();
+    db::add_to_watchlist(&world.pool, 100, "Show", None, None, None).await.unwrap();
+    sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
+
+    sync::drain(&world.ctx()).await;
+    assert_eq!(attempts_of(&world, 100).await, (0, None));
+    assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), false)));
+}
+
+#[tokio::test]
+async fn test_account_anilist_disabled_during_the_comick_lookup_is_not_a_comick_failure() {
+    let (remote, server) = remote_with(vec![(100, show())]);
+    let world = World::new(&server.base).await;
+    connect_comick(&world);
+    db::add_to_watchlist(&world.pool, 100, "Show", None, None, None).await.unwrap();
+    remote.lock().unwrap().lookup_broken = Some(403);
+    sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
+
+    sync::drain(&world.ctx()).await;
+    assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), false)));
+    assert_eq!(attempts_of(&world, 100).await, (0, None));
+    assert!(comick_puts(&remote).is_empty());
+}
+
+#[tokio::test]
+async fn test_account_failed_copy_keeps_the_episode_count_queued() {
+    let (remote, _server, world) = all_connected(show()).await;
+    remote.lock().unwrap().mal_broken = Some(503);
+    remote.lock().unwrap().comick_broken = Some(503);
+
+    sync::save_entry(&world.ctx(), 100, None, Some(6)).await.unwrap();
+    assert_eq!(queued(&world, Service::Mal).await.first().map(|q| q.2), Some(6));
+    assert_eq!(queued(&world, Service::Comick).await.first().map(|q| q.2), Some(6));
 }
 
 #[tokio::test]
 async fn test_account_comick_status_goes_out_while_the_anilist_lookup_is_down() {
     let (remote, _server, world) = all_connected(show()).await;
-    remote.lock().unwrap().lookup_broken = true;
+    remote.lock().unwrap().lookup_broken = Some(500);
     sync::set_status(&world.pool, 100, "Show", None, None, None, "PAUSED").await.unwrap();
 
     sync::drain(&world.ctx()).await;

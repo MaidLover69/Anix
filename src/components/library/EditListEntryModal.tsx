@@ -86,10 +86,10 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
           title: t(
             malSaved
               ? both
-                ? 'editListEntryModal.savesToAll'
+                ? 'editListEntryModal.savedAll'
                 : 'editListEntryModal.savedBoth'
               : both
-                ? 'editListEntryModal.savesToAniListComick'
+                ? 'editListEntryModal.savedAniListComick'
                 : 'editListEntryModal.savedAniList',
           ),
         });

@@ -22,6 +22,9 @@ use std::collections::HashMap;
 /// [`is_refusal`]).
 pub const MAX_ATTEMPTS: i64 = 10;
 
+/// A waiting status that keeps failing is given up after this long (and [`MAX_ATTEMPTS`]).
+const STATUS_GIVE_UP_AFTER_S: i64 = 24 * 60 * 60;
+
 pub const LIST_STATUSES: [&str; 6] = [
     "CURRENT",
     "PLANNING",
@@ -867,7 +870,9 @@ pub fn local_status(remote: &str) -> &'static str {
 /// the request was rejected, or a deliberate "cannot be done" (`Other`). Timeouts, lost
 /// connections, 5xx, other 4xx (a Cloudflare 403 page, AniList's 403 "API disabled"), and
 /// bodies cut off or replaced by a portal page pass by themselves; dropping the push then
-/// would lose the user's progress.
+/// would lose the user's progress. A waiting list status is stricter: 400/404/422 from Comick
+/// give it up at once, but a Comick 403 or 5xx may be a block page or an outage, so it is only
+/// given up after [`MAX_ATTEMPTS`] failures spread over [`STATUS_GIVE_UP_AFTER_S`].
 pub fn is_refusal(error: &AppError) -> bool {
     match error {
         AppError::Other(_) => true,
@@ -887,14 +892,11 @@ fn http_status(message: &str) -> Option<u16> {
         .and_then(|code| code.parse::<u16>().ok())
 }
 
-/// An answer from Comick's server (not a lost connection or a rate limit).
-fn is_comick_http_error(error: &AppError) -> bool {
-    http_status_of(error).is_some()
-}
-
-fn http_status_of(error: &AppError) -> Option<u16> {
+/// The HTTP status of an answer from Comick's own client ("Comick HTTP <status>…"); `None` for
+/// a lost connection, a rate limit, or another service's error met on the way.
+fn comick_http_status(error: &AppError) -> Option<u16> {
     match error {
-        AppError::Network(message) => http_status(message),
+        AppError::Network(message) if message.starts_with("Comick HTTP") => http_status(message),
         _ => None,
     }
 }
@@ -1032,16 +1034,22 @@ async fn push_statuses(ctx: &Context<'_>, cache: &mut MediaCache, report: &mut D
                     ctx.notifier.notify(Notice::Synced { service, anilist_id: id });
                 }
                 Ok(false) => report.skipped += 1,
-                // A Comick HTTP error that keeps coming back (a 403, a 5xx for one title) must not
-                // block the row for ever: after MAX_ATTEMPTS drains it is given up.
-                Err(e) if service == Service::Comick && is_comick_http_error(&e) => {
-                    let attempts = db::bump_status_attempts(ctx.pool, id).await.unwrap_or(0);
-                    if is_refusal(&e) || http_status_of(&e) == Some(403) || attempts >= MAX_ATTEMPTS {
-                        tracing::warn!("Comick refused the status of anime {}: {}", id, e);
+                // Comick refused the payload (400/404/422): given up at once.
+                Err(e) if service == Service::Comick && comick_http_status(&e).is_some() && is_refusal(&e) => {
+                    tracing::warn!("Comick refused the status of anime {}: {}", id, e);
+                    report.skipped += 1;
+                }
+                // A Comick 403 or 5xx may be a block page or an outage: Comick rests for this
+                // drain, and the row is given up only after many failures over a day.
+                Err(e) if service == Service::Comick && comick_http_status(&e).is_some() => {
+                    let (attempts, age_s) = db::bump_status_attempts(ctx.pool, id).await.unwrap_or((0, 0));
+                    if attempts >= MAX_ATTEMPTS && age_s >= STATUS_GIVE_UP_AFTER_S {
+                        tracing::warn!("Comick keeps failing for anime {}, status given up: {}", id, e);
                         report.skipped += 1;
                     } else {
                         tracing::warn!("Comick status sync postponed: {}", e);
                         report.failed += 1;
+                        down.push(service);
                         done = false;
                     }
                 }
@@ -1229,6 +1237,16 @@ pub struct SavedEntry {
     pub comick: ComickMirror,
 }
 
+/// Queues the episode count of an edit whose copy failed, so the next drain sends it. The queue
+/// never lowers: a count lower than a queued or remote one is lost (an edit to a lower count
+/// cannot be retried that way).
+async fn keep_count_for_later(ctx: &Context<'_>, service: Service, anilist_id: i32, progress: Option<i32>) {
+    let Some(count) = progress.filter(|count| *count >= 1) else { return };
+    if let Err(e) = enqueue(ctx.pool, service, anilist_id, PendingKind::Progress, count).await {
+        tracing::warn!("could not queue the {} episode count of anime {}: {}", service.label(), anilist_id, e);
+    }
+}
+
 /// Saves the status and progress the user chose for one anime to AniList and, when
 /// MyAnimeList or Comick is connected and knows the anime, to those as well. Unlike the sync of
 /// watched episodes this writes exactly what was asked for, including a lower progress.
@@ -1253,6 +1271,9 @@ pub async fn save_entry(
     let total = media.episodes.filter(|total| *total > 0);
     let progress = progress.map(|value| total.map_or(value.max(0), |total| value.clamp(0, total)));
 
+    // Serialised with the drain, so a drain that read an older status cannot push it after
+    // this edit's mirrors and status row.
+    let _guard = DRAIN.lock().await;
     let entry = session::with_anilist(ctx, |token| {
         let status = status.clone();
         async move {
@@ -1284,6 +1305,7 @@ pub async fn save_entry(
             }
             Err(e) => {
                 tracing::warn!("MyAnimeList copy of anime {} not saved: {}", media_id, e);
+                keep_count_for_later(ctx, Service::Mal, media_id, progress).await;
                 MalMirror::Failed {
                     message: session::error_message(Service::Mal, true, &e),
                 }
@@ -1316,6 +1338,7 @@ pub async fn save_entry(
             Ok(Some(_)) => ComickMirror::NoTitle,
             Err(e) => {
                 tracing::warn!("Comick copy of anime {} not saved: {}", media_id, e);
+                keep_count_for_later(ctx, Service::Comick, media_id, progress).await;
                 ComickMirror::Failed {
                     message: session::error_message(Service::Comick, true, &e),
                 }

@@ -263,9 +263,9 @@ async fn the_release_check_sees_season_numbers_of_a_continuous_list() {
     let providers: Vec<Arc<dyn AnimeProvider>> = vec![Arc::new(continuous_plugin(49, 60))];
     let prefs = LanguagePrefs { sub: vec![], dub: vec![], strict: false, pinned: None };
     let mut listings = vec![None; 1];
-    let found = anix_lib::release_check::find_first(&providers, &query, 12, &Category::Sub, &prefs, &mut listings).await;
+    let found = anix_lib::release_check::find_first(&providers, &query, 12, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
     assert!(found.is_some());
-    let raw = anix_lib::release_check::find_first(&providers, &query, 60, &Category::Sub, &prefs, &mut listings).await;
+    let raw = anix_lib::release_check::find_first(&providers, &query, 60, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
     assert!(raw.is_none(), "the site's own number must not be listed as a season episode");
 }
 

@@ -100,8 +100,9 @@ fn system_language_follows_gettext_order() {
 
 /// Keys for the play-failure headline, the failed-download notice and retry note, the file pickers and the
 /// fatal database dialog.
-const SHOWN_BY_COMMANDS: [&str; 25] = [
+const SHOWN_BY_COMMANDS: [&str; 26] = [
     "play_verify",
+    "play_refused",
     "play_removed",
     "play_unreadable_host",
     "play_too_slow",

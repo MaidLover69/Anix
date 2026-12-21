@@ -274,6 +274,7 @@ fn failure_from(error: AppError) -> Failure {
             let sites = verification_sites(message);
             fail(EXIT_NEEDS_VERIFY, crate::cli::out::fill(lang, "cli_needs_check", &[("site", &sites)]))
         }
+        FailureKind::Refused => fail(EXIT_FAILED, i18n::text(lang, "play_refused").to_string()),
         FailureKind::TooSlow | FailureKind::Unreachable => fail(EXIT_FAILED, message.clone()),
         _ => fail(EXIT_NOT_FOUND, message.clone()),
     }

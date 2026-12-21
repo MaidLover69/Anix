@@ -87,8 +87,13 @@ fn cloudflare_check_and_block_pages_are_told_apart() {
 fn a_check_page_sent_with_status_200_is_recognised() {
     let none = HashMap::new();
     assert_eq!(detect_barrier(200, &none, CLOUDFLARE_CHALLENGE_PAGE), Some(Barrier::Challenge));
-    let guard = "<html><head><title>Checking your browser</title></head><body><div class=\"cf-turnstile\"></div>Checking your browser before accessing</body></html>";
+    let guard = "<html><head><title>Checking your browser</title></head><body>Please wait</body></html>";
     assert_eq!(detect_barrier(200, &none, guard), Some(Barrier::Challenge));
+    // Other guards, and a title tag in any case, with spaces or attributes.
+    let ddos = "<html><head><title>DDoS-Guard</title></head><body></body></html>";
+    assert_eq!(detect_barrier(200, &none, ddos), Some(Barrier::Challenge));
+    let loud = "<HTML><HEAD><TITLE lang=\"en\">\n  Checking your browser</TITLE></HEAD></HTML>";
+    assert_eq!(detect_barrier(200, &none, loud), Some(Barrier::Challenge));
 }
 
 #[test]
@@ -1049,11 +1054,12 @@ async fn a_check_page_sent_with_status_200_leads_to_verification() {
         true,
         vec![Err(AppError::VerificationRequired { site: host.clone(), origin: site.base.to_string() })],
     );
-    let net = NetContext::new("plugin", session, true);
+    let net = NetContext::new("plugin", session.clone(), true);
     let started = Instant::now();
     let _ = net
         .perform(plugin_request(&format!("{}/api", site.base), "GET", &[]), vec![], SessionUse::Create)
         .await;
+    assert_eq!(session.calls().len(), 1, "the session was asked once");
     assert!(matches!(net.failure_since(started), Some(AppError::VerificationRequired { .. })));
 }
 

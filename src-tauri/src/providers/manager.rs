@@ -721,7 +721,7 @@ pub const NO_OTHER_PROVIDER_MESSAGE: &str = "Every plugin that could serve this 
 struct Inner {
     source: ProviderSource,
     /// `get_episodes` results per (provider cache key, AniList id).
-    episodes: L1Cache<(String, i64), CachedEpisodes>,
+    episodes: L1Cache<(String, i64, Option<i32>), CachedEpisodes>,
     hints: L1Cache<i64, Arc<MediaHint>>,
     cooldowns: Mutex<HashMap<&'static str, Cooldown>>,
     /// Whether titles, year and episode count are looked up on AniList for title matching.
@@ -835,7 +835,7 @@ impl Inner {
         refresh_if_older: Option<Duration>,
         access: SessionUse,
     ) -> Result<CachedEpisodes, AppError> {
-        let key = (provider.cache_key(), query.anilist_id);
+        let key = (provider.cache_key(), query.anilist_id, query.episodes);
         if let Some(hit) = self.episodes.get(&key).await {
             let age = hit.fetched_at.elapsed();
             let expired = hit.data.is_empty() && age > EMPTY_EPISODES_TTL;

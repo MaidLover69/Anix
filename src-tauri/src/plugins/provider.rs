@@ -537,6 +537,39 @@ impl PluginProvider {
     }
 }
 
+/// Gives a continuously numbered listing this season's numbers (see `continuous_offset`), keeping
+/// each episode's id. The sub list decides first; the dub list takes the same offset when all
+/// of its numbers fall inside the sub list's raw range (and the other way round), so a dub that
+/// is shorter than the sub stays in step with it. A default title naming the raw number is
+/// dropped, since the UI then shows its own.
+/// shortcut: renumbers only once a site lists the whole season; airing seasons stay raw until then, upgrade with prequel episode counts
+pub fn renumber_continuous(data: &mut ProviderData, episodes: Option<i32>) {
+    let range = |list: &[EpisodeItem]| {
+        let numbers = list.iter().map(|ep| ep.number);
+        (numbers.clone().fold(f64::INFINITY, f64::min), numbers.fold(f64::NEG_INFINITY, f64::max))
+    };
+    let own = |list: &[EpisodeItem]| {
+        let numbers: Vec<f64> = list.iter().map(|ep| ep.number).collect();
+        continuous_offset(&numbers, episodes)
+    };
+    let decided = own(&data.sub)
+        .map(|offset| (offset, range(&data.sub)))
+        .or_else(|| own(&data.dub).map(|offset| (offset, range(&data.dub))));
+    let Some((offset, (low, high))) = decided else {
+        return;
+    };
+    for list in [&mut data.sub, &mut data.dub] {
+        if list.iter().all(|ep| ep.number >= low && ep.number <= high) {
+            for ep in list.iter_mut() {
+                if ep.title.as_deref().map(str::trim) == Some(format!("Episode {}", fmt_ep(ep.number)).as_str()) {
+                    ep.title = None;
+                }
+                ep.number -= offset;
+            }
+        }
+    }
+}
+
 /// What the sub and dub searches add up to. A refusal (anti-bot check) is reported ahead of
 /// other failures, and beats a clean empty result from the other side, so the Verify prompt
 /// shows; any other dub failure next to a clean empty sub stays an empty result.
@@ -686,13 +719,7 @@ impl AnimeProvider for PluginProvider {
                 };
             }
         }
-        // shortcut: only a list that spans the season's count is renumbered; an airing season's partial list stays raw.
-        for list in [&mut data.sub, &mut data.dub] {
-            let numbers: Vec<f64> = list.iter().map(|ep| ep.number).collect();
-            if let Some(offset) = continuous_offset(&numbers, query.episodes) {
-                list.iter_mut().for_each(|ep| ep.number -= offset);
-            }
-        }
+        renumber_continuous(&mut data, query.episodes);
         Ok(data)
     }
 

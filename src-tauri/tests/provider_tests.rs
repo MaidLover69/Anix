@@ -163,7 +163,7 @@ fn continuous_numbering_is_found_by_shape() {
     // Unknown episode count: never shifted.
     assert_eq!(continuous_offset(&list, None), None);
     // Starting at 2 is an ordinary list; slack is only on the high side.
-    for (a, b, n) in [(2, 12, 12), (2, 25, 25), (1, 12, 12)] {
+    for (a, b, n) in [(2, 12, 12), (2, 25, 25), (1, 12, 12), (48, 60, 12)] {
         let l: Vec<f64> = (a..=b).map(f64::from).collect();
         assert_eq!(continuous_offset(&l, Some(n)), None);
     }

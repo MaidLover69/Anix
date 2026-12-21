@@ -165,7 +165,7 @@ pub async fn init_db_at(db_path: &Path) -> Result<SqlitePool, AppError> {
         warn!("could not merge stand-in ids: {}", e);
     }
     // Refreshes the planner's statistics where they are stale; cheap, and once per start is enough.
-    if let Err(e) = sqlx::query("PRAGMA optimize").execute(&pool).await {
+    if let Err(e) = sqlx::query("PRAGMA optimize=0x10002").execute(&pool).await {
         warn!("PRAGMA optimize failed: {}", e);
     }
 
@@ -985,16 +985,17 @@ pub struct WatchedEpisodeRow {
     pub updated_at: i64,
 }
 
-/// Every episode that counts as watched, newest first.
-pub async fn get_watched_history(pool: &SqlitePool) -> Result<Vec<WatchedEpisodeRow>, AppError> {
-    let rows = sqlx::query(
-        r#"
+/// The query of `get_watched_history`; shared so a test can read its plan.
+pub const WATCHED_HISTORY_SQL: &str = r#"
         SELECT anilist_id, title, cover, episode_number, duration_ms, updated_at
         FROM watch_history
         WHERE completed = 1 AND anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids)
         ORDER BY updated_at DESC
-        "#,
-    )
+        "#;
+
+/// Every episode that counts as watched, newest first.
+pub async fn get_watched_history(pool: &SqlitePool) -> Result<Vec<WatchedEpisodeRow>, AppError> {
+    let rows = sqlx::query(WATCHED_HISTORY_SQL)
     .fetch_all(pool)
     .await?;
     Ok(rows

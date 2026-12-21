@@ -38,7 +38,7 @@ async fn plan(pool: &sqlx::SqlitePool, sql: &str) -> String {
 #[tokio::test]
 async fn watched_list_and_unread_count_use_their_indexes() {
     let pool = db::init_db_in_memory().await.unwrap();
-    let watched = plan(&pool, "SELECT anilist_id FROM watch_history WHERE completed = 1 ORDER BY updated_at DESC").await;
+    let watched = plan(&pool, db::WATCHED_HISTORY_SQL).await;
     assert!(watched.contains("idx_history_completed"), "{watched}");
     assert!(!watched.contains("TEMP B-TREE"), "{watched}");
     let unread = plan(&pool, "SELECT COUNT(*) FROM notices WHERE read = 0").await;

@@ -366,7 +366,8 @@ async fn drive(dir: &Path, command: AppCmd) -> Result<Value, String> {
 }
 
 /// The page script for `dev app player`. The player publishes `window.__anixMedia` (engine plus an
-/// element-like handle: the `<video>` or the embedded mpv stand-in) only in an automation run (TAURI_WEBVIEW_AUTOMATION=true at launch), so one
+/// element-like handle: the `<video>` or the embedded mpv stand-in) only when the app was launched
+/// with TAURI_WEBVIEW_AUTOMATION=true and a WebDriver session is live (`navigator.webdriver`), so one
 /// path serves both engines. `null` when no player is mounted.
 fn player_script(op: PlayerOp) -> String {
     let act = match op {

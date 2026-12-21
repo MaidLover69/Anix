@@ -104,7 +104,7 @@ fn dev_seed_app_bundle_and_selftest_arguments_parse() {
     assert_eq!(parsed(&["dev", "app", "invoke", "get_settings"]), Command::Dev(Dev::App(AppCmd::Invoke { command: "get_settings".into(), args: "{}".into() })));
     assert_eq!(parsed(&["dev", "app", "shot", "/tmp/a.png"]), Command::Dev(Dev::App(AppCmd::Shot(PathBuf::from("/tmp/a.png")))));
     assert_eq!(parsed(&["dev", "app", "stop"]), Command::Dev(Dev::App(AppCmd::Stop)));
-    for (words, op) in [(&["player"][..], PlayerOp::State), (&["player", "state"], PlayerOp::State), (&["player", "play"], PlayerOp::Play), (&["player", "pause"], PlayerOp::Pause), (&["player", "seek", "90.5"], PlayerOp::Seek(90_500))] {
+    for (words, op) in [(&["player"][..], PlayerOp::State), (&["player", "state"], PlayerOp::State), (&["player", "play"], PlayerOp::Play), (&["player", "pause"], PlayerOp::Pause), (&["player", "seek", "0"], PlayerOp::Seek(0)), (&["player", "seek", "90.5"], PlayerOp::Seek(90_500))] {
         let args: Vec<&str> = ["dev", "app"].into_iter().chain(words.iter().copied()).collect();
         assert_eq!(parsed(&args), Command::Dev(Dev::App(AppCmd::Player(op))));
     }

@@ -13,6 +13,7 @@
 //! - episode server: `skip: { introStart, introEnd, outroStart, outroEnd }`, in seconds; a
 //!   window counts when both of its ends are given.
 
+use crate::providers::matching::continuous_offset;
 use crate::clients::net_guard;
 use crate::error::AppError;
 use crate::models::{
@@ -479,6 +480,7 @@ impl PluginProvider {
             "englishTitle": english,
             "romajiTitle": romaji,
             "episodeCount": query.episodes,
+            // shortcut: the catalogue hint has no prequel episode counts, so 0; the list is renumbered afterwards.
             "absoluteSeasonOffset": 0,
             "synonyms": synonyms,
             "isAdult": false,
@@ -532,6 +534,32 @@ impl PluginProvider {
             .call("findEpisodes", &[Value::String(series.to_string())], EPISODES_TIMEOUT, access)
             .await?;
         parse_episodes(&value).map_err(|reason| self.error(reason))
+    }
+}
+
+/// What the sub and dub searches add up to. A refusal (anti-bot check) is reported ahead of
+/// other failures, and beats a clean empty result from the other side, so the Verify prompt
+/// shows; any other dub failure next to a clean empty sub stays an empty result.
+pub fn combine_searches(
+    id: &str,
+    sub: Result<Option<String>, AppError>,
+    dub: Result<Option<String>, AppError>,
+) -> Result<(Option<String>, Option<String>), AppError> {
+    let refused = |e: &AppError| matches!(e, AppError::CaptchaRequired | AppError::VerificationRequired { .. });
+    match (sub, dub) {
+        (Err(sub), Err(dub)) => Err(if refused(&dub) && !refused(&sub) { dub } else { sub }),
+        // The sub side failed and the dub side has nothing: the failure is the answer.
+        (Err(sub), Ok(None)) => Err(sub),
+        (Ok(None), Err(dub)) if refused(&dub) => Err(dub),
+        (sub, dub) => {
+            let keep = |kind: &str, result: Result<Option<String>, AppError>| {
+                result.unwrap_or_else(|e| {
+                    tracing::warn!("plugin {}: {} search failed: {}", id, kind, e.reason());
+                    None
+                })
+            };
+            Ok((keep("sub", sub), keep("dub", dub)))
+        }
     }
 }
 
@@ -634,25 +662,7 @@ impl AnimeProvider for PluginProvider {
             }
         };
         let (sub_series, dub_series) = tokio::join!(self.find_series(query, false, access), find_dub);
-        let mut errors = Vec::new();
-        let mut keep = |kind: &str, result: Result<Option<String>, AppError>| match result {
-            Ok(series) => series,
-            Err(error) => {
-                tracing::warn!("plugin {}: {} search failed: {}", self.id, kind, error.reason());
-                errors.push(error);
-                None
-            }
-        };
-        let dub_series = keep("dub", dub_series);
-        let sub_series = keep("sub", sub_series);
-        // Nothing found and a search failed: show the failure (a Verify prompt first), not "0 episodes".
-        if sub_series.is_none() && dub_series.is_none() && !errors.is_empty() {
-            let at = errors
-                .iter()
-                .position(|e| matches!(e, AppError::VerificationRequired { .. }))
-                .unwrap_or(0);
-            return Err(errors.swap_remove(at));
-        }
+        let (sub_series, dub_series) = combine_searches(self.id, sub_series, dub_series)?;
 
         let mut data = ProviderData::empty(self.id);
         match (sub_series, dub_series) {
@@ -674,6 +684,13 @@ impl AnimeProvider for PluginProvider {
                         Vec::new()
                     }
                 };
+            }
+        }
+        // shortcut: only a list that spans the season's count is renumbered; an airing season's partial list stays raw.
+        for list in [&mut data.sub, &mut data.dub] {
+            let numbers: Vec<f64> = list.iter().map(|ep| ep.number).collect();
+            if let Some(offset) = continuous_offset(&numbers, query.episodes) {
+                list.iter_mut().for_each(|ep| ep.number -= offset);
             }
         }
         Ok(data)

@@ -286,20 +286,20 @@ async fn one_extension_at_a_time_in_language_order_until_the_first_hit() {
     let mut listings = vec![None; providers.len()];
     let prefs = prefs(&["en", "es"], &["hi", "en"], None);
 
-    let hit = release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, None).await;
+    let hit = release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, None, 0).await.0;
     assert_eq!(hit, Some(Hit { provider: "english-new".into(), language: Some("en".into()) }));
     assert_eq!(*meter.calls.lock().unwrap(), vec!["english-old", "english-new"]);
     assert_eq!(meter.most.load(Ordering::SeqCst), 1, "never more than one extension in flight");
 
     // The dub: Hindi first; english-new's list is reused, not fetched again.
-    let hit = release_check::find_first(&providers, &query, 5, &Category::Dub, &prefs, &mut listings, None).await;
+    let hit = release_check::find_first(&providers, &query, 5, &Category::Dub, &prefs, &mut listings, None, 0).await.0;
     assert_eq!(hit, Some(Hit { provider: "hindi".into(), language: Some("hi".into()) }));
     assert_eq!(*meter.calls.lock().unwrap(), vec!["english-old", "english-new", "hindi"]);
 
     // Nobody has episode 6: every provider in the user's languages is asked once, in order.
     let mut fresh = vec![None; providers.len()];
     meter.calls.lock().unwrap().clear();
-    let miss = release_check::find_first(&providers, &query, 6, &Category::Sub, &prefs, &mut fresh, None).await;
+    let miss = release_check::find_first(&providers, &query, 6, &Category::Sub, &prefs, &mut fresh, None, 0).await.0;
     assert_eq!(miss, None);
     assert_eq!(*meter.calls.lock().unwrap(), vec!["english-old", "english-new", "english-late", "spanish"]);
     assert_eq!(meter.most.load(Ordering::SeqCst), 1);
@@ -330,7 +330,7 @@ async fn a_paused_extension_is_not_asked_while_another_answers() {
     assert_eq!(release_check::probe_order(&providers, &Category::Sub, &prefs), vec![(1, Some("en".to_string()))]);
     let query = AnimeQuery::new(7, None, Some("Show"));
     let mut listings = vec![None; providers.len()];
-    assert_eq!(release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, None).await, None);
+    assert_eq!(release_check::find_first(&providers, &query, 5, &Category::Sub, &prefs, &mut listings, None, 0).await.0, None);
     // When every one that answers is paused, they are still asked.
     let alone = vec![providers[0].clone()];
     assert_eq!(release_check::probe_order(&alone, &Category::Sub, &prefs), vec![(0, Some("en".to_string()))]);
@@ -388,8 +388,70 @@ async fn a_passed_deadline_stops_the_search_between_extensions_but_asks_one() {
     let prefs = prefs(&["en"], &[], None);
 
     let hit =
-        release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, Some(std::time::Instant::now())).await;
+        release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, Some(std::time::Instant::now()), 0).await;
 
-    assert_eq!(hit, None);
+    assert_eq!(hit, (None, true));
     assert_eq!(*meter.calls.lock().unwrap(), vec!["one"], "the one in progress finished, no new one started");
+}
+
+#[tokio::test]
+async fn each_check_starts_at_a_different_extension_when_the_search_is_cut() {
+    let meter = Arc::new(Meter::default());
+    let providers = vec![
+        site("one", &["en"], &[], &[1.0], &[], &meter),
+        site("two", &["en"], &[], &[1.0], &[], &meter),
+        site("three", &["en"], &[], &[1.0], &[], &meter),
+    ];
+    let query = AnimeQuery::new(7, None, Some("Show"));
+    let prefs = prefs(&["en"], &[], None);
+    for rotate in 0..4 {
+        let mut listings = vec![None; providers.len()];
+        let past = Some(std::time::Instant::now());
+        release_check::find_first(&providers, &query, 9, &Category::Sub, &prefs, &mut listings, past, rotate).await;
+    }
+    assert_eq!(*meter.calls.lock().unwrap(), vec!["one", "two", "three", "one"]);
+}
+
+#[tokio::test]
+async fn a_known_listing_is_read_past_the_deadline() {
+    let meter = Arc::new(Meter::default());
+    let providers = vec![
+        site("one", &["en"], &[], &[1.0], &[], &meter),
+        site("two", &["en"], &[], &[1.0, 9.0], &[], &meter),
+    ];
+    let query = AnimeQuery::new(7, None, Some("Show"));
+    let prefs = prefs(&["en"], &[], None);
+    let mut listings = vec![None; providers.len()];
+    // Listings from an earlier track of the same search.
+    listings[1] = Some(ProviderData { name: "two".into(), sub: vec![EpisodeItem::new("two-9".to_string(), 9.0, None, None, false)], dub: vec![] });
+
+    let (hit, cut) = release_check::find_first(
+        &providers, &query, 9, &Category::Sub, &prefs, &mut listings, Some(std::time::Instant::now()), 0,
+    )
+    .await;
+
+    assert_eq!(hit.map(|h| h.provider), Some("two".to_string()));
+    assert!(!cut);
+}
+
+#[tokio::test]
+async fn the_extension_probe_asks_one_extension_per_track_after_the_deadline() {
+    let meter = Arc::new(Meter::default());
+    let providers = vec![
+        site("sub-one", &["en"], &[], &[1.0], &[], &meter),
+        site("sub-two", &["en"], &[], &[1.0], &[], &meter),
+        site("dub-one", &["en"], &["en"], &[1.0], &[1.0], &meter),
+        site("dub-two", &["en"], &["en"], &[1.0], &[1.0], &meter),
+    ];
+    let source: anix_lib::providers::ProviderSource = Arc::new(move || providers.clone());
+    let wanted = prefs(&["en"], &["en"], None);
+    let language: anix_lib::providers::LanguageSource = Arc::new(move || wanted.clone());
+    let probe = release_check::ExtensionProbe::new(source, language);
+
+    let past = Some(std::time::Instant::now());
+    let found = release_check::ReleaseProbe::find(&probe, &bell(7, 0), 9, &[Category::Sub, Category::Dub], past, 0).await;
+
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|s| s.hit.is_none() && s.cut));
+    assert_eq!(meter.calls.lock().unwrap().len(), 2, "one extension per track: {:?}", meter.calls.lock().unwrap());
 }

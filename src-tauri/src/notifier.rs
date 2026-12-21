@@ -643,17 +643,21 @@ impl Notifier {
 
         // Both tracks of an episode are looked for in one search, which lists each provider once.
         let started = std::time::Instant::now();
+        let budget = self.probe_budget.unwrap_or(PROBE_BUDGET);
+        let deadline = started + budget;
         let mut asked = 0;
         let mut episodes: Vec<(i64, i32)> = plan.check.iter().map(|r| (r.media_id, r.episode)).collect();
         episodes.dedup();
         for (media_id, episode) in episodes {
             let Some(bell) = bell_of(media_id) else { continue };
-            let due: Vec<&release_check::CheckRow> =
+            let mut due: Vec<&release_check::CheckRow> =
                 plan.check.iter().filter(|r| r.media_id == media_id && r.episode == episode).collect();
+            // The track the user watches first: a cut search must not leave it for last.
+            due.sort_by_key(|r| r.track != checks.settings.main_track);
             let tracks: Vec<Category> = due.iter().map(|r| r.track.clone()).collect();
             // The budget is only checked between episodes: an episode that was asked is always
             // noted as checked, and the ones left over are asked at the next step.
-            if asked > 0 && started.elapsed() >= self.probe_budget.unwrap_or(PROBE_BUDGET) {
+            if asked > 0 && started.elapsed() >= budget {
                 break;
             }
             asked += 1;
@@ -662,18 +666,21 @@ impl Notifier {
             for row in &due {
                 release_check::note_check(pool, row, now).await?;
             }
-            let deadline = started + self.probe_budget.unwrap_or(PROBE_BUDGET);
-            let found = checks.probe.find(bell, episode, &tracks, Some(deadline)).await;
+            let rotate = due.first().map_or(0, |r| r.checks as usize);
+            let found = checks.probe.find(bell, episode, &tracks, Some(deadline), rotate).await;
             for row in due {
-                let hit = found.iter().find(|(track, _)| *track == row.track).and_then(|(_, hit)| hit.as_ref());
+                let search = found.iter().find(|s| s.track == row.track);
+                let cut = search.is_some_and(|s| s.cut);
+                let hit = search.and_then(|s| s.hit.as_ref());
                 let Some(hit) = hit else {
                     info!(
-                        "Release check: {} episode {} ({}) not found yet, check {} of at most {}",
+                        "Release check: {} episode {} ({}) not found yet, check {} of at most {}{}",
                         bell.media_title,
                         episode,
                         row.track.as_str(),
                         row.checks + 1,
-                        release_check::MAX_CHECKS
+                        release_check::MAX_CHECKS,
+                        if cut { " (search cut at deadline)" } else { "" }
                     );
                     continue;
                 };

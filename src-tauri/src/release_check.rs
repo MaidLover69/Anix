@@ -11,6 +11,10 @@
 //!
 //! Extensions are asked one at a time, the provider picked in settings first, then by the
 //! language tiers of `providers::languages::plan_tiers`, and the search stops at the first hit.
+//! A step has a time budget: once its deadline has passed no further extension is started
+//! (one per track always is), unless its episode list is already known. A cut search counts as
+//! a check, so each check starts at a different extension (its check count, wrapping around) and
+//! every extension gets asked over the checks of an episode.
 //!
 //! Every track's state is a row of `release_checks`; a hit or a final note is recorded with an
 //! update that only succeeds once, so two processes (the app and `--background`) never both
@@ -227,16 +231,33 @@ pub struct Hit {
 
 #[async_trait]
 pub trait ReleaseProbe: Send + Sync {
-    /// For each of `tracks`, the first extension that has `episode` of the anime.
-    /// No new extension is asked once `deadline` has passed (one is always asked); an extension
-    /// already being asked is never cut short.
+    /// For each of `tracks`, the first extension that has `episode` of the anime. The walk over
+    /// the extensions starts `rotate` places into their order and wraps around. No new
+    /// extension is asked once `deadline` has passed (one per track always is, and one whose
+    /// list is already known costs nothing); an extension already being asked is never cut short.
     async fn find(
         &self,
         bell: &Bell,
         episode: i32,
         tracks: &[Category],
         deadline: Option<std::time::Instant>,
-    ) -> Vec<(Category, Option<Hit>)>;
+        rotate: usize,
+    ) -> Vec<Searched>;
+}
+
+/// The outcome of looking for one track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Searched {
+    pub track: Category,
+    pub hit: Option<Hit>,
+    /// The deadline stopped the search before every extension was asked.
+    pub cut: bool,
+}
+
+impl Searched {
+    pub fn new(track: Category, hit: Option<Hit>) -> Self {
+        Self { track, hit, cut: false }
+    }
 }
 
 fn dub_only(provider: &dyn AnimeProvider) -> bool {
@@ -323,7 +344,9 @@ async fn has_episode(
     listing.as_ref().is_some_and(|data| listed(provider, data, track, episode))
 }
 
-/// The first provider in `order` with the episode, asking one provider at a time.
+/// The first provider in `order` with the episode, asking one provider at a time, starting
+/// `rotate` places into the order. Also whether `deadline` cut the search short.
+#[allow(clippy::too_many_arguments)]
 pub async fn find_first(
     providers: &[Arc<dyn AnimeProvider>],
     query: &AnimeQuery,
@@ -332,17 +355,24 @@ pub async fn find_first(
     prefs: &LanguagePrefs,
     listings: &mut [Option<ProviderData>],
     deadline: Option<std::time::Instant>,
-) -> Option<Hit> {
-    for (n, (idx, language)) in probe_order(providers, track, prefs).into_iter().enumerate() {
-        if n > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-            break;
+    rotate: usize,
+) -> (Option<Hit>, bool) {
+    let mut order = probe_order(providers, track, prefs);
+    if !order.is_empty() {
+        let by = rotate % order.len();
+        order.rotate_left(by);
+    }
+    for (n, (idx, language)) in order.into_iter().enumerate() {
+        // A known list costs nothing, so only a provider that must be asked is held back.
+        if n > 0 && listings[idx].is_none() && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+            return (None, true);
         }
         let provider = providers[idx].as_ref();
         if has_episode(provider, query, episode, track, &mut listings[idx]).await {
-            return Some(Hit { provider: provider.name().to_string(), language });
+            return (Some(Hit { provider: provider.name().to_string(), language }), false);
         }
     }
-    None
+    (None, false)
 }
 
 /// The installed, enabled extensions under the user's language settings.
@@ -381,15 +411,17 @@ impl ReleaseProbe for ExtensionProbe {
         episode: i32,
         tracks: &[Category],
         deadline: Option<std::time::Instant>,
-    ) -> Vec<(Category, Option<Hit>)> {
+        rotate: usize,
+    ) -> Vec<Searched> {
         let providers = (self.providers)();
         let prefs = (self.prefs)();
         let query = query_for(bell).await;
         let mut listings: Vec<Option<ProviderData>> = vec![None; providers.len()];
         let mut out = Vec::new();
         for track in tracks {
-            let hit = find_first(&providers, &query, episode, track, &prefs, &mut listings, deadline).await;
-            out.push((track.clone(), hit));
+            let (hit, cut) =
+                find_first(&providers, &query, episode, track, &prefs, &mut listings, deadline, rotate).await;
+            out.push(Searched { track: track.clone(), hit, cut });
         }
         out
     }

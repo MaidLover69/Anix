@@ -132,6 +132,10 @@ async fn fixture() -> Fixture {
                 "id": "slow", "name": "Slow", "version": "1.0.0", "type": "onlinestream-provider", "language": "javascript",
                 "payload": "const began = Date.now(); while (Date.now() - began < 700) {}\nclass Provider { getSettings() { return { episodeServers: ['late'], supportsDub: false }; } }"
             })),
+            "/repo/twin.json" => Resp::json(json!({
+                "id": "twin", "name": "Twin", "version": "1.0.0", "type": "onlinestream-provider", "language": "javascript",
+                "payload": "const began = Date.now(); while (Date.now() - began < 700) {}\nclass Provider { getSettings() { return { episodeServers: ['late'], supportsDub: false }; } }"
+            })),
             "/repo/empty.json" => Resp::json(json!([{ "id": "m", "type": "manga-provider" }])),
             "/repo/big.json" => Resp::new(200, "application/json", vec![b' '; 3 * 1024 * 1024]),
 
@@ -1761,4 +1765,69 @@ async fn a_lookup_while_a_plugin_starts_shares_its_runtime() {
     let plugin = registry.list_plugins().into_iter().find(|p| p.id == "slow").unwrap();
     assert_eq!(plugin.servers, ["late"]);
     assert!(plugin.error.is_none());
+}
+
+/// Threads alive right now for the plugin, each of which is one started runtime.
+#[cfg(target_os = "linux")]
+fn plugin_threads(id: &str) -> usize {
+    let name = format!("plugin-{}\n", id);
+    std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
+        .filter(|comm| *comm == name)
+        .count()
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_first_uses_at_once_start_one_runtime() {
+    let dir = scratch_dir("twin-start");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.site.url("/repo/twin.json")).await.unwrap();
+    }
+    // The registry that installed it is gone; its thread ends on its own.
+    while plugin_threads("twin") > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let registry = open(&dir);
+    let load = || {
+        let registry = registry.clone();
+        tokio::spawn(async move { registry.load_all().await })
+    };
+    let (first, second) = (load(), load());
+    // Both are inside the 0.7 s start now.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(plugin_threads("twin"), 1);
+    first.await.unwrap();
+    second.await.unwrap();
+    assert_eq!(plugin_threads("twin"), 1);
+}
+
+/// Installs the one-plugin repository, replaces its stored code, and loads it in a new registry
+/// in which a lookup has prepared (and so shares) the runtime first.
+async fn load_shared_with_code(name: &str, code: &str) -> Option<String> {
+    let dir = scratch_dir(name);
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.site.url("/repo/one.json")).await.unwrap();
+    }
+    std::fs::write(dir.join("payloads").join("single.js"), code).unwrap();
+    let registry = open(&dir);
+    assert_eq!(registry.providers().len(), 1);
+    registry.load_all().await;
+    registry.list_plugins().into_iter().find(|p| p.id == "single").unwrap().error
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_plugin_that_fails_is_marked_broken() {
+    let error = load_shared_with_code("shared-throws", "class Provider { getSettings() { throw new Error('boom'); } }").await;
+    assert!(error.as_deref().unwrap_or_default().contains("boom"), "{:?}", error);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_plugin_that_is_too_busy_to_answer_is_not_marked_broken() {
+    // Never answers, so the status read times out.
+    let code = "class Provider { getSettings() { return new Promise(() => {}); } }";
+    assert_eq!(load_shared_with_code("shared-busy", code).await, None);
 }

@@ -75,14 +75,15 @@ impl ProviderSettings {
     }
 }
 
-/// Asks a plugin for its settings; an object is required.
-pub async fn read_settings(runtime: &PluginRuntime) -> Result<ProviderSettings, String> {
+/// Asks a plugin for its settings; an object is required. The flag on an error is true when no
+/// answer came at all (timed out or stopped), which on a shared runtime another call can cause.
+pub async fn read_settings(runtime: &PluginRuntime) -> Result<ProviderSettings, (String, bool)> {
     let value = runtime
         .call("getSettings", &[], SETTINGS_TIMEOUT, SessionUse::Existing)
         .await
-        .map_err(|e| format!("getSettings failed: {}", e.reason()))?;
+        .map_err(|e| (format!("getSettings failed: {}", e.reason()), !matches!(e, PluginError::Script(_))))?;
     if !value.is_object() {
-        return Err("getSettings did not return an object".to_string());
+        return Err(("getSettings did not return an object".to_string(), false));
     }
     Ok(ProviderSettings::from_json(&value))
 }

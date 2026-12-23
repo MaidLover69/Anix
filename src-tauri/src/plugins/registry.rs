@@ -775,7 +775,8 @@ impl PluginRegistry {
     async fn load(&self, plugin: &StoredPlugin) -> Result<ProviderSettings, LoadFailure> {
         // One runtime per plugin: the entry is looked up or made under one lock, so a lookup that
         // comes while the engine starts shares it instead of making its own. A runtime a lookup
-        // may be using (`shared`) can answer slowly; that is not the plugin being broken.
+        // may be using (`shared`) can leave the status read unanswered; that is not the plugin
+        // being broken, unlike an answer that is an error.
         let (runtime, shared) = {
             let mut loaded = self.inner.loaded.lock().unwrap_or_else(|p| p.into_inner());
             match loaded.get(&plugin.id).filter(|l| l.revision == plugin.revision) {
@@ -795,11 +796,11 @@ impl PluginRegistry {
             .map_err(LoadFailure::Broken)?;
         let settings = match read_settings(&runtime).await {
             Ok(settings) => settings,
-            Err(reason) if shared => {
+            Err((reason, true)) if shared => {
                 tracing::debug!("plugin {} is busy, its status stays as stored: {}", plugin.id, reason);
                 return Err(LoadFailure::Busy);
             }
-            Err(reason) => return Err(LoadFailure::Broken(reason)),
+            Err((reason, _)) => return Err(LoadFailure::Broken(reason)),
         };
         let languages = Languages::effective(plugin.languages.as_ref(), &plugin.lang, settings.supports_dub);
         let provider = Arc::new(

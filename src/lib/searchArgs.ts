@@ -15,6 +15,8 @@ export interface SearchArgsInput {
   /** WINTER, SPRING, SUMMER or FALL. */
   season?: string;
   studio?: string;
+  /** Overrides the adult-content setting for this search. */
+  hideAdult?: boolean;
 }
 
 export function searchInvokeArgs(params: SearchArgsInput): Record<string, unknown> {
@@ -31,5 +33,6 @@ export function searchInvokeArgs(params: SearchArgsInput): Record<string, unknow
     year: params.year || null,
     season: params.season || null,
     studio: params.studio?.trim() || null,
+    ...(params.hideAdult === undefined ? {} : { hideAdult: params.hideAdult }),
   };
 }

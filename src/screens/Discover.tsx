@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router';
 import { useTabsStore } from '../stores/tabsStore';
 import { onFiltersChange } from '../lib/discoverMemory';
-import { useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { Search, ChevronLeft, ChevronRight, ChevronDown, X, SearchX, Dices, History, Check, EyeOff, Info, SlidersHorizontal, BookmarkPlus } from 'lucide-react';
 import clsx from 'clsx';
@@ -17,10 +17,11 @@ import { SurpriseCard } from '../components/SurpriseCard';
 import { CreatePlaylistModal } from '../components/library/CreatePlaylistModal';
 import { ruleFromSearch } from '../lib/smartRule';
 import { searchInvokeArgs } from '../lib/searchArgs';
+import { collectPages, hidesWatched, SURPRISE_MIN_SCORE, surpriseDraw, surprisePool, visibleTitles, type SurpriseMode } from '../lib/discoverFilters';
+import { useWatchedSeries } from '../hooks/useWatchedSeries';
 import { useSearchAnime } from '../hooks/useAniList';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useSearchHistory } from '../hooks/useSearchHistory';
-import { useWatchedHistory, useWatchlist } from '../hooks/useLibrary';
 import { Spinner } from '../components/ui/Spinner';
 import { mediaFormatLabel } from '../components/library/format';
 import { t, type TKey } from '../i18n';
@@ -121,10 +122,13 @@ const PER_PAGE = 24;
 const SEARCH_DEBOUNCE_MS = 350;
 const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6';
 
-// "Surprise me" draws from this many pages of the most popular titles, keeping well-rated ones.
-const SURPRISE_PAGES = 10;
-const SURPRISE_PER_PAGE = 50;
-const SURPRISE_MIN_SCORE = 75;
+// "Hide watched" reads on past the watched titles: this many catalogue pages of this size per page shown.
+const WATCHED_PAGES = 8;
+const BATCH_SIZE = 50;
+// ...and never more than this in all: AniList allows 30 requests a minute.
+const MAX_WATCHED_PAGES = 16;
+// "Surprise me" tries a page this deep first, then shallower ones when a draw has nothing to show.
+const SURPRISE_DEPTHS = [100, 40, 10, 3];
 
 function oneOf(value: string | null, options: { value: string }[], fallback: string): string {
   return value !== null && options.some((o) => o.value === value) ? value : fallback;
@@ -143,7 +147,6 @@ export const Discover: React.FC = () => {
   const high = useHighModule();
   const memeText = useMemeText();
   const searchHistory = useSearchHistory();
-  const [surpriseOpen, setSurpriseOpen] = useState(false);
   const [formats, statuses, sorts, minScores, seasons, years] = useMemo(
     () => [FORMATS(), STATUSES(), SORTS(), MIN_SCORES(), SEASONS(), YEARS()],
     []
@@ -173,7 +176,10 @@ export const Discover: React.FC = () => {
   const year = oneOf(searchParams.get('year'), years, '');
   const season = oneOf(searchParams.get('season'), seasons, '');
   const studio = (searchParams.get('studio') ?? '').trim().slice(0, 80);
-  const hideWatched = searchParams.get('unwatched') === '1';
+  const hideWatched = hidesWatched(searchParams.get('unwatched'), urlQuery);
+  // Only a choice that differs from the default is kept in the URL (and so per tab).
+  const setHideWatched = (on: boolean) =>
+    setParam('unwatched', on ? '1' : '0', hidesWatched(null, urlQuery) ? '1' : '0');
   const format = oneOf(searchParams.get('format'), formats, '');
   const status = oneOf(searchParams.get('status'), statuses, '');
   const sort = oneOf(searchParams.get('sort'), sorts, DEFAULT_SORT);
@@ -231,44 +237,60 @@ export const Discover: React.FC = () => {
     setInput(urlQuery);
   }, [urlQuery]);
 
-  const {
-    data: animeList = [],
-    isLoading,
-    isFetching,
-    isError,
-    error,
-    isPlaceholderData,
-    refetch,
-  } = useSearchAnime(
-    {
-      query: urlQuery || undefined,
-      genres: selectedGenres.length > 0 ? selectedGenres : undefined,
-      format: format || undefined,
-      status: status || undefined,
-      sort,
-      page,
-      perPage: PER_PAGE,
-      excludeGenres: excludedGenres.length > 0 ? excludedGenres : undefined,
-      minScore: minScore ? Number(minScore) : undefined,
-      year: year ? Number(year) : undefined,
-      season: season || undefined,
-      studio: studio || undefined,
-    },
-    { keepPrevious: true }
-  );
+  const filters: SearchParams = {
+    query: urlQuery || undefined,
+    genres: selectedGenres.length > 0 ? selectedGenres : undefined,
+    format: format || undefined,
+    status: status || undefined,
+    sort,
+    excludeGenres: excludedGenres.length > 0 ? excludedGenres : undefined,
+    minScore: minScore ? Number(minScore) : undefined,
+    year: year ? Number(year) : undefined,
+    season: season || undefined,
+    studio: studio || undefined,
+  };
+  // shortcut: with "Hide watched" off, one entry per series holds within a page; there is no
+  // memory across pages.
+  const onePerSeries = settings?.one_entry_per_series !== false;
+  const plain = useSearchAnime({ ...filters, page, perPage: PER_PAGE }, { keepPrevious: true, enabled: !hideWatched });
 
-  // "Hide watched": anything with a watched episode or marked Completed.
-  const { data: watchedRows } = useWatchedHistory(hideWatched);
-  const { data: watchlist } = useWatchlist();
-  const watchedIds = useMemo(
-    () =>
-      new Set([
-        ...(watchedRows ?? []).map((row) => row.anilist_id),
-        ...(watchlist ?? []).filter((entry) => entry.status === 'COMPLETED').map((entry) => entry.anilist_id),
-      ]),
-    [watchedRows, watchlist]
-  );
-  const shown = hideWatched ? animeList.filter((anime) => !watchedIds.has(anime.id)) : animeList;
+  // "Hide watched": every season and part of a series with a watched episode, Watching or Completed.
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
+  const { data: watched, ready: watchedReady } = useWatchedSeries({ enabled: hideWatched || surpriseOpen });
+  const watchedKey = useMemo(() => [...(watched ?? [])].sort((a, b) => a - b), [watched]);
+  // shortcut: a user who watched nearly all of the first hundreds can see short pages here; a
+  // server-side "not in these ids" filter would fix that.
+  const unwatched = useQuery({
+    queryKey: ['searchAnime', 'unwatched', filters, page, onePerSeries, watchedKey],
+    queryFn: () =>
+      collectPages(
+        (batch) => {
+          const params: SearchParams = { ...filters, page: batch, perPage: BATCH_SIZE };
+          return queryClient.fetchQuery<Media[]>({
+            queryKey: ['searchAnime', params],
+            queryFn: () => invoke<Media[]>('search_anime', searchInvokeArgs(params)),
+            staleTime: 2 * 60 * 1000,
+          });
+        },
+        (all) => visibleTitles(all, { hidden: watched, onePerSeries }),
+        page * PER_PAGE,
+        Math.min(page * WATCHED_PAGES, MAX_WATCHED_PAGES),
+        { emptyEnds: !studio }
+      ),
+    // Waits for the linked ids, so watched sequels do not flash up first.
+    enabled: hideWatched && watchedReady,
+    placeholderData: keepPreviousData,
+    staleTime: 2 * 60 * 1000,
+    // A short answer after a failed page is shown, then read again.
+    refetchInterval: (query) => (query.state.data?.partial ? 30 * 1000 : false),
+  });
+
+  const { isFetching, isError, error, isPlaceholderData, refetch } = hideWatched ? unwatched : plain;
+  const isLoading = hideWatched ? unwatched.isPending : plain.isLoading;
+  const animeList = plain.data ?? [];
+  const shown = hideWatched
+    ? (unwatched.data?.items.slice((page - 1) * PER_PAGE, page * PER_PAGE) ?? [])
+    : visibleTitles(animeList, { onePerSeries });
 
   // A genre chip goes off → included → left out → off.
   const cycleGenre = (genre: string) =>
@@ -309,28 +331,33 @@ export const Discover: React.FC = () => {
     if (trimmed) searchHistory.record(trimmed);
   };
 
-  // One batch of "Surprise me" picks: a random page of the most popular titles, well-rated ones first.
-  const drawSurprise = useCallback(async (): Promise<Media[]> => {
-    const params: SearchParams = {
-      sort: 'POPULARITY_DESC',
-      page: 1 + Math.floor(Math.random() * SURPRISE_PAGES),
-      perPage: SURPRISE_PER_PAGE,
-    };
-    // Same key as useSearchAnime, so a page drawn before is served from the cache.
-    const list = await queryClient.fetchQuery<Media[]>({
-      queryKey: ['searchAnime', params],
-      queryFn: () =>
-        invoke<Media[]>('search_anime', searchInvokeArgs(params)),
-      staleTime: 30 * 60 * 1000,
-    });
-    // The backend already leaves adult titles out unless they are allowed in Settings.
-    const allowAdult = settings?.hide_adult_content === false;
-    const eligible = list.filter((m) => m.status !== 'NOT_YET_RELEASED' && (allowAdult || !m.is_adult));
-    const wellRated = eligible.filter((m) => (m.average_score ?? 0) >= SURPRISE_MIN_SCORE);
-    const pool = wellRated.length > 0 ? wellRated : eligible;
-    if (pool.length === 0) throw new Error(t('discover.nothingToPick'));
-    return pool;
-  }, [queryClient, settings?.hide_adult_content]);
+  // One batch of "Surprise me" picks from a random corner of the catalogue. The ref keeps a
+  // library change from replacing the card on screen.
+  const watchedRef = useRef(watched);
+  watchedRef.current = watched;
+  const drawSurprise = useCallback(
+    async (seen: Media[], mode: SurpriseMode, hideAdult: boolean): Promise<Media[]> => {
+      let failure: unknown;
+      for (const depth of SURPRISE_DEPTHS) {
+        const minScore = mode === 'normal' ? SURPRISE_MIN_SCORE : undefined;
+        const params: SearchParams = { ...surpriseDraw(depth), perPage: BATCH_SIZE, hideAdult, minScore };
+        try {
+          const list = await queryClient.fetchQuery<Media[]>({
+            queryKey: ['searchAnime', params],
+            queryFn: () => invoke<Media[]>('search_anime', searchInvokeArgs(params)),
+            staleTime: 30 * 60 * 1000,
+          });
+          const pool = surprisePool(list, { mode, hideAdult, watched: watchedRef.current ?? new Set(), shown: seen });
+          if (pool.length > 0) return pool;
+        } catch (err) {
+          // A fallback catalogue may not have this order; the next draw tries another.
+          failure = err;
+        }
+      }
+      throw failure ?? new Error(t('discover.nothingToPick'));
+    },
+    [queryClient]
+  );
 
   const hasActiveFilters =
     !!input.trim() ||
@@ -343,7 +370,7 @@ export const Discover: React.FC = () => {
     !!year ||
     !!season ||
     !!studio ||
-    hideWatched ||
+    searchParams.has('unwatched') ||
     sort !== DEFAULT_SORT;
 
   // The filters in the URL as a smart-collection rule; null when only a sort order is set.
@@ -363,7 +390,9 @@ export const Discover: React.FC = () => {
     </span>
   ) : null;
   // shortcut: a studio page is cut down after AniList answers, so a short page may still have a next one.
-  const mayHaveNext = animeList.length >= PER_PAGE || (!!studio && animeList.length > 0) || (!!fallback && animeList.length > 0);
+  const mayHaveNext = hideWatched
+    ? !!unwatched.data && (unwatched.data.items.length > page * PER_PAGE || (!unwatched.data.ended && page * WATCHED_PAGES < MAX_WATCHED_PAGES && shown.length > 0))
+    : animeList.length >= PER_PAGE || (!!studio && animeList.length > 0) || (!!fallback && animeList.length > 0);
   // Past the first page the pager always shows, so an empty or failed page still has a way back.
   const showPager = page > 1 || (!isError && mayHaveNext);
 
@@ -421,7 +450,7 @@ export const Discover: React.FC = () => {
             options={high ? sorts.map((o) => ({ ...o, label: memeText('sort', o.label) })) : sorts}
           />
           <label className="flex cursor-pointer items-center gap-2 text-[13px] text-text-secondary">
-            <Switch checked={hideWatched} onChange={(on) => setParam('unwatched', on ? '1' : '')} />
+            <Switch checked={hideWatched} onChange={setHideWatched} />
             {t('discover.hideWatched')}
           </label>
 
@@ -577,8 +606,8 @@ export const Discover: React.FC = () => {
           retryLabel={isFetching ? t('discover.retrying') : t('common.retry')}
         />
       ) : shown.length === 0 ? (
-        animeList.length > 0 ? (
-          // "Hide watched" filters this page only; later pages can still have unwatched results.
+        hideWatched && page === 1 && !!unwatched.data?.read ? (
+          // The catalogue has titles, all of them watched.
           <EmptyState
             icon={<EyeOff aria-hidden="true" className="h-8 w-8" />}
             title={t('discover.allWatched')}
@@ -656,7 +685,7 @@ export const Discover: React.FC = () => {
         </nav>
       )}
 
-      <SurpriseCard isOpen={surpriseOpen} onClose={() => setSurpriseOpen(false)} draw={drawSurprise} />
+      <SurpriseCard isOpen={surpriseOpen} onClose={() => setSurpriseOpen(false)} draw={drawSurprise} watchedReady={watchedReady} />
       {saveRule && (
         <CreatePlaylistModal
           rule={saveRule}

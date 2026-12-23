@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   window_buttons: 'desktop',
   use_system_accent: false,
   playful_touches: true,
+  one_entry_per_series: true,
   meme_mode: 'low',
   release_check_hours: 3,
   background_alerts: false,

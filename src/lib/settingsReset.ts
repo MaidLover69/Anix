@@ -12,7 +12,7 @@ export const SECTION_RESET_KEYS: Readonly<Record<string, readonly string[]>> = {
   // shortcuts has its own reset buttons.
   sources: [
     'preferred_provider', 'provider_order', 'hide_adult_content', 'preferred_sub_languages', 'preferred_dub_languages',
-    'subtitle_variant_preference', 'only_preferred_languages',
+    'subtitle_variant_preference', 'only_preferred_languages', 'one_entry_per_series',
   ],
   downloads: ['download_quality', 'max_parallel_downloads', 'download_speed_limit_kbps', 'download_all_subtitles'],
   system: ['minimize_to_tray', 'start_with_desktop', 'start_page', 'image_cache_mb'],

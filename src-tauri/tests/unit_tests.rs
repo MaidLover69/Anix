@@ -547,3 +547,20 @@ fn a_service_that_did_not_answer_is_skipped_only_for_a_while() {
     assert!(pause.active(now + Duration::from_secs(179)));
     assert!(!pause.active(now + Duration::from_secs(181)), "tried again after the pause");
 }
+
+#[test]
+fn a_list_result_keeps_the_ids_and_formats_it_links_to() {
+    let media = anix_lib::clients::anilist::parse_media_json(&serde_json::json!({
+        "id": 1,
+        "relations": { "edges": [
+            { "relationType": "SEQUEL", "node": { "id": 2, "format": "TV" } },
+            { "relationType": "SIDE_STORY", "node": null }
+        ] }
+    }))
+    .unwrap();
+
+    assert_eq!(media.relations.len(), 1);
+    assert_eq!(media.relations[0].relation_type.as_deref(), Some("SEQUEL"));
+    let link = &media.relations[0];
+    assert_eq!((link.id, link.format.as_deref()), (2, Some("TV")));
+}

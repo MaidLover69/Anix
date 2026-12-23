@@ -222,6 +222,7 @@ pub fn run() {
             commands::fetch_home_data,
             commands::search_anime,
             commands::fetch_anime_details,
+            commands::saved_anime_details,
             commands::get_anilist_viewer,
             commands::fetch_anilist_library,
             commands::save_anilist_entry,

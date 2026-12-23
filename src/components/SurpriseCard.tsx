@@ -6,6 +6,10 @@ import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
 import { Chip } from './ui/Chip';
 import { Spinner } from './ui/Spinner';
+import { Switch } from './ui/Switch';
+import { useSettings } from '../hooks/useSettings';
+import { useStoredChoice } from '../hooks/useStoredChoice';
+import { SURPRISE_MODES, type SurpriseMode } from '../lib/discoverFilters';
 import { ShimmerImage } from './ShimmerImage';
 import { errorMessage } from './ui/ErrorState';
 import { mediaFormatLabel } from './library/format';
@@ -17,8 +21,10 @@ import type { Media } from '../types';
 interface SurpriseCardProps {
   isOpen: boolean;
   onClose: () => void;
-  /** A fresh batch of picks to draw from (a random page of well-rated titles). */
-  draw: () => Promise<Media[]>; // i18n-ignore
+  /** A fresh batch of picks to draw from, without any series in `seen`. */
+  draw: (seen: Media[], mode: SurpriseMode, hideAdult: boolean) => Promise<Media[]>; // i18n-ignore
+  /** Whether the whole set of watched series is known; Normal mode waits for it. */
+  watchedReady: boolean;
 }
 
 /** How far the card is dragged before letting go skips (left) or opens (right) it. */
@@ -29,40 +35,57 @@ function plainText(html: string | null): string {
   return (html ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw }) => {
+const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw, watchedReady }) => {
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
   const [pick, setPick] = useState<Media | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [mode, setMode] = useStoredChoice<SurpriseMode>('surprise-mode', SURPRISE_MODES, 'normal');
+  const hideAdultSetting = useSettings().data?.hide_adult_content !== false;
+  const [adultChoice, setHideAdult] = useState<boolean | null>(null);
+  const hideAdult = adultChoice ?? hideAdultSetting;
   const [dx, setDx] = useState(0);
   const [flinging, setFlinging] = useState<'left' | 'right' | null>(null);
   const queue = useRef<Media[]>([]);
-  const seen = useRef(new Set<number>());
+  const seen = useRef<Media[]>([]);
+  // Only the latest draw may answer: a switch can change while one is loading.
+  const latest = useRef(0);
+  // Latched: a later library change does not replace the card on screen.
+  const known = useRef(false);
+  known.current ||= watchedReady;
+  const waiting = mode === 'normal' && !known.current;
   const drag = useRef<{ x: number; id: number } | null>(null);
 
   const next = useCallback(async () => {
+    const run = ++latest.current;
     setError(null);
     try {
-      // A batch can be all seen already; a few more draws find new ones.
-      for (let tries = 0; queue.current.length === 0 && tries < 3; tries++) {
-        const fresh = (await draw()).filter((m) => !seen.current.has(m.id));
+      if (queue.current.length === 0) {
+        const fresh = await draw(seen.current, mode, hideAdult);
+        if (run !== latest.current) return;
         queue.current = fresh.sort(() => Math.random() - 0.5);
       }
       const nextPick = queue.current.shift();
       if (!nextPick) throw new Error(t('surpriseCard.seenEverything'));
-      seen.current.add(nextPick.id);
+      seen.current.push(nextPick);
       setPick(nextPick);
     } catch (err) {
+      if (run !== latest.current) return;
       setError(err);
     }
     // Reset together with the new pick, so the flung card does not snap back while the batch loads.
     setDx(0);
     setFlinging(null);
-  }, [draw]);
+  }, [draw, mode, hideAdult]);
 
   useEffect(() => {
-    void next();
-  }, [next]);
+    // A new mode or 18+ choice starts a new batch.
+    queue.current = [];
+    if (!waiting) return void next();
+    latest.current++;
+    setPick(null);
+    setError(null);
+  }, [next, waiting]);
 
   const open = useCallback(() => {
     if (!pick) return;
@@ -97,6 +120,19 @@ const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw }
 
   return (
     <div onKeyDown={onKeyDown} className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label={t('surpriseCard.mode')} className="flex gap-2">
+          {SURPRISE_MODES.map((value) => (
+            <Chip key={value} selected={mode === value} onClick={() => setMode(value)}>
+              {t(value === 'normal' ? 'surpriseCard.modeNormal' : 'surpriseCard.modeRandom')}
+            </Chip>
+          ))}
+        </div>
+        <label className="flex cursor-pointer items-center gap-2 text-[13px] text-text-secondary">
+          <Switch checked={hideAdult} onChange={setHideAdult} />
+          {t('surpriseCard.hideAdult')}
+        </label>
+      </div>
       <div className="relative flex min-h-[320px] items-center justify-center overflow-hidden p-2">
         {error ? (
           <p role="alert" className="text-center text-[13px] text-state-error">
@@ -178,9 +214,9 @@ const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw }
 };
 
 /** "Surprise me": one random pick at a time; skip it (←, drag left) or open it (→, drag right). */
-export const SurpriseCard: React.FC<SurpriseCardProps> = ({ isOpen, onClose, draw }) => (
+export const SurpriseCard: React.FC<SurpriseCardProps> = ({ isOpen, onClose, draw, watchedReady }) => (
   <Modal isOpen={isOpen} onClose={onClose} title={<Meme spot="surprise" plain={t('surpriseCard.title')} />} size="xl">
     {/* Mounted only while open, so each visit starts with a new pick. */}
-    {isOpen && <CardBody onClose={onClose} draw={draw} />}
+    {isOpen && <CardBody onClose={onClose} draw={draw} watchedReady={watchedReady} />}
   </Modal>
 );

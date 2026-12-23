@@ -1,9 +1,11 @@
 import React from 'react';
 import { HorizontalRail } from './HorizontalRail';
 import { useSettings } from '../hooks/useSettings';
+import { useWatchedSeries } from '../hooks/useWatchedSeries';
+import { visibleTitles } from '../lib/discoverFilters';
 import { t } from '../i18n';
 import type { MemeSpot } from './meme/Meme';
-import type { AnimeDetails, Media, RelationEdge } from '../types';
+import type { AnimeDetails, Media, RecommendationNode } from '../types';
 
 /**
  * The recommendations of a details answer as cards: AniList's, or MyAnimeList's while AniList
@@ -11,7 +13,7 @@ import type { AnimeDetails, Media, RelationEdge } from '../types';
  */
 export function recommendationMedia(details: AnimeDetails | null | undefined, hideAdult: boolean): Media[] {
   const seen = new Set<number>([0, details?.id ?? 0]);
-  const picks: RelationEdge['node'][] = [];
+  const picks: NonNullable<RecommendationNode['mediaRecommendation']>[] = [];
   for (const { mediaRecommendation: m } of details?.recommendations?.nodes ?? []) {
     if (!m || seen.has(m.id) || (hideAdult && m.isAdult)) continue;
     seen.add(m.id);
@@ -41,6 +43,8 @@ export function recommendationMedia(details: AnimeDetails | null | undefined, hi
     favourites: null,
     genres: [],
     is_adult: !!m.isAdult,
+    relations:
+      m.relations?.edges.flatMap((e) => (e.node ? [{ relation_type: e.relationType, id: e.node.id, format: e.node.format }] : [])) ?? [],
   }));
 }
 
@@ -51,7 +55,11 @@ export const Recommendations: React.FC<{ details: AnimeDetails | null | undefine
   titleSpot,
 }) => {
   const { data: settings } = useSettings();
-  const items = recommendationMedia(details, settings?.hide_adult_content !== false);
+  const { data: completed } = useWatchedSeries({ completedOnly: true, enabled: false });
+  const items = visibleTitles(recommendationMedia(details, settings?.hide_adult_content !== false), {
+    hidden: completed,
+    onePerSeries: settings?.one_entry_per_series !== false,
+  });
   if (items.length === 0) return null;
   return <HorizontalRail title={title} titleSpot={titleSpot} items={items} />;
 };

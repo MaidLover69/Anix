@@ -1,6 +1,6 @@
 use crate::clients::app_settings;
 use crate::error::AppError;
-use crate::models::{AiringEntry, CoverImage, Media, MediaTitle};
+use crate::models::{AiringEntry, CoverImage, Media, MediaTitle, RelationLink};
 use reqwest::header::RETRY_AFTER;
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
@@ -36,6 +36,15 @@ popularity
 favourites
 isAdult
 genres
+relations {
+    edges {
+        relationType
+        node {
+            id
+            format
+        }
+    }
+}
 "#;
 
 const MEDIA_DETAILS_QUERY: &str = r#"
@@ -164,6 +173,15 @@ query ($id: Int) {
                     averageScore
                     seasonYear
                     isAdult
+                    relations {
+                        edges {
+                            relationType
+                            node {
+                                id
+                                format
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -514,7 +532,7 @@ impl AniListClient {
             variables.insert("season".to_string(), json!(season));
         }
         variables.insert("sort".to_string(), json!([q.sort()]));
-        if app_settings::current().hide_adult_content {
+        if q.hide_adult {
             variables.insert("isAdult".to_string(), json!(false));
         }
 
@@ -901,6 +919,20 @@ impl AniListClient {
     }
 }
 
+/// The ids and formats a list result links to, for telling series apart.
+fn parse_relation_links(relations: &Value) -> Vec<RelationLink> {
+    let edges = relations["edges"].as_array().into_iter().flatten();
+    edges
+        .filter_map(|edge| {
+            Some(RelationLink {
+                relation_type: edge["relationType"].as_str().map(String::from),
+                id: i32::try_from(edge["node"]["id"].as_i64()?).ok()?,
+                format: edge["node"]["format"].as_str().map(String::from),
+            })
+        })
+        .collect()
+}
+
 pub fn parse_media_json(val: &serde_json::Value) -> Result<Media, AppError> {
     let id = val["id"]
         .as_i64()
@@ -986,6 +1018,6 @@ pub fn parse_media_json(val: &serde_json::Value) -> Result<Media, AppError> {
         next_airing_episode,
         trailer: None,
         characters: Vec::new(),
-        relations: Vec::new(),
+        relations: parse_relation_links(&val["relations"]),
     })
 }

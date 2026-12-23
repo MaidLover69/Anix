@@ -319,6 +319,8 @@ struct HostState {
     handle: RefCell<Option<Handle>>,
     dom: RefCell<DomStore>,
     finished: RefCell<Vec<(u64, bool, String)>>,
+    /// Scripts cannot catch running out of memory, so the driver never reports it itself.
+    out_of_memory: Cell<bool>,
     requests_in_flight: Cell<usize>,
     calls_allowed_to_create: Cell<usize>,
     slept_this_slice: Cell<Duration>,
@@ -765,6 +767,13 @@ fn install_host<'js>(ctx: &Ctx<'js>, state: Rc<HostState>) -> rquickjs::Result<O
     Ok(host)
 }
 
+/// The engine's own error, not one a script threw with the same wording: only the
+/// engine's cannot be caught.
+fn is_out_of_memory(thrown: &Value<'_>) -> bool {
+    let message = thrown.as_exception().and_then(|e| e.message());
+    thrown.is_uncatchable_error() && message.is_some_and(|m| m.contains("out of memory"))
+}
+
 fn exception_text(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
     let caught: Result<(), rquickjs::CaughtError> = Err::<(), _>(error).catch(ctx);
     match caught {
@@ -831,6 +840,7 @@ impl Vm {
             handle: RefCell::new(None),
             dom: RefCell::new(DomStore::default()),
             finished: RefCell::new(Vec::new()),
+            out_of_memory: Cell::new(false),
             requests_in_flight: Cell::new(0),
             calls_allowed_to_create: Cell::new(0),
             slept_this_slice: Cell::new(Duration::ZERO),
@@ -899,21 +909,24 @@ impl Vm {
         }
         loaded?;
         vm.drain_jobs();
+        if vm.host.out_of_memory.get() {
+            return Err("the plugin ran out of memory while loading".to_string());
+        }
         Ok(vm)
     }
 
     fn drain_jobs(&self) {
-        loop {
-            match self.runtime.execute_pending_job() {
-                Ok(true) => continue,
-                Ok(false) => break,
-                Err(_) => {
-                    if self.host.interrupted.load(Ordering::SeqCst) {
-                        break;
-                    }
+        self.context.with(|ctx| {
+            // Draining stops at each job that throws; carry on unless the script was interrupted.
+            while let Err(failed) = ctx.drain_jobs() {
+                if failed.into_value(&ctx).is_ok_and(|value| is_out_of_memory(&value)) {
+                    self.host.out_of_memory.set(true);
+                }
+                if self.host.interrupted.load(Ordering::SeqCst) {
+                    break;
                 }
             }
-        }
+        });
     }
 
     fn enter(&self, entry: &str, run: impl for<'js> FnOnce(Ctx<'js>, Function<'js>) -> rquickjs::Result<()>) {
@@ -924,7 +937,14 @@ impl Vm {
                 let function: Function = driver.get(entry)?;
                 run(ctx.clone(), function)
             })();
-            if let Err(error) = outcome {
+            if let Err(mut error) = outcome {
+                if error.is_exception() {
+                    let thrown = ctx.catch();
+                    if is_out_of_memory(&thrown) {
+                        self.host.out_of_memory.set(true);
+                    }
+                    error = ctx.throw(thrown);
+                }
                 let text = exception_text(&ctx, error);
                 tracing::debug!("plugin {}: {} failed: {}", self.host.id, entry, text);
             }
@@ -1020,6 +1040,10 @@ impl Vm {
                     "stopped: the script ran for more than {} seconds without pausing",
                     self.host.limits.slice.as_secs()
                 )));
+                return Exit::Rebuild;
+            }
+            if self.host.out_of_memory.get() {
+                self.fail_all(PluginError::Script("out of memory".to_string()));
                 return Exit::Rebuild;
             }
             if self.calls.is_empty() {

@@ -95,17 +95,21 @@ assert.deepEqual(
     { media_id: 4, title: 'D', cover: null, aired: 1, seen: 0 },
   ]),
   [
-    { id: 1, title: 'A', cover: null, episode: 3 },
-    { id: 4, title: 'D', cover: null, episode: 1 },
+    { id: 1, title: 'A', cover: null, episode: 3, aired: 5 },
+    { id: 4, title: 'D', cover: null, episode: 1, aired: 1 },
   ]
 );
 
-// "New episodes" to a playlist: all cards, or only the picked ones, one entry per card in row order.
+// "New episodes" to a playlist: all cards, or only the picked ones; every aired, unwatched episode, in row order.
 const fresh = newEpisodeItems([
   { media_id: 1, title: 'A', cover: null, aired: 3, seen: 1 },
   { media_id: 2, title: 'B', cover: 'b', aired: 5, seen: 4 },
 ]);
-assert.deepEqual(playlistEntries(fresh).map((e) => [e.anilistId, e.episodeNumber]), [[1, 2], [2, 5]]);
+assert.deepEqual(playlistEntries(fresh).map((e) => [e.anilistId, e.episodeNumber]), [[1, 2], [1, 3], [2, 5]]);
+// A long show belled late is capped, newest last.
+const long = playlistEntries(newEpisodeItems([{ media_id: 7, title: 'L', cover: null, aired: 1100, seen: 0 }]));
+assert.equal(long.length, 50);
+assert.deepEqual([long[0].episodeNumber, long[49].episodeNumber], [1051, 1100]);
 assert.deepEqual(playlistEntries(fresh, new Set([2, 9])), [{ anilistId: 2, seriesTitle: 'B', seriesCover: 'b', episodeNumber: 5 }]);
 assert.deepEqual(playlistEntries(fresh, new Set()), []);
 console.log('new episodes to playlist: ok');

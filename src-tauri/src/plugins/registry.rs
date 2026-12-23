@@ -412,6 +412,8 @@ enum LoadFailure {
 
 struct Loaded {
     revision: u64,
+    /// A lookup has taken this entry's provider, so it may be keeping the runtime busy.
+    handed_out: bool,
     /// Its status (error, dub support, servers) was read from the running plugin, not taken from
     /// the stored state. A plugin a lookup started first is not checked yet.
     checked: bool,
@@ -767,7 +769,7 @@ impl PluginRegistry {
                 .with_languages(plugin.effective_languages())
                 .with_paused(plugin.paused.is_some()),
         );
-        Ok(Loaded { revision: plugin.revision, checked: false, runtime, provider })
+        Ok(Loaded { revision: plugin.revision, handed_out: false, checked: false, runtime, provider })
     }
 
     /// Starts the plugin's engine and reads its settings. The outcome is what the stored
@@ -796,7 +798,8 @@ impl PluginRegistry {
             .map_err(LoadFailure::Broken)?;
         let settings = match read_settings(&runtime).await {
             Ok(settings) => settings,
-            Err((reason, true)) if shared => {
+            // Asked now, not at the start: a lookup can take the provider while the plugin loads.
+            Err((reason, true)) if shared || self.handed_out(&plugin.id) => {
                 tracing::debug!("plugin {} is busy, its status stays as stored: {}", plugin.id, reason);
                 return Err(LoadFailure::Busy);
             }
@@ -811,12 +814,18 @@ impl PluginRegistry {
             plugin.id.clone(),
             Loaded {
                 revision: plugin.revision,
+                handed_out: false,
                 checked: true,
                 runtime,
                 provider,
             },
         );
         Ok(settings)
+    }
+
+    fn handed_out(&self, id: &str) -> bool {
+        let loaded = self.inner.loaded.lock().unwrap_or_else(|p| p.into_inner());
+        loaded.get(id).is_some_and(|l| l.handed_out)
     }
 
     fn unload(&self, id: &str) {
@@ -909,6 +918,7 @@ impl PluginRegistry {
                 if known.provider.languages() != languages.clone().declared() || known.provider.paused() != paused {
                     known.provider = Arc::new(known.provider.relabelled(languages, paused));
                 }
+                known.handed_out = true;
                 providers.push(known.provider.clone());
                 continue;
             }

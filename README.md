@@ -7,7 +7,7 @@
 ### An anime catalogue, tracker, and local library player for Linux
 
 [![Platform](https://img.shields.io/badge/Platform-Linux%20(AppImage%20%7C%20RPM%20%7C%20DEB%20%7C%20Flatpak)-E95420?logo=linux&logoColor=white)](https://anix-linux.vercel.app)
-[![Version](https://img.shields.io/badge/Version-1.5.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.5.1-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <p align="center">
@@ -122,7 +122,7 @@ Anix includes no video of its own. It plays your own local files. Online playbac
 
 ## Command Line
 
-`anix --cli` plays from a terminal, without a window, also while Anix is open. It uses the same plugins, language order, watch history and downloads as the app. With the AppImage, run it as `./Anix_1.5.0_amd64.AppImage --cli …` or link it once into your `PATH` (`ln -s "$PWD/Anix_1.5.0_amd64.AppImage" ~/.local/bin/anix`). In the Flatpak (`flatpak run io.anix.app --cli …`) it prints the player command instead of starting the player.
+`anix --cli` plays from a terminal, without a window, also while Anix is open. It uses the same plugins, language order, watch history and downloads as the app. With the AppImage, run it as `./Anix_1.5.1_amd64.AppImage --cli …` or link it once into your `PATH` (`ln -s "$PWD/Anix_1.5.1_amd64.AppImage" ~/.local/bin/anix`). In the Flatpak (`flatpak run io.anix.app --cli …`) it prints the player command instead of starting the player.
 
 ```bash
 anix --cli                          # search, pick a title, an episode and sub or dub
@@ -165,14 +165,14 @@ Packages for Linux are available from the project website: <https://anix-linux.v
 ### AppImage (Universal, any distribution)
 
 Anix provides two official AppImage variants:
-- **Classic (`Anix_1.5.0_amd64.AppImage`)**: Built on Ubuntu 22.04 LTS (glibc 2.35+). Works across almost every Linux distribution including Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 36+, openSUSE Leap 15.6+, Arch Linux, and CachyOS.
-- **Modern (`Anix_1.5.0_amd64-modern.AppImage`)**: Built on Ubuntu 24.04 LTS (glibc 2.39+) with newer WebKitGTK and runtime libraries for bleeding-edge systems.
+- **Classic (`Anix_1.5.1_amd64.AppImage`)**: Built on Ubuntu 22.04 LTS (glibc 2.35+). Works across almost every Linux distribution including Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 36+, openSUSE Leap 15.6+, Arch Linux, and CachyOS.
+- **Modern (`Anix_1.5.1_amd64-modern.AppImage`)**: Built on Ubuntu 24.04 LTS (glibc 2.39+) with newer WebKitGTK and runtime libraries for bleeding-edge systems.
 
 The built-in updater automatically detects system compatibility and selects or upgrades to the appropriate AppImage variant.
 
 ```bash
-chmod +x Anix_1.5.0_amd64.AppImage
-./Anix_1.5.0_amd64.AppImage
+chmod +x Anix_1.5.1_amd64.AppImage
+./Anix_1.5.1_amd64.AppImage
 ```
 
 **FUSE 2:** AppImages need FUSE 2 to start. Fedora usually has it; on other distributions install it once if the AppImage does not open:
@@ -185,7 +185,7 @@ chmod +x Anix_1.5.0_amd64.AppImage
 | openSUSE | `sudo zypper install libfuse2` |
 | Fedora (only if missing) | `sudo dnf install fuse-libs` |
 
-Without FUSE, start it with `./Anix_1.5.0_amd64.AppImage --appimage-extract-and-run`.
+Without FUSE, start it with `./Anix_1.5.1_amd64.AppImage --appimage-extract-and-run`.
 
 **Missing thumbnails:** from 1.3.0 on, the AppImage fixes this itself (it sets `G_TLS_GNUTLS_PRIORITY=NORMAL` when your system has no GnuTLS crypto policy), so no command is needed any more. A value you set yourself is kept. Only 1.2.0 still needs the old workaround: `G_TLS_GNUTLS_PRIORITY=NORMAL ./Anix_1.2.0_amd64.AppImage`.
 
@@ -196,7 +196,7 @@ Without FUSE, start it with `./Anix_1.5.0_amd64.AppImage --appimage-extract-and-
 From 1.3.0 on, videos play in an embedded mpv player by default (Settings › Playback › Player engine). The AppImage carries its own mpv; from 1.4.2 on, the DEB and RPM use the system's mpv library (libmpv) when it is installed and the web player otherwise.
 
 - **The window is blank or the video does not show after switching to embedded mpv:** wait 15 seconds. Anix asks whether the player shows correctly and, without an answer, goes back to the web player and restarts by itself. The 15 seconds only count while the Anix window is in front and focused, and a notice in the notification centre says when this happened.
-- **Start once with the web player, whatever the setting says:** run `./Anix_1.5.0_amd64.AppImage --web-player`, or set `ANIX_PLAYER_ENGINE=web` (for example `ANIX_PLAYER_ENGINE=web ./Anix_1.5.0_amd64.AppImage`). Then pick the engine you want in Settings › Playback.
+- **Start once with the web player, whatever the setting says:** run `./Anix_1.5.1_amd64.AppImage --web-player`, or set `ANIX_PLAYER_ENGINE=web` (for example `ANIX_PLAYER_ENGINE=web ./Anix_1.5.1_amd64.AppImage`). Then pick the engine you want in Settings › Playback.
 - **Anix crashed and now starts in safe mode:** after two starts in a row that did not end cleanly, Anix starts with the web player and WebKit's DMA-BUF renderer off; after three or more it also turns compositing off. One clean exit ends safe mode. A value you set yourself in `WEBKIT_DISABLE_DMABUF_RENDERER` or `WEBKIT_DISABLE_COMPOSITING_MODE` is never changed.
 - **NVIDIA:** the two-step safe mode (since 1.4.3) has not been tested on NVIDIA hardware yet. With NVIDIA's own driver the DMA-BUF renderer is usually off already, so only the second safe-mode step (compositing off) changes something there. If Anix keeps crashing on an NVIDIA machine, please open an issue and say which driver you use.
 - **Black picture with sound:** set Settings › Playback › Hardware decoding to *Always copy-back* (or *Off*). *Automatic* already uses copy-back unless a hidden self-test passed on your machine; Settings › System › Hardware video decoding shows its result.

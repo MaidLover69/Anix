@@ -23,7 +23,7 @@ body:
     attributes:
       label: Anix version
       description: Settings › About, or the file name of the AppImage.
-      placeholder: "1.5.0"
+      placeholder: "1.5.1"
     validations:
       required: true
   - type: dropdown

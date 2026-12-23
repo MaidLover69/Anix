@@ -597,6 +597,7 @@
   "editListEntryModal.savesToAniListComick": "Wird in AniList und Comick gespeichert.",
   "editListEntryModal.savesToAll": "Wird in AniList, MyAnimeList und Comick gespeichert.",
   "editListEntryModal.savedMalNotComick": "In AniList und MyAnimeList gespeichert, aber nicht in Comick",
+  "editListEntryModal.syncBusy": "Die Synchronisierung läuft gerade, versuche es gleich noch einmal.",
   "editListEntryModal.savedAll": "In AniList, MyAnimeList und Comick gespeichert",
   "editListEntryModal.savedAniListComick": "In AniList und Comick gespeichert",
   "editListEntryModal.comickReadOnly": "Verbinde Comick neu und erlaube Änderungen an deiner Liste.",

@@ -201,6 +201,9 @@ impl anix_lib::providers::AnimeProvider for Recording {
     fn name(&self) -> &'static str {
         "two"
     }
+    fn supports_dub(&self) -> bool {
+        true
+    }
     async fn get_episodes(&self, query: &AnimeQuery) -> Result<anix_lib::models::ProviderData, AppError> {
         self.inner.get_episodes(query).await
     }
@@ -283,8 +286,11 @@ async fn each_list_outside_the_deciding_range_uses_its_own_offset() {
     query.episodes = Some(12);
     // Sub 49..60 decides; the dub 50..61 is not inside it, so it works out offset 49 itself.
     let data = two_series_plugin((49, 60), (50, 61)).get_episodes(&query).await.unwrap();
+    assert_eq!(data.sub.first().map(|e| e.number), Some(1.0));
+    assert_eq!(data.sub.last().map(|e| e.number), Some(12.0));
     assert_eq!(data.dub.first().map(|e| e.number), Some(1.0));
     assert_eq!(raw_number(&data.dub[0].pipe_id), 50.0);
+    assert_eq!(data.dub[0].raw_number, Some(50.0));
     // No sub offset (ordinary 1..12): the dub decides on its own.
     let data = two_series_plugin((1, 12), (49, 60)).get_episodes(&query).await.unwrap();
     assert_eq!(data.sub.first().map(|e| e.number), Some(1.0));
@@ -328,7 +334,9 @@ impl anix_lib::providers::AnimeProvider for Raw {
             .map(|(i, raw)| {
                 // As the plugin makes them: season numbers, the site's own number in the id.
                 let id = serde_json::json!({ "id": format!("e{raw}"), "number": raw }).to_string();
-                anix_lib::models::EpisodeItem::new(id, (i + 1) as f64, None, None, false)
+                let mut ep = anix_lib::models::EpisodeItem::new(id, (i + 1) as f64, None, None, false);
+                ep.raw_number = Some(*raw);
+                ep
             })
             .collect();
         Ok(anix_lib::models::ProviderData { name: "raw".into(), sub: list, dub: vec![] })
@@ -357,4 +365,67 @@ async fn a_number_saved_before_renumbering_still_plays_its_own_episode() {
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert_eq!(raw_number(&asked[0]), 50.0);
     assert_eq!(raw_number(&asked[1]), 50.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_season_number_wins_over_an_overlapping_site_number() {
+    use anix_lib::providers::manager::ProviderManager;
+    use anix_lib::providers::AnimeProvider;
+    // Site numbers 3..14 for a 12-episode season: season 5 is raw 7, although raw 5 exists too.
+    let provider = Arc::new(Recording { inner: continuous_plugin(3, 14), asked: Default::default() });
+    let manager = ProviderManager::with_providers_and_hints(vec![provider.clone() as Arc<dyn AnimeProvider>], hints_with(12));
+    let _ = manager.get_sources_for_episode(5, None, 5.0, "sub", Some("Made Up Title".into()), None).await;
+    let asked = provider.asked.lock().unwrap().clone();
+    assert_eq!(raw_number(&asked[0]), 7.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_manager_keeps_listings_apart_when_the_episode_count_changes() {
+    use anix_lib::providers::manager::{HintSource, ProviderManager};
+    use anix_lib::providers::AnimeProvider;
+    // The first catalogue answer fails (no count, so a raw list); the second has the count.
+    // Failures are not cached, so the same anime is asked again and must not reuse the raw list.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let hints: HintSource = {
+        let calls = calls.clone();
+        Arc::new(move |_| {
+            let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+            Box::pin(async move {
+                if first {
+                    return Err(AppError::Network("down".into()));
+                }
+                Ok(anix_lib::clients::anilist::MediaHint {
+                    id_mal: None,
+                    titles: vec!["Made Up Title".into()],
+                    english: None,
+                    year: None,
+                    episodes: Some(12),
+                    format: None,
+                })
+            })
+        })
+    };
+    let provider = Arc::new(Recording { inner: continuous_plugin(49, 60), asked: Default::default() });
+    let manager = ProviderManager::with_providers_and_hints(vec![provider as Arc<dyn AnimeProvider>], hints);
+    let first = manager.get_all_episodes(5, None, Some("Made Up Title".into())).await.unwrap();
+    assert_eq!(first[0].sub.first().map(|e| e.number), Some(49.0), "no count: the site's own numbers");
+    let second = manager.get_all_episodes(5, None, Some("Made Up Title".into())).await.unwrap();
+    assert_eq!(second[0].sub.first().map(|e| e.number), Some(1.0), "with the count: season numbers");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_season_number_missing_from_a_partial_dub_is_not_listed_not_another_episode() {
+    use anix_lib::providers::manager::ProviderManager;
+    use anix_lib::providers::AnimeProvider;
+    // Season of 24 listed as 13..36; the dub only has 13..20 (dub 1..8 after the same offset).
+    let provider = Arc::new(Recording { inner: two_series_plugin((13, 36), (13, 20)), asked: Default::default() });
+    let manager = ProviderManager::with_providers_and_hints(vec![provider.clone() as Arc<dyn AnimeProvider>], hints_with(24));
+    let result = manager.get_sources_for_episode(5, None, 13.0, "dub", Some("Made Up Title".into()), None).await;
+    assert!(result.is_err());
+    assert!(provider.asked.lock().unwrap().is_empty(), "dub 13 must not play the dub's first episode");
+    // Dub 2 does exist and plays the site's 14.
+    let _ = manager.get_sources_for_episode(5, None, 2.0, "dub", Some("Made Up Title".into()), None).await;
+    let asked = provider.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(raw_number(&asked[0]), 14.0);
 }

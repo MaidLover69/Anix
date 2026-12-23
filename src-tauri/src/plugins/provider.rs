@@ -208,6 +208,7 @@ fn parse_episodes(value: &Value) -> Result<Vec<EpisodeItem>, String> {
             image: entry.get("image").and_then(text_of),
             synopsis: entry.get("synopsis").and_then(text_of),
             filler: entry.get("filler").and_then(Value::as_bool).unwrap_or(false),
+            raw_number: None,
         });
     }
     if episodes.is_empty() && !list.is_empty() {
@@ -570,6 +571,7 @@ fn renumber_continuous(data: &mut ProviderData, episodes: Option<i32>) {
             if names_the_number(ep.title.as_deref(), ep.number) {
                 ep.title = None;
             }
+            ep.raw_number = Some(ep.number);
             ep.number -= offset;
         }
     }

@@ -102,6 +102,7 @@ pub async fn get_anime_catalog_episodes(
             image: None,
             synopsis: None,
             filler: false,
+            raw_number: None,
         });
         apply_mal_info(entry, info);
     }
@@ -146,6 +147,7 @@ pub async fn get_anime_catalog_episodes(
             image: None,
             synopsis: None,
             filler: false,
+            raw_number: None,
         });
     }
 
@@ -217,6 +219,7 @@ pub async fn get_all_episodes(
                 image: None,
                 synopsis: None,
                 filler: false,
+                raw_number: None,
             })
             .collect()
     };

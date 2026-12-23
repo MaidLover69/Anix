@@ -254,6 +254,8 @@ export interface EpisodeItem {
   image: string | null;
   synopsis?: string | null;
   filler: boolean;
+  /** The site's own number when its list was renumbered to the season's. */
+  raw_number?: number | null;
 }
 
 export interface ProviderEpisodes {

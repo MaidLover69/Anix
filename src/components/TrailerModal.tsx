@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { Modal } from './ui/Modal';
 import type { Trailer } from '../types';
 import { t } from '../i18n';
@@ -21,6 +22,23 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
   trailer,
   animeTitle,
 }) => {
+  // The trailer is a cross-origin frame the page cannot pause, so it closes when hidden to the tray.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!isOpen) return;
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    listen('main-window-hidden', () => closeRef.current()).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [isOpen]);
+
   if (!trailer || !isPlayableTrailer(trailer)) return null;
 
   const embedUrl = `https://www.youtube-nocookie.com/embed/${trailer.id}?autoplay=1&rel=0`;

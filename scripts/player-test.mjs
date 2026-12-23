@@ -2,6 +2,7 @@
 // Tests for the embedded mpv stand-in (MpvMedia) and the subtitle choice at load.
 //   node --experimental-strip-types scripts/player-test.mjs
 import { isSoundOutputFailure } from '../src/lib/mediaError.ts';
+import { pauseMedia } from '../src/lib/pauseMedia.ts';
 import assert from 'node:assert/strict';
 import { backgroundCss, cueRule, fontFamilyCss, isHexColor, migrateLegacyBackground, rgbaCss } from '../src/lib/subtitleStyle.ts';
 import { MpvMedia } from '../src/components/player/mpvMedia.ts';
@@ -207,6 +208,12 @@ const loaded = (paused) => ({ kind: 'loaded', tracks: [], paused });
   assert.equal(subtitleCorrection(t(2), 'mpv:1', urlOf), 1, "the video file's own track");
 }
 
+{
+  const mk = (paused) => ({ paused, pause() { this.paused = true; } });
+  const list = [mk(false), mk(true), mk(false)];
+  assert.equal(pauseMedia({ querySelectorAll: () => list }), 2);
+  assert.ok(list.every((m) => m.paused));
+}
 console.log('player tests passed');
 
 // S4: the stall watchdog. Runs the rule second by second over a list of samples.

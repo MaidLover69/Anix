@@ -190,3 +190,45 @@ fn continuous_numbering_is_found_by_shape() {
     let window: Vec<f64> = (1100..=1110).map(f64::from).collect();
     assert_eq!(continuous_offset(&window, Some(24)), None);
 }
+
+#[test]
+fn saved_numbers_find_their_season_episode() {
+    use anix_lib::models::EpisodeItem;
+    use anix_lib::providers::matching::season_number_for;
+    let list: Vec<EpisodeItem> = (1..=12)
+        .map(|n| {
+            let mut ep = EpisodeItem::new(format!("e{n}"), f64::from(n), None, None, false);
+            ep.raw_number = Some(f64::from(n + 48));
+            ep
+        })
+        .collect();
+    assert_eq!(season_number_for(50.0, &list, Some(12)), 2.0, "a saved site number maps to its season episode");
+    assert_eq!(season_number_for(5.0, &list, Some(12)), 5.0, "a season number stays");
+    assert_eq!(season_number_for(99.0, &list, Some(12)), 99.0, "unknown numbers stay");
+    // Overlap: site numbers 3..14. Season numbers win, so a saved 5 is season 5.
+    let overlap: Vec<EpisodeItem> = (1..=12)
+        .map(|n| {
+            let mut ep = EpisodeItem::new(format!("e{n}"), f64::from(n), None, None, false);
+            ep.raw_number = Some(f64::from(n + 2));
+            ep
+        })
+        .collect();
+    assert_eq!(season_number_for(5.0, &overlap, Some(12)), 5.0);
+    assert_eq!(season_number_for(14.0, &overlap, Some(12)), 12.0);
+}
+
+#[test]
+fn a_number_inside_the_season_is_never_a_site_number() {
+    use anix_lib::models::EpisodeItem;
+    use anix_lib::providers::matching::season_number_for;
+    // A partial dub list 13..20 of a 24-episode season, offset 12: dub 13 is season 13.
+    let dub: Vec<EpisodeItem> = (1..=8)
+        .map(|n| {
+            let mut ep = EpisodeItem::new(format!("d{n}"), f64::from(n), None, None, false);
+            ep.raw_number = Some(f64::from(n + 12));
+            ep
+        })
+        .collect();
+    assert_eq!(season_number_for(13.0, &dub, Some(24)), 13.0);
+    assert_eq!(season_number_for(13.0, &dub, None), 1.0, "without a total the site number is all there is");
+}

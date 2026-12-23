@@ -27,10 +27,14 @@ export const CompleteSeriesDialog: React.FC<CompleteSeriesDialogProps> = ({ deta
   const parent = details.relations?.edges.find((e) => e.relationType === 'PARENT' && e.node)?.node;
   const root = parent ? null : (details as OrderDetails);
   const { entries, known, loading } = useFranchiseOrder(parent?.id ?? details.id, root);
-  const members = seriesMembers(
-    entries.map((e) => e.node),
-    new Map([...known, [details.id, details as OrderDetails]])
-  );
+  // The page's own anime is always first, even while the parent's order loads or if it fails.
+  const members = [
+    details as OrderNode,
+    ...seriesMembers(
+      entries.map((e) => e.node),
+      new Map([...known, [details.id, details as OrderDetails]])
+    ).filter((node) => node.id !== details.id),
+  ];
 
   const setStatus = useSetListStatus();
   const showToast = useUIStore((s) => s.showToast);
@@ -67,7 +71,7 @@ export const CompleteSeriesDialog: React.FC<CompleteSeriesDialogProps> = ({ deta
     }
   };
 
-  const self = members.filter((node) => node.id === details.id);
+  const self = [details as OrderNode];
 
   return (
     <Modal

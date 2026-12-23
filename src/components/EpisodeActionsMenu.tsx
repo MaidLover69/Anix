@@ -66,7 +66,13 @@ export const EpisodeActionsMenu: React.FC<EpisodeActionsMenuProps> = ({
     // drops its hover lift or quick look, and that must not close the menu.
     window.addEventListener('wheel', close, { capture: true, passive: true });
     window.addEventListener('blur', onClose);
+    // Keyboard scrolling moves the page under the fixed menu too (Home/End move focus inside it).
+    const pageKey = (event: KeyboardEvent) => {
+      if (event.key === 'PageUp' || event.key === 'PageDown') onClose();
+    };
+    window.addEventListener('keydown', pageKey, true);
     return () => {
+      window.removeEventListener('keydown', pageKey, true);
       window.removeEventListener('pointerdown', close, true);
       window.removeEventListener('wheel', close, true);
       window.removeEventListener('blur', onClose);

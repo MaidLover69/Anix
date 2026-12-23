@@ -69,7 +69,7 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
         status,
         progress: clampProgress(Number(progress), total),
       });
-      if (status === 'COMPLETED') void markAired(entry.id, entry.title ?? '', entry.cover);
+      if (status === 'COMPLETED' && entry.status !== 'COMPLETED') void markAired(entry.id, entry.title ?? '', entry.cover);
       // The backend copied the new status to the watchlist row of this anime, if it has one.
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
       queryClient.invalidateQueries({ queryKey: ['listStatus', entry.id] });

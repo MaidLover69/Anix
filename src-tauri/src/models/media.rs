@@ -111,9 +111,10 @@ pub struct CharacterEdge {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-pub struct RelationEdge {
+pub struct RelationLink {
     pub relation_type: Option<String>,
-    pub node: Option<Media>,
+    pub id: i32,
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -146,7 +147,7 @@ pub struct Media {
     #[serde(default)]
     pub characters: Vec<CharacterEdge>,
     #[serde(default)]
-    pub relations: Vec<RelationEdge>,
+    pub relations: Vec<RelationLink>,
 }
 
 impl Media {

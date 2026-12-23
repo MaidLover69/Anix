@@ -249,6 +249,13 @@ pub async fn waiting_list_changes(state: State<'_, AppState>) -> Result<usize, S
     accounts::sync::waiting_changes(&state.pool).await.map_err(|e| e.to_string())
 }
 
+/// The saved copy of one anime's details, without asking any catalogue.
+#[tauri::command]
+pub async fn saved_anime_details(state: State<'_, AppState>, id: i64) -> Result<Option<serde_json::Value>, String> {
+    let saved = offline::load(&state.pool, offline::Kind::Details, &id.to_string()).await;
+    Ok(saved.map_err(|e| e.to_string())?.map(|(value, _)| value))
+}
+
 /// One anime's details (`id` is an AniList id or a synthetic one, see `catalogue::ids`), in
 /// AniList's shape whichever catalogue answered. Saved for offline use; a fallback
 /// catalogue's copy does not replace a saved AniList copy, which has more in it.

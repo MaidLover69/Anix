@@ -23,6 +23,8 @@ interface SurpriseCardProps {
   onClose: () => void;
   /** A fresh batch of picks to draw from, without any series in `seen`. */
   draw: (seen: Media[], mode: SurpriseMode, hideAdult: boolean) => Promise<Media[]>; // i18n-ignore
+  /** Whether the whole set of watched series is known; Normal mode waits for it. */
+  watchedReady: boolean;
 }
 
 /** How far the card is dragged before letting go skips (left) or opens (right) it. */
@@ -33,7 +35,7 @@ function plainText(html: string | null): string {
   return (html ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw }) => {
+const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw, watchedReady }) => {
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
   const [pick, setPick] = useState<Media | null>(null);
@@ -48,6 +50,10 @@ const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw }
   const seen = useRef<Media[]>([]);
   // Only the latest draw may answer: a switch can change while one is loading.
   const latest = useRef(0);
+  // Latched: a later library change does not replace the card on screen.
+  const known = useRef(false);
+  known.current ||= watchedReady;
+  const waiting = mode === 'normal' && !known.current;
   const drag = useRef<{ x: number; id: number } | null>(null);
 
   const next = useCallback(async () => {
@@ -75,8 +81,11 @@ const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw }
   useEffect(() => {
     // A new mode or 18+ choice starts a new batch.
     queue.current = [];
-    void next();
-  }, [next]);
+    if (!waiting) return void next();
+    latest.current++;
+    setPick(null);
+    setError(null);
+  }, [next, waiting]);
 
   const open = useCallback(() => {
     if (!pick) return;
@@ -205,9 +214,9 @@ const CardBody: React.FC<Omit<SurpriseCardProps, 'isOpen'>> = ({ onClose, draw }
 };
 
 /** "Surprise me": one random pick at a time; skip it (←, drag left) or open it (→, drag right). */
-export const SurpriseCard: React.FC<SurpriseCardProps> = ({ isOpen, onClose, draw }) => (
+export const SurpriseCard: React.FC<SurpriseCardProps> = ({ isOpen, onClose, draw, watchedReady }) => (
   <Modal isOpen={isOpen} onClose={onClose} title={<Meme spot="surprise" plain={t('surpriseCard.title')} />} size="xl">
     {/* Mounted only while open, so each visit starts with a new pick. */}
-    {isOpen && <CardBody onClose={onClose} draw={draw} />}
+    {isOpen && <CardBody onClose={onClose} draw={draw} watchedReady={watchedReady} />}
   </Modal>
 );

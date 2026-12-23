@@ -43,7 +43,8 @@ export function recommendationMedia(details: AnimeDetails | null | undefined, hi
     favourites: null,
     genres: [],
     is_adult: !!m.isAdult,
-    relations: m.relations?.edges.map((e) => ({ relation_type: e.relationType, node: e.node })) ?? [],
+    relations:
+      m.relations?.edges.flatMap((e) => (e.node ? [{ relation_type: e.relationType, id: e.node.id, format: e.node.format }] : [])) ?? [],
   }));
 }
 
@@ -54,7 +55,7 @@ export const Recommendations: React.FC<{ details: AnimeDetails | null | undefine
   titleSpot,
 }) => {
   const { data: settings } = useSettings();
-  const { data: completed } = useWatchedSeries({ completedOnly: true });
+  const { data: completed } = useWatchedSeries({ completedOnly: true, enabled: false });
   const items = visibleTitles(recommendationMedia(details, settings?.hide_adult_content !== false), {
     hidden: completed,
     onePerSeries: settings?.one_entry_per_series !== false,

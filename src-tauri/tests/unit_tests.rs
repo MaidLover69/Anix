@@ -561,6 +561,6 @@ fn a_list_result_keeps_the_ids_and_formats_it_links_to() {
 
     assert_eq!(media.relations.len(), 1);
     assert_eq!(media.relations[0].relation_type.as_deref(), Some("SEQUEL"));
-    let node = media.relations[0].node.as_ref().unwrap();
-    assert_eq!((node.id, node.format.as_deref()), (2, Some("TV")));
+    let link = &media.relations[0];
+    assert_eq!((link.id, link.format.as_deref()), (2, Some("TV")));
 }

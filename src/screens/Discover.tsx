@@ -17,7 +17,7 @@ import { SurpriseCard } from '../components/SurpriseCard';
 import { CreatePlaylistModal } from '../components/library/CreatePlaylistModal';
 import { ruleFromSearch } from '../lib/smartRule';
 import { searchInvokeArgs } from '../lib/searchArgs';
-import { collectPages, surpriseDraw, surprisePool, visibleTitles, type SurpriseMode } from '../lib/discoverFilters';
+import { collectPages, hidesWatched, SURPRISE_MIN_SCORE, surpriseDraw, surprisePool, visibleTitles, type SurpriseMode } from '../lib/discoverFilters';
 import { useWatchedSeries } from '../hooks/useWatchedSeries';
 import { useSearchAnime } from '../hooks/useAniList';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -125,6 +125,8 @@ const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4
 // "Hide watched" reads on past the watched titles: this many catalogue pages of this size per page shown.
 const WATCHED_PAGES = 8;
 const BATCH_SIZE = 50;
+// ...and never more than this in all: AniList allows 30 requests a minute.
+const MAX_WATCHED_PAGES = 16;
 // "Surprise me" tries a page this deep first, then shallower ones when a draw has nothing to show.
 const SURPRISE_DEPTHS = [100, 40, 10, 3];
 
@@ -174,7 +176,10 @@ export const Discover: React.FC = () => {
   const year = oneOf(searchParams.get('year'), years, '');
   const season = oneOf(searchParams.get('season'), seasons, '');
   const studio = (searchParams.get('studio') ?? '').trim().slice(0, 80);
-  const hideWatched = searchParams.get('unwatched') === '1';
+  const hideWatched = hidesWatched(searchParams.get('unwatched'), urlQuery);
+  // Only a choice that differs from the default is kept in the URL (and so per tab).
+  const setHideWatched = (on: boolean) =>
+    setParam('unwatched', on ? '1' : '0', hidesWatched(null, urlQuery) ? '1' : '0');
   const format = oneOf(searchParams.get('format'), formats, '');
   const status = oneOf(searchParams.get('status'), statuses, '');
   const sort = oneOf(searchParams.get('sort'), sorts, DEFAULT_SORT);
@@ -244,12 +249,14 @@ export const Discover: React.FC = () => {
     season: season || undefined,
     studio: studio || undefined,
   };
+  // shortcut: with "Hide watched" off, one entry per series holds within a page; there is no
+  // memory across pages.
   const onePerSeries = settings?.one_entry_per_series !== false;
   const plain = useSearchAnime({ ...filters, page, perPage: PER_PAGE }, { keepPrevious: true, enabled: !hideWatched });
 
   // "Hide watched": every season and part of a series with a watched episode, Watching or Completed.
   const [surpriseOpen, setSurpriseOpen] = useState(false);
-  const { data: watched } = useWatchedSeries({ enabled: hideWatched || surpriseOpen });
+  const { data: watched, ready: watchedReady } = useWatchedSeries({ enabled: hideWatched || surpriseOpen });
   const watchedKey = useMemo(() => [...(watched ?? [])].sort((a, b) => a - b), [watched]);
   // shortcut: a user who watched nearly all of the first hundreds can see short pages here; a
   // server-side "not in these ids" filter would fix that.
@@ -267,9 +274,11 @@ export const Discover: React.FC = () => {
         },
         (all) => visibleTitles(all, { hidden: watched, onePerSeries }),
         page * PER_PAGE,
-        page * WATCHED_PAGES
+        Math.min(page * WATCHED_PAGES, MAX_WATCHED_PAGES),
+        { emptyEnds: !studio }
       ),
-    enabled: hideWatched && watched !== undefined,
+    // Waits for the linked ids, so watched sequels do not flash up first.
+    enabled: hideWatched && watchedReady,
     placeholderData: keepPreviousData,
     staleTime: 2 * 60 * 1000,
   });
@@ -328,7 +337,8 @@ export const Discover: React.FC = () => {
     async (seen: Media[], mode: SurpriseMode, hideAdult: boolean): Promise<Media[]> => {
       let failure: unknown;
       for (const depth of SURPRISE_DEPTHS) {
-        const params: SearchParams = { ...surpriseDraw(depth), perPage: BATCH_SIZE, hideAdult };
+        const minScore = mode === 'normal' ? SURPRISE_MIN_SCORE : undefined;
+        const params: SearchParams = { ...surpriseDraw(depth), perPage: BATCH_SIZE, hideAdult, minScore };
         try {
           const list = await queryClient.fetchQuery<Media[]>({
             queryKey: ['searchAnime', params],
@@ -358,7 +368,7 @@ export const Discover: React.FC = () => {
     !!year ||
     !!season ||
     !!studio ||
-    hideWatched ||
+    searchParams.has('unwatched') ||
     sort !== DEFAULT_SORT;
 
   // The filters in the URL as a smart-collection rule; null when only a sort order is set.
@@ -379,7 +389,7 @@ export const Discover: React.FC = () => {
   ) : null;
   // shortcut: a studio page is cut down after AniList answers, so a short page may still have a next one.
   const mayHaveNext = hideWatched
-    ? !!unwatched.data && (unwatched.data.items.length > page * PER_PAGE || (!unwatched.data.ended && shown.length > 0))
+    ? !!unwatched.data && (unwatched.data.items.length > page * PER_PAGE || (!unwatched.data.ended && page * WATCHED_PAGES < MAX_WATCHED_PAGES && shown.length > 0))
     : animeList.length >= PER_PAGE || (!!studio && animeList.length > 0) || (!!fallback && animeList.length > 0);
   // Past the first page the pager always shows, so an empty or failed page still has a way back.
   const showPager = page > 1 || (!isError && mayHaveNext);
@@ -438,7 +448,7 @@ export const Discover: React.FC = () => {
             options={high ? sorts.map((o) => ({ ...o, label: memeText('sort', o.label) })) : sorts}
           />
           <label className="flex cursor-pointer items-center gap-2 text-[13px] text-text-secondary">
-            <Switch checked={hideWatched} onChange={(on) => setParam('unwatched', on ? '1' : '')} />
+            <Switch checked={hideWatched} onChange={setHideWatched} />
             {t('discover.hideWatched')}
           </label>
 
@@ -673,7 +683,7 @@ export const Discover: React.FC = () => {
         </nav>
       )}
 
-      <SurpriseCard isOpen={surpriseOpen} onClose={() => setSurpriseOpen(false)} draw={drawSurprise} />
+      <SurpriseCard isOpen={surpriseOpen} onClose={() => setSurpriseOpen(false)} draw={drawSurprise} watchedReady={watchedReady} />
       {saveRule && (
         <CreatePlaylistModal
           rule={saveRule}

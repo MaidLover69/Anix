@@ -1,6 +1,6 @@
 use crate::clients::app_settings;
 use crate::error::AppError;
-use crate::models::{AiringEntry, CoverImage, Media, MediaTitle, RelationEdge};
+use crate::models::{AiringEntry, CoverImage, Media, MediaTitle, RelationLink};
 use reqwest::header::RETRY_AFTER;
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
@@ -920,15 +920,14 @@ impl AniListClient {
 }
 
 /// The ids and formats a list result links to, for telling series apart.
-fn parse_relation_links(relations: &Value) -> Vec<RelationEdge> {
+fn parse_relation_links(relations: &Value) -> Vec<RelationLink> {
     let edges = relations["edges"].as_array().into_iter().flatten();
     edges
         .filter_map(|edge| {
-            let id = i32::try_from(edge["node"]["id"].as_i64()?).ok()?;
-            let format = edge["node"]["format"].as_str().map(String::from);
-            Some(RelationEdge {
+            Some(RelationLink {
                 relation_type: edge["relationType"].as_str().map(String::from),
-                node: Some(Media { id, format, ..Default::default() }),
+                id: i32::try_from(edge["node"]["id"].as_i64()?).ok()?,
+                format: edge["node"]["format"].as_str().map(String::from),
             })
         })
         .collect()

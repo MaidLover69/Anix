@@ -71,7 +71,7 @@ export const Home: React.FC = () => {
     writeHidden(next);
   };
   // Finished series leave "All-time popular"; every catalogue row can show one entry per series.
-  const { data: completed } = useWatchedSeries({ completedOnly: true });
+  const { data: completed } = useWatchedSeries({ completedOnly: true, enabled: false });
   const onePerSeries = settings?.one_entry_per_series !== false;
   const catalogItems = (id: keyof typeof CATALOG_ROWS) =>
     data?.[id] && visibleTitles(data[id], { hidden: id === 'popular' ? completed : undefined, onePerSeries, limit: 10 });

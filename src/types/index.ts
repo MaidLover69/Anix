@@ -138,7 +138,7 @@ export interface Media {
     edges: CharacterEdge[];
   } | null;
   /** Ids and formats only, from a catalogue list (see lib/discoverFilters). */
-  relations?: { relation_type: string | null; node: { id: number; format?: string | null } | null }[] | null;
+  relations?: { relation_type: string | null; id: number; format?: string | null }[] | null;
 }
 
 /** `fetch_anime_details` result: the raw AniList media object (camelCase). */

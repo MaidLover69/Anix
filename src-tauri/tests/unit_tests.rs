@@ -564,3 +564,30 @@ fn a_list_result_keeps_the_ids_and_formats_it_links_to() {
     let link = &media.relations[0];
     assert_eq!((link.id, link.format.as_deref()), (2, Some("TV")));
 }
+
+#[test]
+fn a_list_result_also_keeps_the_series_links_of_its_series_links() {
+    // Gintama-style chains: the final film links only to the season before it.
+    let media = anix_lib::clients::anilist::parse_media_json(&serde_json::json!({
+        "id": 1,
+        "relations": { "edges": [
+            { "relationType": "PREQUEL", "node": { "id": 2, "format": "TV", "relations": { "edges": [
+                { "relationType": "PREQUEL", "node": { "id": 3 } },
+                { "relationType": "CHARACTER", "node": { "id": 9 } }
+            ] } } },
+            { "relationType": "CHARACTER", "node": { "id": 4, "relations": { "edges": [
+                { "relationType": "SEQUEL", "node": { "id": 5 } }
+            ] } } },
+            { "relationType": "ADAPTATION", "node": { "id": 6, "format": "MANGA", "relations": { "edges": [
+                { "relationType": "SEQUEL", "node": { "id": 7 } }
+            ] } } }
+        ] }
+    }))
+    .unwrap();
+
+    let ids: Vec<i32> = media.relations.iter().map(|link| link.id).collect();
+    assert!(ids.contains(&3), "the prequel's prequel joins the series: {ids:?}");
+    assert!(!ids.contains(&9), "a character link two steps away does not");
+    assert!(!ids.contains(&5), "nothing is followed through a non-series link");
+    assert!(!ids.contains(&7), "nothing is followed through a manga");
+}

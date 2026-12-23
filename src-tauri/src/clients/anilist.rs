@@ -42,6 +42,15 @@ relations {
         node {
             id
             format
+            relations {
+                edges {
+                    relationType
+                    node {
+                        id
+                        format
+                    }
+                }
+            }
         }
     }
 }
@@ -920,17 +929,36 @@ impl AniListClient {
 }
 
 /// The ids and formats a list result links to, for telling series apart.
+/// Relation types that keep a title in the same series (matches `SERIES_RELATIONS` in src/lib/series.ts).
+const SERIES_RELATIONS: [&str; 8] = ["PREQUEL", "SEQUEL", "SIDE_STORY", "PARENT", "ALTERNATIVE", "SUMMARY", "COMPILATION", "CONTAINS"];
+const PRINT_FORMATS: [&str; 3] = ["MANGA", "NOVEL", "ONE_SHOT"];
+
+fn relation_link(edge: &Value) -> Option<RelationLink> {
+    Some(RelationLink {
+        relation_type: edge["relationType"].as_str().map(String::from),
+        id: i32::try_from(edge["node"]["id"].as_i64()?).ok()?,
+        format: edge["node"]["format"].as_str().map(String::from),
+    })
+}
+
+fn is_series_link(link: &RelationLink) -> bool {
+    SERIES_RELATIONS.contains(&link.relation_type.as_deref().unwrap_or(""))
+        && !PRINT_FORMATS.contains(&link.format.as_deref().unwrap_or(""))
+}
+
+/// The ids and formats a list result links to, plus the series links of its series links (one more
+/// step, so a film that links only to the season before it still joins the whole series).
 fn parse_relation_links(relations: &Value) -> Vec<RelationLink> {
-    let edges = relations["edges"].as_array().into_iter().flatten();
-    edges
-        .filter_map(|edge| {
-            Some(RelationLink {
-                relation_type: edge["relationType"].as_str().map(String::from),
-                id: i32::try_from(edge["node"]["id"].as_i64()?).ok()?,
-                format: edge["node"]["format"].as_str().map(String::from),
-            })
-        })
-        .collect()
+    let mut links = Vec::new();
+    for edge in relations["edges"].as_array().into_iter().flatten() {
+        let Some(link) = relation_link(edge) else { continue };
+        if is_series_link(&link) {
+            let next = edge["node"]["relations"]["edges"].as_array().into_iter().flatten();
+            links.extend(next.filter_map(relation_link).filter(|l| is_series_link(l) && l.id != link.id));
+        }
+        links.push(link);
+    }
+    links
 }
 
 pub fn parse_media_json(val: &serde_json::Value) -> Result<Media, AppError> {

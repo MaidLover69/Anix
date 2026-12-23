@@ -767,6 +767,7 @@
   "historyTab.finishedLabel": "{title}, finished {episode}",
   "historyTab.loadError": "Could not load watch history",
   "historyTab.loading": "Loading watch history",
+  "historyTab.openLabel": "Open {title}",
   "historyTab.watchedPercent": "{percent}% watched",
   "home.allTimePopular": "All-time popular",
   "home.anilistDown": "Could not load anime from AniList",

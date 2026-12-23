@@ -1158,6 +1158,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
               title={animeTitle || (detailsQuery.isError ? t('watch.anime') : t('common.loading'))}
               meta={metaLine}
               onBack={handleBack}
+              onOpenAnime={handleLeave}
             />
           )}
           {status}

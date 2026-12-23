@@ -219,8 +219,8 @@ export const StatsTab: React.FC = () => {
   // Every day an episode was watched; a rewatch adds a day instead of moving the old one.
   const watchTimes = useQuery<number[]>({ queryKey: ['watchTimes'], queryFn: () => invoke<number[]>('get_watch_times') });
   const streak = useMemo(
-    () => watchStreak(watchTimes.data ?? rows.map((r) => r.updated_at)),
-    [watchTimes.data, rows]
+    () => watchStreak(watchTimes.data ?? []),
+    [watchTimes.data]
   );
   const entries: AniListStatsEntry[] = statsQuery.data?.entries ?? [];
   const year = new Date().getFullYear();

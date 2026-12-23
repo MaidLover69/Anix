@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Info } from 'lucide-react';
 import { IconButton } from './IconButton';
 import { endsAt } from './playerLogic';
 import { formatTime } from '../../lib/time';
@@ -13,6 +13,8 @@ interface PlayerTopBarProps {
   /** One muted line: episode, audio, provider. */
   meta?: string;
   onBack: () => void;
+  /** Goes to the page of the anime that is playing. */
+  onOpenAnime: () => void;
   visible?: boolean;
   /** Ghost icon buttons on the right. */
   children?: React.ReactNode;
@@ -22,6 +24,7 @@ export const PlayerTopBar: React.FC<PlayerTopBarProps> = ({
   title,
   meta,
   onBack,
+  onOpenAnime,
   visible = true,
   children,
 }) => {
@@ -44,7 +47,12 @@ export const PlayerTopBar: React.FC<PlayerTopBarProps> = ({
           <h1 className="truncate text-sm font-semibold text-white">{title}</h1>
           {meta && <p dir="auto" className="truncate text-xs text-white/80">{meta}</p>}
         </div>
-        {children && <div className="flex flex-shrink-0 items-center gap-1">{children}</div>}
+        <div className="flex flex-shrink-0 items-center gap-1">
+          {children}
+          <IconButton label={t('router.openAnime')} title={t('router.openAnime')} onClick={onOpenAnime}>
+            <Info aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </div>
       </div>
     </div>
   );

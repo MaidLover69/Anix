@@ -1751,7 +1751,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         />
       ) : corner ? null : (
         <>
-          <PlayerTopBar title={animeTitle} meta={metaLine} onBack={onBack} visible={chrome.visible}>
+          <PlayerTopBar title={animeTitle} meta={metaLine} onBack={onBack} onOpenAnime={onLeave} visible={chrome.visible}>
             <SleepChip timer={sleepTimer} onCancel={clearSleepTimer} />
             <PlayerClock videoRef={videoRef} />
             {!openExternally && (

@@ -1306,7 +1306,8 @@ async fn test_account_titles_that_keep_failing_go_to_the_back_of_the_line() {
     sync::drain(&world.ctx()).await; // three 403s: Comick rests, 103 and 104 wait
     assert_eq!(comick_puts(&remote).len(), 3);
     sync::drain(&world.ctx()).await; // the failed ones now come last
-    let urls: Vec<String> = comick_puts(&remote).into_iter().skip(3).map(|(url, _)| url).collect();
+    let puts = comick_puts(&remote);
+    let urls: Vec<&str> = puts[3..].iter().map(|(url, _)| url.as_str()).collect(); // the second drain's PUTs
     assert_eq!(urls[0], "/comick/v1/me/library/h103");
     assert_eq!(urls[1], "/comick/v1/me/library/h104");
     assert_eq!(local_status(&world, 103).await, Some(("DROPPED".to_string(), true)));

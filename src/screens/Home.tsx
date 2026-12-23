@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { HeroBanner } from '../components/HeroBanner';
 import { HorizontalRail } from '../components/HorizontalRail';
 import { Recommendations } from '../components/Recommendations';
@@ -34,23 +34,6 @@ export const Home: React.FC = () => {
   const { data: settings } = useSettings();
   const playful = usePlayful();
   const high = useHighModule();
-
-  // Cards sliding under a still pointer would each lift, tilt and open a quick look over their
-  // neighbours, so they ignore the pointer until the scrolling (page or row) stops.
-  const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let timer = 0;
-    const onScroll = () => {
-      rootRef.current?.setAttribute('data-scrolling', '');
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => rootRef.current?.removeAttribute('data-scrolling'), 150);
-    };
-    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll, true);
-      window.clearTimeout(timer);
-    };
-  }, []);
 
   const { data: watchlist = [] } = useWatchlist();
   const [hidden, setHidden] = useState(readHidden);
@@ -139,10 +122,7 @@ export const Home: React.FC = () => {
   };
 
   return (
-    <div
-      ref={rootRef}
-      className="flex flex-col gap-8 pb-16 animate-fade-in [&[data-scrolling]_.ui-anime-card]:pointer-events-none [&[data-scrolling]_.ui-continue-card]:pointer-events-none"
-    >
+    <div className="flex flex-col gap-8 pb-16 animate-fade-in">
       <h1 className="sr-only">{t('home.title')}</h1>
       {isLoading ? (
         <div

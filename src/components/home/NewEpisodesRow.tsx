@@ -81,7 +81,7 @@ const NewEpisodesRow: React.FC = () => {
                     type="checkbox"
                     checked={picked.has(item.id)}
                     onChange={() => toggle(item.id)}
-                    className="absolute start-2 top-2 z-10 h-5 w-5 cursor-pointer accent-accent-500"
+                    className="absolute start-2 top-2 z-10 h-5 w-5 cursor-pointer rounded accent-accent-500 outline outline-2 outline-white/80 focus-visible:outline-accent-500"
                   />
                   {body}
                 </label>

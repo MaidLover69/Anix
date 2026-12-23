@@ -6,7 +6,7 @@ import { useSaveAniListEntry } from '../../hooks/useAniList';
 import { useAccountStatus } from '../../hooks/useAccounts';
 import { useUIStore } from '../../stores/uiStore';
 import type { MediaListEntry } from '../../types';
-import { ANILIST_STATUS_OPTIONS } from '../../hooks/useLibrary';
+import { ANILIST_STATUS_OPTIONS, useMarkAiredWatched } from '../../hooks/useLibrary';
 import { INPUT_CLASS, LABEL_CLASS } from './format';
 import { t } from '../../i18n';
 
@@ -25,6 +25,7 @@ function clampProgress(value: number, total: number | null): number {
 export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, onClose }) => {
   const formId = useId();
   const saveEntry = useSaveAniListEntry();
+  const markAired = useMarkAiredWatched();
   const showToast = useUIStore((s) => s.showToast);
   const { data: accounts } = useAccountStatus();
   const malOn = accounts?.mal.connected ?? false;
@@ -68,6 +69,7 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
         status,
         progress: clampProgress(Number(progress), total),
       });
+      if (status === 'COMPLETED') void markAired(entry.id, entry.title ?? '', entry.cover);
       // The backend copied the new status to the watchlist row of this anime, if it has one.
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
       queryClient.invalidateQueries({ queryKey: ['listStatus', entry.id] });

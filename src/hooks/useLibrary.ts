@@ -3,6 +3,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { readWithFallback } from '../lib/savedEpisodes';
 import type { HistoryEntry, ListStatus, ListStatusValue, WatchedEpisodeRow, WatchlistEntry } from '../types';
 import { t } from '../i18n';
+import { airedEpisodes } from '../lib/series';
+import { useUIStore } from '../stores/uiStore';
+import { errorMessage } from '../components/ui/ErrorState';
 import { cancelRemoval, removeWithUndo, usePendingRemovals } from './useRemovalUndo';
 
 export const watchlistRemovalKey = (anilistId: number) => `watchlist:${anilistId}`;
@@ -287,9 +290,35 @@ export function useListStatus(anilistId: number | null) {
   });
 }
 
-/** Sets the status of an anime (adding it to the watchlist when needed), or `null` to remove it. */
+/**
+ * Marks every aired episode of a completed anime through the manual mark. Nothing is marked
+ * when the details do not say how many have aired.
+ */
+export function useMarkAiredWatched() {
+  const queryClient = useQueryClient();
+  const { mutateAsync } = useSetEpisodesWatched();
+  return async (anilistId: number, title: string, cover?: string | null) => {
+    try {
+      const details = await queryClient.ensureQueryData<Parameters<typeof airedEpisodes>[0]>({
+        queryKey: ['animeDetails', anilistId],
+        queryFn: () => invoke('fetch_anime_details', { id: anilistId }), // i18n-ignore
+      });
+      const episodes = airedEpisodes(details);
+      if (episodes.length > 0) await mutateAsync({ anilistId, title, cover, episodes, watched: true });
+    } catch (err) {
+      // The status is saved either way; say that the episodes were not.
+      useUIStore.getState().showToast({ type: 'warning', title: t('useLibrary.couldNotMarkWatched', { title }), message: errorMessage(err) });
+    }
+  };
+}
+
+/**
+ * Sets the status of an anime (adding it to the watchlist when needed), or `null` to remove it.
+ * Completed also marks its aired episodes watched.
+ */
 export function useSetListStatus() {
   const queryClient = useQueryClient();
+  const markAired = useMarkAiredWatched();
   return useMutation({
     mutationFn: async ({
       anilistId,
@@ -323,6 +352,8 @@ export function useSetListStatus() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
       queryClient.invalidateQueries({ queryKey: ['listStatus', variables.anilistId] });
+      // Not awaited: the status control is free again while the episodes are marked.
+      if (variables.status === 'COMPLETED') void markAired(variables.anilistId, variables.title, variables.cover);
     },
   });
 }

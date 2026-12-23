@@ -38,5 +38,5 @@ export function useFranchiseOrder(id: number, root?: OrderDetails | null) {
     if (add.length > 0 && ids.length < MAX_ENTRIES) setIds((prev) => [...prev, ...add].slice(0, MAX_ENTRIES));
   }, [order.missing, ids, id]);
 
-  return { ...order, loading };
+  return { ...order, known, loading };
 }

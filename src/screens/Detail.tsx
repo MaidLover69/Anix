@@ -13,6 +13,8 @@ import { TrailerModal, isPlayableTrailer } from '../components/TrailerModal';
 import { CharacterRail } from '../components/CharacterRail';
 import { RelationsRail } from '../components/RelationsRail';
 import { WatchOrder } from '../components/WatchOrder';
+import { CompleteSeriesDialog } from '../components/CompleteSeriesDialog';
+import { seriesLinks } from '../lib/series';
 import { Recommendations } from '../components/Recommendations';
 import { rememberDub } from '../components/schedule/dubKnown';
 import { AnimeThemesPlayer } from '../components/AnimeThemesPlayer';
@@ -265,6 +267,7 @@ const DetailContent: React.FC<{ id: string | undefined }> = ({ id }) => {
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
   const [localOpen, setLocalOpen] = useState(false);
+  const [completing, setCompleting] = useState(false);
   // The audio picked in the episode list or the sticky bar; null until the user picks one.
   const [chosenCategory, setChosenCategory] = useState<'sub' | 'dub' | null>(null);
   const [dubAvailable, setDubAvailable] = useState(true);
@@ -478,6 +481,9 @@ const DetailContent: React.FC<{ id: string | undefined }> = ({ id }) => {
     averageScore: details.averageScore ?? null,
   };
 
+  // With other entries in the series, Completed asks which of them it is for.
+  const askSeries = seriesLinks(details).length > 0 ? () => setCompleting(true) : undefined;
+
   const seasonName = details.season ? enumLabel(SEASON_KEYS, details.season) : null;
   const seasonLabel =
     seasonName && details.seasonYear
@@ -538,6 +544,7 @@ const DetailContent: React.FC<{ id: string | undefined }> = ({ id }) => {
         title={title}
         cover={coverImage}
         listTarget={listTarget}
+        onComplete={askSeries}
         playLabel={
           !hasReleasedEpisodes
             ? t('detail.notYetAired')
@@ -630,7 +637,7 @@ const DetailContent: React.FC<{ id: string | undefined }> = ({ id }) => {
                 {playLabel}
               </Button>
 
-              <ListStatusSelect target={listTarget} />
+              <ListStatusSelect target={listTarget} onComplete={askSeries} />
 
               {/* Kept together, so a narrow window moves the whole group to a second row
                   instead of leaving one button on its own. */}
@@ -781,6 +788,8 @@ const DetailContent: React.FC<{ id: string | undefined }> = ({ id }) => {
 
         <DetailFacts details={details} seasonLabel={seasonLabel} onTrailer={() => setIsTrailerOpen(true)} />
       </div>
+
+      {completing && <CompleteSeriesDialog details={details} target={listTarget} onClose={() => setCompleting(false)} />}
 
       <LocalMediaDialog
         isOpen={localOpen}

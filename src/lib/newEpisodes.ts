@@ -12,23 +12,12 @@ export interface BellProgress {
 export function newEpisodeItems(rows: readonly BellProgress[] | null | undefined) {
   return (rows ?? [])
     .filter((r) => r.aired > r.seen && r.seen >= 0)
-    .map((r) => ({ id: r.media_id, title: r.title, cover: r.cover, episode: r.seen + 1, aired: r.aired }));
+    .map((r) => ({ id: r.media_id, title: r.title, cover: r.cover, episode: r.seen + 1 }));
 }
 
-const PLAYLIST_CAP = 50;
-
-/** The row's cards as playlist entries (every aired, unwatched episode); `picked` (select mode) keeps only those ids, in row order. */
+/** The row's cards as playlist entries; `picked` (select mode) keeps only those ids, in row order. */
 export function playlistEntries(items: ReturnType<typeof newEpisodeItems>, picked?: ReadonlySet<number>) {
   return items
     .filter((item) => !picked || picked.has(item.id))
-    .flatMap((item) => {
-      // shortcut: at most the newest 50 per title (a long show belled late); raise it if users ask for more.
-      const from = Math.max(item.episode, item.aired - PLAYLIST_CAP + 1);
-      return Array.from({ length: item.aired - from + 1 }, (_, i) => ({
-        anilistId: item.id,
-        seriesTitle: item.title,
-        seriesCover: item.cover,
-        episodeNumber: from + i,
-      }));
-    });
+    .map((item) => ({ anilistId: item.id, seriesTitle: item.title, seriesCover: item.cover, episodeNumber: item.episode }));
 }

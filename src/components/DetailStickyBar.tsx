@@ -21,6 +21,7 @@ interface DetailStickyBarProps {
   cover: string | null;
   /** The anime the status dropdown files. */
   listTarget: PosterMenuTarget;
+  onComplete?: () => void;
   playLabel: string;
   playDisabled?: boolean;
   onPlay: () => void;
@@ -59,6 +60,7 @@ export const DetailStickyBar: React.FC<DetailStickyBarProps> = ({
   title,
   cover,
   listTarget,
+  onComplete,
   playLabel,
   playDisabled,
   onPlay,
@@ -93,7 +95,7 @@ export const DetailStickyBar: React.FC<DetailStickyBarProps> = ({
               { value: 'dub', label: t('common.dub'), disabled: !dubAvailable, title: dubAvailable ? undefined : t('detailStickyBar.noDubListed') },
             ]}
           />
-          <ListStatusSelect target={listTarget} size="sm" />
+          <ListStatusSelect target={listTarget} size="sm" onComplete={onComplete} />
           <Button variant="primary" size="sm" onClick={onPlay} disabled={playDisabled}>
             <Play aria-hidden="true" className="h-4 w-4 fill-current" />
             {playLabel}
@@ -111,11 +113,13 @@ const REMOVE = 'REMOVE';
  * anime, else the watchlist's. Choosing one files the anime (and sends it to the tracker);
  * "Remove from list" takes it off the watchlist (offered only when the tracker does not have it).
  */
-export const ListStatusSelect: React.FC<{ target: PosterMenuTarget; size?: 'sm' | 'md'; className?: string }> = ({
-  target,
-  size = 'md',
-  className,
-}) => {
+export const ListStatusSelect: React.FC<{
+  target: PosterMenuTarget;
+  size?: 'sm' | 'md';
+  className?: string;
+  /** Takes over a choice of Completed (the page asks which entries of the series first). */
+  onComplete?: () => void;
+}> = ({ target, size = 'md', className, onComplete }) => {
   const hintId = useId();
   const showToast = useUIStore((s) => s.showToast);
   const { data: watchlist = [] } = useWatchlist();
@@ -136,6 +140,7 @@ export const ListStatusSelect: React.FC<{ target: PosterMenuTarget; size?: 'sm' 
   const handleChange = (value: string) => {
     const next = value === REMOVE ? null : (value as ListStatusValue);
     if (next === status) return;
+    if (next === 'COMPLETED' && onComplete) return onComplete();
     setStatus.mutate(
       {
         anilistId: target.id,

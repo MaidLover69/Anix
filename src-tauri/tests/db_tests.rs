@@ -438,10 +438,86 @@ async fn revisiting_a_finished_episode_changes_nothing_until_it_is_finished_agai
     assert!(db::get_watch_times(&pool).await.unwrap().contains(&(later + 1)));
 }
 
+/// Marking by hand is not watching: it gives no watch day.
+#[tokio::test]
+async fn a_hand_marked_episode_is_no_watch_day() {
+    let pool = memory_db().await;
+    db::set_episodes_watched(&pool, 11, "Eleven", None, &[1.0], true).await.unwrap();
+    assert_eq!(db::get_watched_episodes(&pool, 11).await.unwrap(), vec![1.0]);
+    assert!(db::get_watch_times(&pool).await.unwrap().is_empty());
+
+    // Nor over an episode that was only half watched.
+    db::update_watch_progress(&pool, &history(11, 2.0, 600_000, 1_440_000, 1_700_000_000_000)).await.unwrap();
+    db::set_episodes_watched(&pool, 11, "Eleven", None, &[2.0], true).await.unwrap();
+    assert!(db::get_watch_times(&pool).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn marking_a_really_watched_episode_keeps_its_watch_day() {
+    let pool = memory_db().await;
+    let watched_at = 1_700_000_000_000_i64;
+    db::update_watch_progress(&pool, &history(12, 1.0, 1_400_000, 1_440_000, watched_at)).await.unwrap();
+    let before = db::get_watch_times(&pool).await.unwrap();
+    db::set_episodes_watched(&pool, 12, "Twelve", None, &[1.0], true).await.unwrap();
+    assert_eq!(db::get_watch_times(&pool).await.unwrap(), before);
+    assert!(before.contains(&watched_at));
+}
+
+#[tokio::test]
+async fn watching_a_hand_marked_episode_counts_from_then() {
+    let pool = memory_db().await;
+    db::set_episodes_watched(&pool, 13, "Thirteen", None, &[1.0], true).await.unwrap();
+    let watched_at = db::current_unix_millis() + 1;
+    // A half rewatch leaves the mark as it was.
+    db::update_watch_progress(&pool, &history(13, 1.0, 600_000, 1_440_000, watched_at)).await.unwrap();
+    assert!(db::get_watch_times(&pool).await.unwrap().is_empty());
+    db::update_watch_progress(&pool, &history(13, 1.0, 1_400_000, 1_440_000, watched_at)).await.unwrap();
+    assert!(db::get_watch_times(&pool).await.unwrap().contains(&watched_at));
+}
+
+#[tokio::test]
+async fn unmarking_a_hand_marked_episode_still_works() {
+    let pool = memory_db().await;
+    db::set_episodes_watched(&pool, 14, "Fourteen", None, &[1.0], true).await.unwrap();
+    assert_eq!(db::set_episodes_watched(&pool, 14, "Fourteen", None, &[1.0], false).await.unwrap(), 1);
+    assert!(db::get_watched_episodes(&pool, 14).await.unwrap().is_empty());
+    assert!(db::get_watch_times(&pool).await.unwrap().is_empty());
+}
+
+/// A database from 1.5.0 has no `hand_marked` column: its rows count as real watching.
+#[tokio::test]
+async fn rows_from_before_the_hand_mark_column_keep_their_watch_day() {
+    let dir = TempDir::new("handmark");
+    let path = dir.0.join("anix.db");
+    let raw = raw_pool(&path).await;
+    sqlx::query(
+        "CREATE TABLE watch_history (anilist_id INTEGER NOT NULL, episode_number REAL NOT NULL DEFAULT 1.0, \
+         episode_title TEXT, provider TEXT NOT NULL DEFAULT 'auto', category TEXT NOT NULL DEFAULT 'sub', \
+         position_ms INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, \
+         updated_at INTEGER NOT NULL DEFAULT 0, from_remote INTEGER NOT NULL DEFAULT 0, \
+         title TEXT NOT NULL DEFAULT '', cover TEXT, completed INTEGER NOT NULL DEFAULT 0, \
+         PRIMARY KEY (anilist_id, episode_number))",
+    )
+    .execute(&raw)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO watch_history (anilist_id, updated_at, completed) VALUES (15, 1700000000000, 1)")
+        .execute(&raw)
+        .await
+        .unwrap();
+    raw.close().await;
+
+    let pool = db::init_db_at(&path).await.unwrap();
+    assert_eq!(db::get_watch_times(&pool).await.unwrap(), vec![1_700_000_000_000]);
+}
+
 #[tokio::test]
 async fn unmarking_an_episode_drops_its_watch_days() {
     let pool = memory_db().await;
-    db::set_episodes_watched(&pool, 303, "Three", None, &[1.0, 2.0, 3.0], true).await.unwrap();
+    for episode in [1.0, 2.0, 3.0] {
+        let now = db::current_unix_millis();
+        db::update_watch_progress(&pool, &history(303, episode, 1_400_000, 1_440_000, now)).await.unwrap();
+    }
     // Episode 2 was also watched to the end on an earlier day.
     sqlx::query("INSERT INTO watch_events (anilist_id, episode_number, day, watched_at) VALUES (303, 2.0, 19000, 1641600000000)")
         .execute(&pool)
@@ -1189,9 +1265,9 @@ async fn watch_times_keep_the_days_a_rewatch_moves() {
     assert!(times.contains(&earlier), "the earlier day is kept");
     assert!(times.iter().any(|t| *t >= now), "today's watch is there");
 
-    // Marking by hand counts as watching today, once.
+    // Marking by hand is not watching: no event.
     db::set_episodes_watched(&pool, 202, "Other", None, &[1.0, 2.0], true).await.unwrap();
-    assert_eq!(count(&pool, "SELECT COUNT(*) FROM watch_events WHERE anilist_id = 202").await, 2);
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM watch_events WHERE anilist_id = 202").await, 0);
 }
 
 /// Going back to an earlier version after an update (Settings › System) opens a database the

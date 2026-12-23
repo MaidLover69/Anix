@@ -770,6 +770,7 @@
   "historyTab.finishedLabel": "{title}, finished {episode}",
   "historyTab.loadError": "Could not load watch history",
   "historyTab.loading": "Loading watch history",
+  "historyTab.openLabel": "Open {title}",
   "historyTab.watchedPercent": "{percent}% watched",
   "home.addAllToPlaylist": "Add all to playlist",
   "home.addSelected": "Add selected ({count})",

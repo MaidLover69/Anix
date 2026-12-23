@@ -344,6 +344,7 @@ fn watch_history_ddl(table: &str) -> String {
             title           TEXT NOT NULL DEFAULT '',
             cover           TEXT,
             completed       INTEGER NOT NULL DEFAULT 0,
+            hand_marked     INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (anilist_id, episode_number)
         );
         "#
@@ -372,6 +373,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), AppError> {
 
     sqlx::query(SCHEMA).execute(&mut *tx).await?;
     migrate_watch_history(&mut tx).await?;
+    migrate_hand_marked(&mut tx).await?;
     migrate_notification_preferences(&mut tx).await?;
     crate::reminders::create_tables(&mut tx).await?;
     crate::offline::create_tables(&mut tx).await?;
@@ -475,7 +477,10 @@ async fn merge_stand_ins(conn: &mut SqliteConnection) -> Result<(), AppError> {
             category = s.category,
             episode_title = COALESCE(watch_history.episode_title, s.episode_title),
             completed = s.completed,
-            updated_at = MAX(watch_history.updated_at, s.updated_at)
+            hand_marked = CASE WHEN watch_history.completed = 1 AND watch_history.hand_marked = 0 THEN 0 ELSE s.hand_marked END,
+            -- A newer hand mark must not move the day the episode was really watched.
+            updated_at = CASE WHEN watch_history.completed = 1 AND watch_history.hand_marked = 0 AND s.hand_marked = 1
+                THEN watch_history.updated_at ELSE MAX(watch_history.updated_at, s.updated_at) END
         FROM watch_history AS s JOIN catalogue_merged_ids AS m ON s.anilist_id = m.stand_in
         WHERE m.merged_at = 0
           AND watch_history.anilist_id = m.anilist_id
@@ -530,6 +535,22 @@ async fn merge_stand_ins(conn: &mut SqliteConnection) -> Result<(), AppError> {
         .bind(current_unix_millis())
         .execute(&mut *conn)
         .await?;
+    Ok(())
+}
+
+/// `hand_marked`: the row's "watched" comes from marking it, not from playing it, so it is no
+/// watch day. Rows from before the column count as played.
+async fn migrate_hand_marked(conn: &mut SqliteConnection) -> Result<(), AppError> {
+    let has_column = sqlx::query("PRAGMA table_info(watch_history)")
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .any(|r| r.get::<String, _>("name") == "hand_marked");
+    if !has_column {
+        sqlx::query("ALTER TABLE watch_history ADD COLUMN hand_marked INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *conn)
+            .await?;
+    }
     Ok(())
 }
 
@@ -851,6 +872,7 @@ pub async fn update_watch_progress(
             duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE watch_history.duration_ms END,
             updated_at = excluded.updated_at,
             from_remote = excluded.from_remote,
+            hand_marked = CASE WHEN excluded.from_remote = 1 THEN watch_history.hand_marked ELSE 0 END,
             title = excluded.title,
             cover = COALESCE(excluded.cover, watch_history.cover),
             completed = MAX(watch_history.completed, excluded.completed)
@@ -879,8 +901,8 @@ pub async fn update_watch_progress(
 }
 
 /// Notes that an episode was watched today (once per episode and day).
-async fn record_watch_event<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
-    executor: E,
+async fn record_watch_event(
+    pool: &SqlitePool,
     anilist_id: i64,
     episode_number: f64,
 ) -> Result<(), AppError> {
@@ -890,17 +912,18 @@ async fn record_watch_event<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
         .bind(episode_number)
         .bind(now / 86_400_000)
         .bind(now)
-        .execute(executor)
+        .execute(pool)
         .await?;
     Ok(())
 }
 
 /// The times episodes were watched, in Unix milliseconds: every recorded watch, plus the last
-/// time of each watched episode (rows from before the record existed, or restored from a backup).
+/// time of each episode watched to the end (rows from before the record existed, or restored from a backup).
+/// Episodes only marked by hand are left out.
 pub async fn get_watch_times(pool: &SqlitePool) -> Result<Vec<i64>, AppError> {
     let rows = sqlx::query(
         "SELECT watched_at AS at FROM watch_events WHERE anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids) \
-         UNION ALL SELECT updated_at AS at FROM watch_history WHERE completed = 1 \
+         UNION ALL SELECT updated_at AS at FROM watch_history WHERE completed = 1 AND hand_marked = 0 \
          AND anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids)",
     )
     .fetch_all(pool)
@@ -910,7 +933,8 @@ pub async fn get_watch_times(pool: &SqlitePool) -> Result<Vec<i64>, AppError> {
 
 /// Marks `episodes` of one anime as watched, or takes the mark off, in one transaction.
 /// A marked episode is put at its end: its known length, or 1 ms of 1 ms when the length is
-/// not known, so the 85% rule counts it everywhere. Unmarking keeps the row (title, length)
+/// not known, so the 85% rule counts it everywhere. A mark is not watching: it records no watch day,
+/// and an episode already finished keeps its time and whether it was really watched. Unmarking keeps the row (title, length)
 /// with the position back at the start and drops the episode's watch days, so the streak and
 /// Stats no longer count it. Returns the number of rows written.
 pub async fn set_episodes_watched(
@@ -926,14 +950,15 @@ pub async fn set_episodes_watched(
     let mut written = 0;
     for &episode in episodes.iter().filter(|n| n.is_finite()) {
         let result = if watched {
-            let marked = sqlx::query(
+            sqlx::query(
                 r#"
-                INSERT INTO watch_history (anilist_id, episode_number, position_ms, duration_ms, updated_at, from_remote, title, cover, completed)
-                VALUES (?1, ?2, 1, 1, ?3, 0, ?4, ?5, 1)
+                INSERT INTO watch_history (anilist_id, episode_number, position_ms, duration_ms, updated_at, from_remote, title, cover, completed, hand_marked)
+                VALUES (?1, ?2, 1, 1, ?3, 0, ?4, ?5, 1, 1)
                 ON CONFLICT(anilist_id, episode_number) DO UPDATE SET
                     position_ms = CASE WHEN watch_history.duration_ms > 1 THEN watch_history.duration_ms ELSE 1 END,
                     duration_ms = CASE WHEN watch_history.duration_ms > 1 THEN watch_history.duration_ms ELSE 1 END,
-                    updated_at = excluded.updated_at,
+                    updated_at = CASE WHEN watch_history.completed = 1 THEN watch_history.updated_at ELSE excluded.updated_at END,
+                    hand_marked = CASE WHEN watch_history.completed = 1 THEN watch_history.hand_marked ELSE 1 END,
                     from_remote = 0,
                     title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE watch_history.title END,
                     cover = COALESCE(excluded.cover, watch_history.cover),
@@ -946,9 +971,7 @@ pub async fn set_episodes_watched(
             .bind(title)
             .bind(cover)
             .execute(&mut *tx)
-            .await?;
-            record_watch_event(&mut *tx, anilist_id as i64, episode).await?;
-            marked
+            .await?
         } else {
             let unmarked = sqlx::query(
                 r#"

@@ -28,8 +28,8 @@ export function useFunStats() {
   const rows = history.data;
   const level = useMemo(() => (rows ? playerLevel(rows.length) : null), [rows]);
   const streak = useMemo(
-    () => watchStreak(watchTimes.data ?? rows?.map((r) => r.updated_at) ?? []),
-    [watchTimes.data, rows]
+    () => watchStreak(watchTimes.data ?? []),
+    [watchTimes.data]
   );
   return { exp: rows?.length ?? 0, level, streak };
 }

@@ -402,8 +402,19 @@ impl Default for RegistryOptions {
     }
 }
 
+/// Why a plugin's status could not be read.
+enum LoadFailure {
+    /// The plugin does not start or answer: it is marked with the reason.
+    Broken(String),
+    /// It is shared with a lookup that kept it busy; nothing is learned.
+    Busy,
+}
+
 struct Loaded {
     revision: u64,
+    /// Its status (error, dub support, servers) was read from the running plugin, not taken from
+    /// the stored state. A plugin a lookup started first is not checked yet.
+    checked: bool,
     runtime: Arc<PluginRuntime>,
     provider: Arc<PluginProvider>,
 }
@@ -742,16 +753,55 @@ impl PluginRegistry {
         })
     }
 
-    /// Starts the plugin's engine and reads its settings. The outcome is what the stored
-    /// `error`, `supports_dub` and `servers` should be.
-    async fn load(&self, plugin: &StoredPlugin) -> Result<ProviderSettings, String> {
+    /// A plugin prepared from its stored settings; its engine starts on first use and its status
+    /// has not been read yet.
+    fn lazy_entry(&self, plugin: &StoredPlugin) -> Result<Loaded, String> {
         let spec = self.spec_for(plugin)?;
         let runtime = Arc::new(PluginRuntime::new(spec));
+        let settings = ProviderSettings {
+            episode_servers: plugin.servers.clone(),
+            supports_dub: plugin.supports_dub,
+        };
+        let provider = Arc::new(
+            PluginProvider::new(&plugin.id, runtime.clone(), settings, &plugin.revision.to_string())
+                .with_languages(plugin.effective_languages())
+                .with_paused(plugin.paused.is_some()),
+        );
+        Ok(Loaded { revision: plugin.revision, checked: false, runtime, provider })
+    }
+
+    /// Starts the plugin's engine and reads its settings. The outcome is what the stored
+    /// `error`, `supports_dub` and `servers` should be.
+    async fn load(&self, plugin: &StoredPlugin) -> Result<ProviderSettings, LoadFailure> {
+        // One runtime per plugin: the entry is looked up or made under one lock, so a lookup that
+        // comes while the engine starts shares it instead of making its own. A runtime a lookup
+        // may be using (`shared`) can leave the status read unanswered; that is not the plugin
+        // being broken, unlike an answer that is an error.
+        let (runtime, shared) = {
+            let mut loaded = self.inner.loaded.lock().unwrap_or_else(|p| p.into_inner());
+            match loaded.get(&plugin.id).filter(|l| l.revision == plugin.revision) {
+                Some(known) => (known.runtime.clone(), true),
+                None => {
+                    let entry = self.lazy_entry(plugin).map_err(LoadFailure::Broken)?;
+                    let runtime = entry.runtime.clone();
+                    loaded.insert(plugin.id.clone(), entry);
+                    (runtime, false)
+                }
+            }
+        };
         let starting = runtime.clone();
         tokio::task::spawn_blocking(move || starting.engine().map(|_| ()))
             .await
-            .map_err(|e| format!("the plugin could not be started: {}", e))??;
-        let settings = read_settings(&runtime).await?;
+            .map_err(|e| LoadFailure::Broken(format!("the plugin could not be started: {}", e)))?
+            .map_err(LoadFailure::Broken)?;
+        let settings = match read_settings(&runtime).await {
+            Ok(settings) => settings,
+            Err((reason, true)) if shared => {
+                tracing::debug!("plugin {} is busy, its status stays as stored: {}", plugin.id, reason);
+                return Err(LoadFailure::Busy);
+            }
+            Err((reason, _)) => return Err(LoadFailure::Broken(reason)),
+        };
         let languages = Languages::effective(plugin.languages.as_ref(), &plugin.lang, settings.supports_dub);
         let provider = Arc::new(
             PluginProvider::new(&plugin.id, runtime.clone(), settings.clone(), &plugin.revision.to_string())
@@ -761,6 +811,7 @@ impl PluginRegistry {
             plugin.id.clone(),
             Loaded {
                 revision: plugin.revision,
+                checked: true,
                 runtime,
                 provider,
             },
@@ -780,7 +831,9 @@ impl PluginRegistry {
                 plugin.supports_dub = settings.supports_dub;
                 plugin.servers = settings.episode_servers;
             }
-            Err(reason) => {
+            // A lookup is using the runtime and it did not answer in time: keep the stored status.
+            Err(LoadFailure::Busy) => {}
+            Err(LoadFailure::Broken(reason)) => {
                 tracing::warn!("plugin {} is unusable: {}", plugin.id, reason);
                 self.unload(&plugin.id);
                 plugin.error = Some(reason);
@@ -788,21 +841,26 @@ impl PluginRegistry {
         }
     }
 
-    /// Loads every enabled plugin that is not loaded yet. Run once at startup, in the
-    /// background; a plugin that fails to load is marked with the reason.
+    /// Loads every enabled plugin whose status has not been read yet, and reads it (a plugin a
+    /// lookup already started is not started again). Run once at startup, in the background; a
+    /// plugin that fails to load is marked with the reason.
     ///
     /// The plugins start without the registry lock, so a switch flipped or a repository added
     /// during launch is not held up by them; the outcome is then written only into plugins that
     /// still run the same code.
     pub async fn load_all(&self) {
-        let is_loaded = |plugin: &StoredPlugin| {
+        let is_checked = |plugin: &StoredPlugin| {
             let loaded = self.inner.loaded.lock().unwrap_or_else(|p| p.into_inner());
-            loaded.get(&plugin.id).is_some_and(|l| l.revision == plugin.revision)
+            loaded.get(&plugin.id).is_some_and(|l| l.revision == plugin.revision && l.checked)
         };
         let pending: Vec<StoredPlugin> =
-            self.state().plugins.into_iter().filter(|plugin| plugin.enabled && !is_loaded(plugin)).collect();
+            self.state().plugins.into_iter().filter(|plugin| plugin.enabled && !is_checked(plugin)).collect();
         let mut started = Vec::with_capacity(pending.len());
         for mut plugin in pending {
+            // Checked meanwhile (a second `load_all`, a refresh): not started twice.
+            if is_checked(&plugin) {
+                continue;
+            }
             self.refresh_status(&mut plugin).await;
             started.push(plugin);
         }
@@ -854,28 +912,11 @@ impl PluginRegistry {
                 providers.push(known.provider.clone());
                 continue;
             }
-            let Ok(spec) = self.spec_for(plugin) else {
+            let Ok(entry) = self.lazy_entry(plugin) else {
                 continue;
             };
-            let runtime = Arc::new(PluginRuntime::new(spec));
-            let settings = ProviderSettings {
-                episode_servers: plugin.servers.clone(),
-                supports_dub: plugin.supports_dub,
-            };
-            let provider = Arc::new(
-                PluginProvider::new(&plugin.id, runtime.clone(), settings, &plugin.revision.to_string())
-                    .with_languages(languages)
-                    .with_paused(plugin.paused.is_some()),
-            );
-            loaded.insert(
-                plugin.id.clone(),
-                Loaded {
-                    revision: plugin.revision,
-                    runtime,
-                    provider: provider.clone(),
-                },
-            );
-            providers.push(provider);
+            providers.push(entry.provider.clone());
+            loaded.insert(plugin.id.clone(), entry);
         }
         providers
     }

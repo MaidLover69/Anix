@@ -43,6 +43,8 @@ pub async fn load_after(registry: registry::PluginRegistry, delay: std::time::Du
     if refresh {
         registry.refresh_repos().await;
     }
+    // What the load and the refresh freed is handed back once things have been quiet.
+    engine::note_activity();
 }
 
 /// Announces plugin changes to the frontend and, in the background, loads the installed

@@ -128,6 +128,14 @@ async fn fixture() -> Fixture {
                 "lang": "ru", "languages": { "dub": ["RU"] },
                 "payload": "class Provider { getSettings() { return { episodeServers: ['only'], supportsDub: false }; } }"
             })),
+            "/repo/slow.json" => Resp::json(json!({
+                "id": "slow", "name": "Slow", "version": "1.0.0", "type": "onlinestream-provider", "language": "javascript",
+                "payload": "const began = Date.now(); while (Date.now() - began < 700) {}\nclass Provider { getSettings() { return { episodeServers: ['late'], supportsDub: false }; } }"
+            })),
+            "/repo/twin.json" => Resp::json(json!({
+                "id": "twin", "name": "Twin", "version": "1.0.0", "type": "onlinestream-provider", "language": "javascript",
+                "payload": "const began = Date.now(); while (Date.now() - began < 700) {}\nclass Provider { getSettings() { return { episodeServers: ['late'], supportsDub: false }; } }"
+            })),
             "/repo/empty.json" => Resp::json(json!([{ "id": "m", "type": "manga-provider" }])),
             "/repo/big.json" => Resp::new(200, "application/json", vec![b' '; 3 * 1024 * 1024]),
 
@@ -1636,4 +1644,190 @@ async fn plugins_start_after_the_delay_and_not_before() {
     assert!(registry.runtime("fixture").is_none(), "the plugins must not start before the delay is over");
     task.await.unwrap();
     assert!(registry.runtime("fixture").is_some(), "the plugins start once the delay is over");
+}
+
+/// Sets `servers` of the stored plugin `id` in a closed registry's state file.
+fn make_stored_status_stale(dir: &Path, id: &str) {
+    let path = dir.join("state.json");
+    let mut state: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    fn walk(value: &mut serde_json::Value, id: &str) -> bool {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("id").and_then(|v| v.as_str()) == Some(id) && map.contains_key("servers") {
+                    map.insert("servers".into(), json!(["stale"]));
+                    map.insert("supports_dub".into(), json!(false));
+                    return true;
+                }
+                map.values_mut().any(|v| walk(v, id))
+            }
+            serde_json::Value::Array(items) => items.iter_mut().any(|v| walk(v, id)),
+            _ => false,
+        }
+    }
+    assert!(walk(&mut state, id), "{} is not in the state file", id);
+    std::fs::write(&path, serde_json::to_string(&state).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn a_lookup_before_the_delayed_load_leaves_one_runtime_and_the_status_is_still_read() {
+    let dir = scratch_dir("lookup-first");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.index()).await.unwrap();
+    }
+    make_stored_status_stale(&dir, "fixture");
+    let registry = open(&dir);
+    assert_eq!(registry.list_plugins()[0].servers, ["stale"]);
+
+    // A lookup arrives first: providers() prepares the runtime and it starts on first use.
+    let providers = registry.providers();
+    assert!(providers.iter().any(|p| p.name() == "fixture"));
+    let first = registry.runtime("fixture").expect("prepared by the lookup");
+
+    // The delayed load runs, with another lookup landing while it is under way.
+    let loading = tokio::spawn({
+        let registry = registry.clone();
+        async move { registry.load_all().await }
+    });
+    let _ = registry.providers();
+    loading.await.unwrap();
+    // A second round finds nothing left to check.
+    registry.load_all().await;
+
+    let after = registry.runtime("fixture").unwrap();
+    assert!(Arc::ptr_eq(&first, &after), "a plugin must not end up with a second runtime");
+    let plugin = &registry.list_plugins()[0];
+    assert_eq!(plugin.servers, ["alpha", "beta"], "the status is read from the running plugin");
+    assert!(plugin.supports_dub);
+}
+
+#[tokio::test]
+async fn an_idle_plugin_collects_garbage_once_after_its_calls_finish() {
+    let dir = scratch_dir("idle-gc");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.index()).await.unwrap();
+    }
+    let registry = open(&dir);
+    registry.load_all().await;
+    let runtime = registry.runtime("fixture").unwrap();
+    let engine = runtime.engine().unwrap();
+    let settled = |engine: &Arc<anix_lib::plugins::engine::PluginEngine>, want: u64| {
+        let engine = engine.clone();
+        async move {
+            for _ in 0..100 {
+                if engine.collections() >= want {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            // Give a stray extra collection time to show up.
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            engine.collections()
+        }
+    };
+    let base = settled(&engine, 1).await;
+    assert_eq!(base, 1, "the calls of the load ran one collection when they finished");
+    runtime
+        .call("getSettings", &[], std::time::Duration::from_secs(5), anix_lib::web_session::SessionUse::Existing)
+        .await
+        .unwrap();
+    assert_eq!(settled(&engine, 2).await, 2, "one more call, one more collection, and no others");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lookup_while_a_plugin_starts_shares_its_runtime() {
+    let dir = scratch_dir("start-race");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.site.url("/repo/slow.json")).await.unwrap();
+    }
+    let registry = open(&dir);
+    assert!(registry.runtime("slow").is_none());
+
+    // The delayed load starts the plugin, whose top-level code runs for about 0.7 s.
+    let loading = tokio::spawn({
+        let registry = registry.clone();
+        async move { registry.load_all().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // A lookup lands in the middle of the start: it must find the runtime that is starting.
+    assert!(registry.providers().iter().any(|p| p.name() == "slow"));
+    let shared = registry.runtime("slow").expect("the start registered its runtime first");
+    let answer = shared
+        .call("getSettings", &[], std::time::Duration::from_secs(10), anix_lib::web_session::SessionUse::Existing)
+        .await
+        .unwrap();
+    assert_eq!(answer["episodeServers"], json!(["late"]));
+    loading.await.unwrap();
+
+    assert!(Arc::ptr_eq(&shared, &registry.runtime("slow").unwrap()), "one runtime for the plugin");
+    let plugin = registry.list_plugins().into_iter().find(|p| p.id == "slow").unwrap();
+    assert_eq!(plugin.servers, ["late"]);
+    assert!(plugin.error.is_none());
+}
+
+/// Threads alive right now for the plugin, each of which is one started runtime.
+#[cfg(target_os = "linux")]
+fn plugin_threads(id: &str) -> usize {
+    let name = format!("plugin-{}\n", id);
+    std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
+        .filter(|comm| *comm == name)
+        .count()
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_first_uses_at_once_start_one_runtime() {
+    let dir = scratch_dir("twin-start");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.site.url("/repo/twin.json")).await.unwrap();
+    }
+    // The registry that installed it is gone; its thread ends on its own.
+    while plugin_threads("twin") > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let registry = open(&dir);
+    let load = || {
+        let registry = registry.clone();
+        tokio::spawn(async move { registry.load_all().await })
+    };
+    let (first, second) = (load(), load());
+    // Both are inside the 0.7 s start now.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(plugin_threads("twin"), 1);
+    first.await.unwrap();
+    second.await.unwrap();
+    assert_eq!(plugin_threads("twin"), 1);
+}
+
+/// Installs the one-plugin repository, replaces its stored code, and loads it in a new registry
+/// in which a lookup has prepared (and so shares) the runtime first.
+async fn load_shared_with_code(name: &str, code: &str) -> Option<String> {
+    let dir = scratch_dir(name);
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.site.url("/repo/one.json")).await.unwrap();
+    }
+    std::fs::write(dir.join("payloads").join("single.js"), code).unwrap();
+    let registry = open(&dir);
+    assert_eq!(registry.providers().len(), 1);
+    registry.load_all().await;
+    registry.list_plugins().into_iter().find(|p| p.id == "single").unwrap().error
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_plugin_that_fails_is_marked_broken() {
+    let error = load_shared_with_code("shared-throws", "class Provider { getSettings() { throw new Error('boom'); } }").await;
+    assert!(error.as_deref().unwrap_or_default().contains("boom"), "{:?}", error);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_plugin_that_is_too_busy_to_answer_is_not_marked_broken() {
+    // Never answers, so the status read times out.
+    let code = "class Provider { getSettings() { return new Promise(() => {}); } }";
+    assert_eq!(load_shared_with_code("shared-busy", code).await, None);
 }

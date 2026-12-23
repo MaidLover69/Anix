@@ -62,11 +62,13 @@ export const EpisodeActionsMenu: React.FC<EpisodeActionsMenuProps> = ({
       onClose();
     };
     window.addEventListener('pointerdown', close, true);
-    window.addEventListener('scroll', close, true);
+    // The user's scrolling, not `scroll`: a row clamps itself at its end when the card under the menu
+    // drops its hover lift or quick look, and that must not close the menu.
+    window.addEventListener('wheel', close, { capture: true, passive: true });
     window.addEventListener('blur', onClose);
     return () => {
       window.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('wheel', close, true);
       window.removeEventListener('blur', onClose);
     };
   }, [onClose]);

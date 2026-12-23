@@ -149,16 +149,16 @@
   transition: transform 220ms var(--ease-spring), box-shadow 220ms var(--ease-out);
 }
 
-.ui-continue-thumb:is(:hover, :focus-visible) {
+.ui-continue-thumb:is(:hover, :has(:focus-visible)) {
   transform: translateY(-3px);
   box-shadow: 0 14px 30px -14px rgb(var(--accent-500) / 0.6);
 }
 
-:root:is([data-theme="manga"], [data-theme="comic"]) .ui-continue-thumb:is(:hover, :focus-visible) {
+:root:is([data-theme="manga"], [data-theme="comic"]) .ui-continue-thumb:is(:hover, :has(:focus-visible)) {
   box-shadow: 6px 6px 0 rgb(var(--border-rgb));
 }
 
-:root[data-effects="fewer"]:not([data-theme="manga"], [data-theme="comic"]) .ui-continue-thumb:is(:hover, :focus-visible) {
+:root[data-effects="fewer"]:not([data-theme="manga"], [data-theme="comic"]) .ui-continue-thumb:is(:hover, :has(:focus-visible)) {
   box-shadow: none;
 }
 
@@ -175,7 +175,7 @@
   transition: transform 220ms var(--ease-spring);
 }
 
-.ui-continue-thumb:is(:hover, :focus-visible) .ui-progress-ring {
+.ui-continue-thumb:is(:hover, :has(:focus-visible)) .ui-progress-ring {
   transform: scale(1.1);
 }
 

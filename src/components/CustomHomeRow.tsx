@@ -41,7 +41,7 @@ const WhenNear: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, [near]);
-  return near ? <>{children}</> : <div ref={ref} aria-hidden="true" className="h-72" />;
+  return near ? <>{children}</> : <div ref={ref} aria-hidden="true" className="h-[22rem]" />;
 };
 
 const AiringRow: React.FC = () => {

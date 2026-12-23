@@ -8,28 +8,44 @@ import { INPUT_CLASS } from './library/format';
 import { PlaylistCollage } from './library/PlaylistCollage';
 import { t } from '../i18n';
 
-interface AddToPlaylistModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+export interface PlaylistEntry {
   anilistId: number;
   malId?: number | null;
   seriesTitle: string;
   seriesCover: string | null;
+  episodeNumber: number;
+  episodeTitle?: string | null;
+}
+
+/** One anime's episodes, or a list of entries that may span several anime. */
+type AddToPlaylistModalProps = {
+  isOpen: boolean;
+  onClose: () => void;
   category?: 'sub' | 'dub';
+} & (OneAnime | { entries: PlaylistEntry[] });
+
+interface OneAnime {
+  anilistId: number;
+  malId?: number | null;
+  seriesTitle: string;
+  seriesCover: string | null;
   /** One episode or several. */
   episodes: EpisodeItem[];
 }
 
-export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
-  isOpen,
-  onClose,
-  anilistId,
-  malId = null,
-  seriesTitle,
-  seriesCover,
-  category = 'sub',
-  episodes,
-}) => {
+export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = (props) => {
+  const { isOpen, onClose, category = 'sub' } = props;
+  const entries: PlaylistEntry[] =
+    'entries' in props
+      ? props.entries
+      : props.episodes.map((episode) => ({
+          anilistId: props.anilistId,
+          malId: props.malId,
+          seriesTitle: props.seriesTitle,
+          seriesCover: props.seriesCover,
+          episodeNumber: episode.number,
+          episodeTitle: episode.title,
+        }));
   const playlistsQuery = usePlaylists();
   // A smart collection fills itself from its filters, so episodes cannot be added to one.
   const playlists = (playlistsQuery.data ?? []).filter((playlist) => !playlist.rule);
@@ -50,10 +66,13 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
   // With nothing to pick from, the form is the only thing to show.
   const showForm = formOpen || (playlistsQuery.isSuccess && playlists.length === 0);
 
+  const oneTitle = entries.every((entry) => entry.anilistId === entries[0]?.anilistId);
   const episodeSummary =
-    episodes.length === 1
-      ? `${seriesTitle} · ${t('common.episodeNumber', { number: episodes[0].number })}`
-      : t('addToPlaylistModal.episodesOf', { count: episodes.length, title: seriesTitle });
+    entries.length === 1
+      ? `${entries[0].seriesTitle} · ${t('common.episodeNumber', { number: entries[0].episodeNumber })}`
+      : oneTitle
+      ? t('addToPlaylistModal.episodesOf', { count: entries.length, title: entries[0]?.seriesTitle ?? '' })
+      : t('common.episodeCount', { count: entries.length });
 
   const handleClose = () => {
     if (!busy) onClose();
@@ -63,15 +82,15 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
     setAddingTo(playlistId);
     // Milliseconds. The sort key is time-based so a later batch always lands after earlier ones.
     const now = Date.now();
-    const items: CustomPlaylistItem[] = episodes.map((episode, index) => ({
+    const items: CustomPlaylistItem[] = entries.map((entry, index) => ({
       id: crypto.randomUUID(),
       playlist_id: playlistId,
-      anilist_id: anilistId,
-      mal_id: malId ?? null,
-      episode_num: episode.number,
-      episode_title: episode.title || null,
-      series_title: seriesTitle,
-      series_cover: seriesCover,
+      anilist_id: entry.anilistId,
+      mal_id: entry.malId ?? null,
+      episode_num: entry.episodeNumber,
+      episode_title: entry.episodeTitle || null,
+      series_title: entry.seriesTitle,
+      series_cover: entry.seriesCover,
       category,
       sort_order: now + index,
       added_at: now,
@@ -81,7 +100,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
       await addItems.mutateAsync({ playlistId, items });
       showToast({
         type: 'success',
-        title: t('addToPlaylistModal.added', { count: episodes.length, name: playlistName }),
+        title: t('addToPlaylistModal.added', { count: entries.length, name: playlistName }),
       });
       onClose();
       return true;
@@ -162,7 +181,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
           />
         ) : playlists.length === 0 ? (
           <p className="text-[13px] text-text-muted">
-            {episodes.length === 1 ? t('addToPlaylistModal.noPlaylistsOne') : t('addToPlaylistModal.noPlaylistsMany')}
+            {entries.length === 1 ? t('addToPlaylistModal.noPlaylistsOne') : t('addToPlaylistModal.noPlaylistsMany')}
           </p>
         ) : (
           <ul className="flex flex-col gap-1 max-h-64 overflow-y-auto -mx-2">
@@ -236,7 +255,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
                   ? t('addToPlaylistModal.creating')
                   : addItems.isPending
                   ? t('addToPlaylistModal.addingEllipsis')
-                  : episodes.length === 1
+                  : entries.length === 1
                   ? t('addToPlaylistModal.createAndAddOne')
                   : t('addToPlaylistModal.createAndAddMany')}
               </Button>

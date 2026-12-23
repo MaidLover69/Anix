@@ -153,6 +153,8 @@ const probes = {
   spin() { while (true) {} },
   hog() { const all = []; while (true) { all.push(new Array(100000).fill('x'.repeat(10))); } },
   async hogLater() { await 0; try { const all = []; while (true) { all.push(new Array(100000).fill('x'.repeat(10))); } } catch (e) { return 'caught'; } },
+  async fakeOom() { globalThis.kept = true; queueMicrotask(() => { throw new Error('out of memory'); }); await 0; return 'still here'; },
+  kept() { return globalThis.kept === true; },
   recurse() { const f = () => f() + 1; return f(); },
   boom() { throw new Error('the site changed'); },
   async never() { await new Promise(() => {}); },
@@ -434,8 +436,13 @@ async fn runaway_scripts_only_fail_themselves() {
     // Out of memory after an `await` fails inside a queued job, not inside the call itself.
     let started = Instant::now();
     let later = run(&engine, "hogLater", Value::Null).await;
-    assert!(!matches!(later, Err(PluginError::Timeout)) && started.elapsed() < Duration::from_secs(5), "{:?}", later);
+    assert!(matches!(&later, Err(e) if e.reason().contains("memory")), "{:?}", later);
+    assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(run(&engine, "fine", Value::Null).await.unwrap(), "still here");
+
+    // A plugin's own error with that wording is not the engine running out.
+    assert_eq!(run(&engine, "fakeOom", Value::Null).await.unwrap(), "still here");
+    assert_eq!(run(&engine, "kept", Value::Null).await.unwrap(), true, "the plugin was rebuilt");
 
     let deep = run(&engine, "recurse", Value::Null).await.unwrap_err();
     assert!(deep.reason().to_lowercase().contains("stack"), "{:?}", deep);
@@ -470,6 +477,14 @@ async fn broken_payloads_are_reported_at_load() {
 
     let throws = PluginEngine::start(spec("throws", "throw new Error('needs Seanime');")).err().unwrap();
     assert!(throws.contains("needs Seanime"), "{}", throws);
+
+    let mut hungry = spec(
+        "hungry",
+        "class Provider {}\n(async () => { await 0; const all = []; while (true) all.push(new Array(100000).fill('x')); })();",
+    );
+    hungry.limits.memory_bytes = 24 * 1024 * 1024;
+    let hungry = PluginEngine::start(hungry).err().unwrap();
+    assert!(hungry.contains("memory"), "{}", hungry);
 
     let mut typescript = spec("bad-ts", "class Provider { getSettings(): { return 1 } ");
     typescript.typescript = true;

@@ -767,6 +767,13 @@ fn install_host<'js>(ctx: &Ctx<'js>, state: Rc<HostState>) -> rquickjs::Result<O
     Ok(host)
 }
 
+/// The engine's own error, not one a script threw with the same wording: only the
+/// engine's cannot be caught.
+fn is_out_of_memory(thrown: &Value<'_>) -> bool {
+    let message = thrown.as_exception().and_then(|e| e.message());
+    thrown.is_uncatchable_error() && message.is_some_and(|m| m.contains("out of memory"))
+}
+
 fn exception_text(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
     let caught: Result<(), rquickjs::CaughtError> = Err::<(), _>(error).catch(ctx);
     match caught {
@@ -902,6 +909,9 @@ impl Vm {
         }
         loaded?;
         vm.drain_jobs();
+        if vm.host.out_of_memory.get() {
+            return Err("the plugin ran out of memory while loading".to_string());
+        }
         Ok(vm)
     }
 
@@ -909,11 +919,8 @@ impl Vm {
         self.context.with(|ctx| {
             // Draining stops at each job that throws; carry on unless the script was interrupted.
             while let Err(failed) = ctx.drain_jobs() {
-                if let Ok(value) = failed.into_value(&ctx) {
-                    let thrown = value.as_exception().and_then(|e| e.message());
-                    if thrown.is_some_and(|message| message.contains("out of memory")) {
-                        self.host.out_of_memory.set(true);
-                    }
+                if failed.into_value(&ctx).is_ok_and(|value| is_out_of_memory(&value)) {
+                    self.host.out_of_memory.set(true);
                 }
                 if self.host.interrupted.load(Ordering::SeqCst) {
                     break;
@@ -930,11 +937,15 @@ impl Vm {
                 let function: Function = driver.get(entry)?;
                 run(ctx.clone(), function)
             })();
-            if let Err(error) = outcome {
-                let text = exception_text(&ctx, error);
-                if text.contains("out of memory") {
-                    self.host.out_of_memory.set(true);
+            if let Err(mut error) = outcome {
+                if error.is_exception() {
+                    let thrown = ctx.catch();
+                    if is_out_of_memory(&thrown) {
+                        self.host.out_of_memory.set(true);
+                    }
+                    error = ctx.throw(thrown);
                 }
+                let text = exception_text(&ctx, error);
                 tracing::debug!("plugin {}: {} failed: {}", self.host.id, entry, text);
             }
         });

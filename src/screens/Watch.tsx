@@ -542,17 +542,22 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
   // A number saved by an older version (Continue, history) can be the site's own number of a
   // list that is now shown with this season's; read it as the season's, and save under that.
   const listed = useMemo(
-    () => withRawNumbers(episodes, Object.values(episodesData ?? {}).flatMap((p) => [p?.sub ?? [], p?.dub ?? []])),
-    [episodes, episodesData]
+    () =>
+      withRawNumbers(
+        episodes,
+        Object.values(episodesData ?? {}).map((p) => (category === 'dub' ? p?.dub : p?.sub) ?? [])
+      ),
+    [episodes, episodesData, category]
   );
-  const shownNumber = useMemo(() => seasonNumber(episodeNumber, listed), [episodeNumber, listed]);
+  const seasonTotal = details?.episodes ?? null;
+  const shownNumber = useMemo(() => seasonNumber(episodeNumber, listed, seasonTotal), [episodeNumber, listed, seasonTotal]);
   const watchedInSeason = useMemo(
-    () => (watchedEpisodes ? seasonNumbers(watchedEpisodes, listed) : watchedEpisodes),
-    [watchedEpisodes, listed]
+    () => (watchedEpisodes ? seasonNumbers(watchedEpisodes, listed, seasonTotal) : watchedEpisodes),
+    [watchedEpisodes, listed, seasonTotal]
   );
   const progressInSeason = useMemo(
-    () => progressRows?.map(([n, position, duration]) => [seasonNumber(n, listed), position, duration] as [number, number, number]),
-    [progressRows, listed]
+    () => progressRows?.map(([n, position, duration]) => [seasonNumber(n, listed, seasonTotal), position, duration] as [number, number, number]),
+    [progressRows, listed, seasonTotal]
   );
 
   const currentEpisode = useMemo(
@@ -1104,6 +1109,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
           animeTitle={animeTitle || `Anime ${anilistId}` /* i18n-ignore: stored as the series title in history */}
           animeCover={animeCover}
           episodeNumber={shownNumber}
+          askedEpisodeNumber={episodeNumber}
           episodeTitle={episodeTitle}
           category={category}
           metaLine={metaLine}

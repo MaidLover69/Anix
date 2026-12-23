@@ -295,16 +295,26 @@ fn verification_sites(message: &str) -> String {
 /// A saved episode number as this season's number. Only a number past `last_episode` can be a
 /// site's own number saved before continuous lists were renumbered, so only then are the
 /// extensions' listings asked; anything else is returned as it is.
-pub async fn season_number(manager: &ProviderManager, title: &Title, saved: f64) -> f64 {
+pub async fn season_number(manager: &ProviderManager, title: &Title, saved: f64, dub: bool) -> f64 {
     if title.last_episode().is_none_or(|last| saved <= f64::from(last)) {
         return saved;
     }
     let lists = manager.get_all_episodes(title.id, title.mal_id, Some(title.title.clone())).await.unwrap_or_default();
     lists
         .iter()
-        .map(|data| crate::providers::matching::season_number_for(saved, &data.sub))
+        .map(|data| crate::providers::matching::season_number_for(saved, if dub { &data.dub } else { &data.sub }, title.episodes.or(title.released)))
         .find(|n| (n - saved).abs() > 0.01)
         .unwrap_or(saved)
+}
+
+/// The site's own number of a season episode, when its listing was renumbered (what older
+/// versions saved history under). Only asked for when nothing is saved under the season number.
+pub async fn site_number(manager: &ProviderManager, title: &Title, season: f64, dub: bool) -> Option<f64> {
+    let lists = manager.get_all_episodes(title.id, title.mal_id, Some(title.title.clone())).await.ok()?;
+    lists.iter().find_map(|data| {
+        let list = if dub { &data.dub } else { &data.sub };
+        list.iter().find(|ep| (ep.number - season).abs() < 0.01).and_then(|ep| ep.raw_number)
+    })
 }
 
 /// Finds the stream for one episode and, unless `launch` is false, runs the player until it exits.
@@ -320,7 +330,8 @@ pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Play
         }
     }
     let remapped;
-    let plan = match season_number(deps.manager(), &plan.title, plan.episode).await {
+    let original = plan.episode;
+    let plan = match season_number(deps.manager(), &plan.title, plan.episode, plan.dub).await {
         n if (n - plan.episode).abs() > 0.01 => {
             remapped = Plan { episode: n, ..plan.clone() };
             &remapped
@@ -337,7 +348,14 @@ pub async fn play_episode(deps: &Deps, plan: &Plan, launch: bool) -> Result<Play
     let episode_text = crate::providers::common::fmt_ep(plan.episode);
     eprintln!("{}", crate::cli::out::fill(lang, "cli_looking", &[("episode", &episode_text), ("kind", kind)]));
 
-    let progress = crate::db::get_episode_progress(&deps.pool, plan.title.id as i32, plan.episode).await.ok().flatten();
+    let mut progress = crate::db::get_episode_progress(&deps.pool, plan.title.id as i32, plan.episode).await.ok().flatten();
+    if progress.is_none() {
+        // Saved under the site's number before the list was renumbered.
+        let site = if (original - plan.episode).abs() > 0.01 { Some(original) } else { site_number(deps.manager(), &plan.title, plan.episode, plan.dub).await };
+        if let Some(site) = site {
+            progress = crate::db::get_episode_progress(&deps.pool, plan.title.id as i32, site).await.ok().flatten();
+        }
+    }
     let start = resume_seconds(progress);
     let sources = deps
         .manager()

@@ -889,7 +889,11 @@ impl Inner {
             let is = |a: f64| (a - number).abs() < 0.01;
             list.iter()
                 .find(|ep| is(ep.number))
-                .or_else(|| list.iter().find(|ep| ep.raw_number.is_some_and(is)))
+                .or_else(|| {
+                    // Only a number past the season's total can be a saved site number.
+                    let past_the_season = query.episodes.is_none_or(|total| number > f64::from(total));
+                    past_the_season.then(|| list.iter().find(|ep| ep.raw_number.is_some_and(is))).flatten()
+                })
                 .cloned()
         };
 

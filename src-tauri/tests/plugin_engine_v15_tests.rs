@@ -201,6 +201,9 @@ impl anix_lib::providers::AnimeProvider for Recording {
     fn name(&self) -> &'static str {
         "two"
     }
+    fn supports_dub(&self) -> bool {
+        true
+    }
     async fn get_episodes(&self, query: &AnimeQuery) -> Result<anix_lib::models::ProviderData, AppError> {
         self.inner.get_episodes(query).await
     }
@@ -408,4 +411,21 @@ async fn one_manager_keeps_listings_apart_when_the_episode_count_changes() {
     assert_eq!(first[0].sub.first().map(|e| e.number), Some(49.0), "no count: the site's own numbers");
     let second = manager.get_all_episodes(5, None, Some("Made Up Title".into())).await.unwrap();
     assert_eq!(second[0].sub.first().map(|e| e.number), Some(1.0), "with the count: season numbers");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_season_number_missing_from_a_partial_dub_is_not_listed_not_another_episode() {
+    use anix_lib::providers::manager::ProviderManager;
+    use anix_lib::providers::AnimeProvider;
+    // Season of 24 listed as 13..36; the dub only has 13..20 (dub 1..8 after the same offset).
+    let provider = Arc::new(Recording { inner: two_series_plugin((13, 36), (13, 20)), asked: Default::default() });
+    let manager = ProviderManager::with_providers_and_hints(vec![provider.clone() as Arc<dyn AnimeProvider>], hints_with(24));
+    let result = manager.get_sources_for_episode(5, None, 13.0, "dub", Some("Made Up Title".into()), None).await;
+    assert!(result.is_err());
+    assert!(provider.asked.lock().unwrap().is_empty(), "dub 13 must not play the dub's first episode");
+    // Dub 2 does exist and plays the site's 14.
+    let _ = manager.get_sources_for_episode(5, None, 2.0, "dub", Some("Made Up Title".into()), None).await;
+    let asked = provider.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(raw_number(&asked[0]), 14.0);
 }

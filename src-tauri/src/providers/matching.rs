@@ -194,12 +194,17 @@ pub fn continuous_offset(numbers: &[f64], episodes: Option<i32>) -> Option<f64> 
 
 /// The season number of an episode number saved earlier. A number that is one of the list's own
 /// season numbers is kept; else a number equal to an entry's site number (`raw_number`) maps to
-/// that entry's season number; else it is returned as it is.
+/// that entry's season number, but only past the season's `total` (when known); else it is
+/// returned as it is.
 /// shortcut: season numbers win, so when the offset is smaller than the season length an old
 /// site number inside the season's range reads as a season number; upgrade with prequel counts.
-pub fn season_number_for(saved: f64, list: &[EpisodeItem]) -> f64 {
+pub fn season_number_for(saved: f64, list: &[EpisodeItem], total: Option<i32>) -> f64 {
     let is = |a: f64, b: f64| (a - b).abs() < 0.01;
     if list.iter().any(|ep| is(ep.number, saved)) {
+        return saved;
+    }
+    // A number inside the season (a partial dub list) is a season number, never a site number.
+    if total.is_some_and(|total| saved <= f64::from(total)) {
         return saved;
     }
     list.iter()

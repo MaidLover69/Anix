@@ -40,6 +40,8 @@ interface EpisodeBrowserProps {
   isCatalogLoading?: boolean;
   /** Per-provider episode lists from `get_all_episodes`. */
   episodesData?: EpisodesResult;
+  /** The season's episode count, when known; a saved number inside it is never a site number. */
+  totalEpisodes?: number | null;
   isProvidersLoading?: boolean;
   isProvidersError?: boolean;
   /** Initial audio and provider (from settings); the user's own choice overrides them. */
@@ -137,6 +139,7 @@ export const EpisodeBrowser: React.FC<EpisodeBrowserProps> = ({
   catalogEpisodes = NO_EPISODES,
   isCatalogLoading = false,
   episodesData = NO_PROVIDERS,
+  totalEpisodes = null,
   isProvidersLoading = false,
   isProvidersError = false,
   defaultCategory = 'sub',
@@ -290,20 +293,28 @@ export const EpisodeBrowser: React.FC<EpisodeBrowserProps> = ({
   } | null>(null);
   const closeActions = useCallback(() => setActionsFor(null), []);
   // Marks saved before a continuous list was renumbered carry the site's numbers.
-  const watchedInSeason = useMemo(
+  const listedWithSiteNumbers = useMemo(
     () =>
-      seasonNumbers(
-        watchedEpisodes,
-        withRawNumbers(allEpisodes, Object.values(episodesData).flatMap((p) => [p?.sub ?? [], p?.dub ?? []]))
+      withRawNumbers(
+        allEpisodes,
+        Object.values(episodesData).map((p) => (category === 'dub' ? p?.dub : p?.sub) ?? [])
       ),
-    [watchedEpisodes, allEpisodes, episodesData]
+    [allEpisodes, episodesData, category]
+  );
+  const watchedInSeason = useMemo(
+    () => seasonNumbers(watchedEpisodes, listedWithSiteNumbers, totalEpisodes),
+    [watchedEpisodes, listedWithSiteNumbers, totalEpisodes]
   );
   const isWatched = (n: number) => watchedInSeason.some((we) => Math.abs(we - n) < 0.01);
 
   const markEpisodes = (numbers: number[], watched: boolean, done: string) => {
     if (numbers.length === 0) return;
+    // Taking a mark back also removes one saved under the site's own number by an older version.
+    const siteNumbers = watched
+      ? []
+      : listedWithSiteNumbers.flatMap((e) => (e.raw_number != null && numbers.some((n) => Math.abs(n - e.number) < 0.01) ? [e.raw_number] : []));
     setWatched.mutate(
-      { anilistId, title: animeTitle, cover: animeCover, episodes: numbers, watched },
+      { anilistId, title: animeTitle, cover: animeCover, episodes: [...numbers, ...siteNumbers], watched },
       {
         onSuccess: () => showToast({ type: 'success', title: done }),
         onError: (err) =>

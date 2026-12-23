@@ -1,5 +1,6 @@
 import { NotifyBell } from '../components/NotifyBell';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { seasonNumber, seasonNumbers, withRawNumbers } from '../lib/savedEpisodes';
 import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft, Play, DownloadCloud, Video, SearchX, HardDrive, Image as ImageIcon } from 'lucide-react';
 import { ShimmerImage } from '../components/ShimmerImage';
@@ -407,15 +408,25 @@ const DetailContent: React.FC<{ id: string | undefined }> = ({ id }) => {
     details.episodes,
     details.nextAiringEpisode?.episode
   );
-  const watchedSet = new Set(watchedEpisodes);
+  // History saved before a continuous list was renumbered carries the site's numbers; read it
+  // through the listings so Continue, the watched count and the Completed stamp follow the season.
+  const listedForHistory = withRawNumbers(
+    catalogEpisodes,
+    Object.values(episodesData ?? {}).map((p) => (latestHistory?.category === 'dub' ? p?.dub : p?.sub) ?? [])
+  );
+  const seasonHistory = latestHistory
+    ? { ...latestHistory, episode_number: seasonNumber(latestHistory.episode_number, listedForHistory, details.episodes) }
+    : null;
+  const seasonWatched = seasonNumbers(watchedEpisodes, listedForHistory, details.episodes);
+  const watchedSet = new Set(seasonWatched);
   const finished =
     playful &&
     details.status === 'FINISHED' &&
     (details.episodes ?? 0) > 0 &&
     Array.from({ length: details.episodes! }, (_, i) => i + 1).every((n) => watchedSet.has(n));
   const continueTarget = getContinueTarget({
-    latest: latestHistory,
-    watched: watchedEpisodes,
+    latest: seasonHistory,
+    watched: seasonWatched,
     episodeNumbers: releasedNumbers,
     released,
   });
@@ -738,6 +749,7 @@ const DetailContent: React.FC<{ id: string | undefined }> = ({ id }) => {
               animeTitle={title}
               animeCover={coverImage}
               catalogEpisodes={catalogEpisodes}
+              totalEpisodes={details.episodes ?? null}
               isCatalogLoading={catalogLoading}
               episodesData={episodesData}
               isProvidersLoading={providersLoading}

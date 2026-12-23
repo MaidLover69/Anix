@@ -1831,3 +1831,27 @@ async fn a_shared_plugin_that_is_too_busy_to_answer_is_not_marked_broken() {
     let code = "class Provider { getSettings() { return new Promise(() => {}); } }";
     assert_eq!(load_shared_with_code("shared-busy", code).await, None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_a_lookup_takes_during_its_load_is_not_marked_broken_when_busy() {
+    let dir = scratch_dir("taken-during-load");
+    {
+        let fx = fixture().await;
+        open(&dir).add_repo(&fx.site.url("/repo/one.json")).await.unwrap();
+    }
+    // A 0.7 s start, then a status read that is never answered.
+    let code = "const began = Date.now(); while (Date.now() - began < 700) {}\n\
+                class Provider { getSettings() { return new Promise(() => {}); } }";
+    std::fs::write(dir.join("payloads").join("single.js"), code).unwrap();
+    let registry = open(&dir);
+    let loading = tokio::spawn({
+        let registry = registry.clone();
+        async move { registry.load_all().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(registry.providers().len(), 1, "the lookup takes the provider mid-load");
+    loading.await.unwrap();
+    let plugin = registry.list_plugins().into_iter().find(|p| p.id == "single").unwrap();
+    assert_eq!(plugin.error, None);
+    assert!(registry.runtime("single").is_some(), "not unloaded under the lookup");
+}

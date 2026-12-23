@@ -337,6 +337,10 @@ async fn continue_command(deps: &Deps, ui: &Ui, out: Out, opts: &WatchOpts) -> i
         mal_id: None,
         released: None,
     });
+    // A number saved before a continuous list was renumbered is mapped to this season's.
+    let mut entry = entry;
+    let saved = entry.episode_number;
+    entry.episode_number = watch::season_number(deps.manager(), &title, saved, opts.dub || entry.category == "dub").await;
     let Some(episode) = watch::continue_episode(&entry, title.last_episode()) else {
         out::error(&crate::cli::out::fill(lang, "cli_continue_end", &[("title", &title.title)]));
         return EXIT_NOT_FOUND;

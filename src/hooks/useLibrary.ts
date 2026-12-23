@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
+import { readWithFallback } from '../lib/savedEpisodes';
 import type { HistoryEntry, ListStatus, ListStatusValue, WatchedEpisodeRow, WatchlistEntry } from '../types';
 import { t } from '../i18n';
 import { cancelRemoval, removeWithUndo, usePendingRemovals } from './useRemovalUndo';
@@ -66,12 +67,18 @@ export function useEpisodeProgressList(anilistId: number | null) {
 export function useResumePosition(
   anilistId: number,
   episodeNumber: number,
-  loadKey: string | number
+  loadKey: string | number,
+  /** The number the episode was asked for as, when it differs: an older version saved under it. */
+  askedNumber?: number | null
 ) {
   return useQuery<[number, number] | null>({
-    queryKey: ['resumePosition', anilistId, episodeNumber, loadKey],
+    queryKey: ['resumePosition', anilistId, episodeNumber, askedNumber ?? null, loadKey],
     queryFn: () =>
-      invoke<[number, number] | null>('get_episode_progress', { anilistId, episodeNumber }),
+      readWithFallback(
+        (n) => invoke<[number, number] | null>('get_episode_progress', { anilistId, episodeNumber: n }),
+        episodeNumber,
+        askedNumber
+      ),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,

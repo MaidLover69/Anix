@@ -26,6 +26,7 @@ import { useFullscreen } from '../hooks/useFullscreen';
 import { previousPath } from '../hooks/useNavHistory';
 import { playerContainerClass } from '../lib/playerContainer';
 import { isFinaleEpisode } from '../lib/finale';
+import { seasonNumber, seasonNumbers, withRawNumbers } from '../lib/savedEpisodes';
 import { useMiniPlayerSession } from '../hooks/useMiniPlayer';
 import { useQueryClient } from '@tanstack/react-query';
 import { episodeSourcesQuery, useAnimeCatalogEpisodes, useEpisodes, useEpisodeSources } from '../hooks/useProviders';
@@ -409,7 +410,8 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
   const episodeMissing = useMemo(() => {
     if (!notInCatalogue || !knownEpisodes) return false;
     const fromExtensions = Object.values(episodesData ?? {}).flatMap((p) =>
-      [...(p?.sub ?? []), ...(p?.dub ?? [])].map((ep) => ep.number)
+      // A site number saved by an older version still counts (it plays through the backend).
+      [...(p?.sub ?? []), ...(p?.dub ?? [])].flatMap((ep) => (ep.raw_number != null ? [ep.number, ep.raw_number] : [ep.number]))
     );
     return !episodeExists(episodeNumber, { ...knownEpisodes, listed: [...knownEpisodes.listed, ...fromExtensions] });
   }, [notInCatalogue, knownEpisodes, episodesData, episodeNumber]);
@@ -537,9 +539,30 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
     localEpisodes,
   ]);
 
+  // A number saved by an older version (Continue, history) can be the site's own number of a
+  // list that is now shown with this season's; read it as the season's, and save under that.
+  const listed = useMemo(
+    () =>
+      withRawNumbers(
+        episodes,
+        Object.values(episodesData ?? {}).map((p) => (category === 'dub' ? p?.dub : p?.sub) ?? [])
+      ),
+    [episodes, episodesData, category]
+  );
+  const seasonTotal = details?.episodes ?? null;
+  const shownNumber = useMemo(() => seasonNumber(episodeNumber, listed, seasonTotal), [episodeNumber, listed, seasonTotal]);
+  const watchedInSeason = useMemo(
+    () => (watchedEpisodes ? seasonNumbers(watchedEpisodes, listed, seasonTotal) : watchedEpisodes),
+    [watchedEpisodes, listed, seasonTotal]
+  );
+  const progressInSeason = useMemo(
+    () => progressRows?.map(([n, position, duration]) => [seasonNumber(n, listed, seasonTotal), position, duration] as [number, number, number]),
+    [progressRows, listed, seasonTotal]
+  );
+
   const currentEpisode = useMemo(
-    () => episodes.find((ep) => sameEpisode(ep.number, episodeNumber)) ?? null,
-    [episodes, episodeNumber]
+    () => episodes.find((ep) => sameEpisode(ep.number, shownNumber)) ?? null,
+    [episodes, shownNumber]
   );
   const episodeTitle = currentEpisode?.title?.trim() || null;
 
@@ -588,10 +611,10 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
 
   const previousTarget = useMemo<EpisodeTarget | null>(() => {
     if (inPlaylist) return queuePosition > 0 ? queueTarget(customQueue[queuePosition - 1]) : null;
-    const before = episodes.filter((ep) => ep.number < episodeNumber - 0.001); // i18n-ignore
+    const before = episodes.filter((ep) => ep.number < shownNumber - 0.001); // i18n-ignore
     const ep = before[before.length - 1];
     return ep ? { anilistId, episode: ep.number, category: null, label: t('common.episodeNumber', { number: ep.number }) } : null;
-  }, [inPlaylist, queuePosition, customQueue, episodes, episodeNumber, anilistId]);
+  }, [inPlaylist, queuePosition, customQueue, episodes, shownNumber, anilistId]);
 
   const nextTarget = useMemo<EpisodeTarget | null>(() => {
     if (inPlaylist) {
@@ -601,9 +624,9 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       const episode = pendingQueue[0];
       return { anilistId, episode, category: null, label: t('watch.queuedEpisode', { number: episode }), queued: true };
     }
-    const ep = episodes.find((candidate) => candidate.number > episodeNumber + 0.001);
+    const ep = episodes.find((candidate) => candidate.number > shownNumber + 0.001);
     return ep ? { anilistId, episode: ep.number, category: null, label: t('common.episodeNumber', { number: ep.number }) } : null;
-  }, [inPlaylist, queuePosition, customQueue, pendingQueue, episodes, episodeNumber, anilistId]);
+  }, [inPlaylist, queuePosition, customQueue, pendingQueue, episodes, shownNumber, anilistId]);
 
   // Set when an episode ended and the next one was started for the user: that one plays
   // even if "autoplay on open" is off.
@@ -1085,7 +1108,8 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
           malId={malId}
           animeTitle={animeTitle || `Anime ${anilistId}` /* i18n-ignore: stored as the series title in history */}
           animeCover={animeCover}
-          episodeNumber={episodeNumber}
+          episodeNumber={shownNumber}
+          askedEpisodeNumber={episodeNumber}
           episodeTitle={episodeTitle}
           category={category}
           metaLine={metaLine}
@@ -1165,9 +1189,9 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
         isOpen={episodesOpen && !corner}
         onClose={() => setEpisodesOpen(false)}
         episodes={episodes}
-        watchedEpisodes={watchedEpisodes}
-        progressRows={progressRows}
-        currentEpisodeNumber={episodeNumber}
+        watchedEpisodes={watchedInSeason}
+        progressRows={progressInSeason}
+        currentEpisodeNumber={shownNumber}
         onSelectEpisode={(episode) =>
           goTo({ anilistId, episode, category: null, label: t('common.episodeNumber', { number: episode }) })
         }

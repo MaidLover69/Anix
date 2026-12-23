@@ -884,17 +884,17 @@ impl Inner {
                 Category::Sub => &data.sub,
                 Category::Dub => &data.dub,
             };
-            let by = |wanted: &dyn Fn(&EpisodeItem) -> bool| list.iter().find(|ep| wanted(ep)).cloned();
-            // A number saved before renumbering (history, resume, downloads) is the site's own
-            // number, which the episode's id still holds.
-            by(&|ep| (ep.number - number).abs() < 0.01).or_else(|| {
-                by(&|ep| {
-                    serde_json::from_str::<serde_json::Value>(&ep.pipe_id)
-                        .ok()
-                        .and_then(|v| v.get("number").and_then(|n| n.as_f64()))
-                        .is_some_and(|raw| (raw - number).abs() < 0.01)
+            // A number saved before renumbering is the site's own number, kept in `raw_number`.
+            // shortcut: season numbers win; an offset smaller than the season makes old numbers ambiguous.
+            let is = |a: f64| (a - number).abs() < 0.01;
+            list.iter()
+                .find(|ep| is(ep.number))
+                .or_else(|| {
+                    // Only a number past the season's total can be a saved site number.
+                    let past_the_season = query.episodes.is_none_or(|total| number > f64::from(total));
+                    past_the_season.then(|| list.iter().find(|ep| ep.raw_number.is_some_and(is))).flatten()
                 })
-            })
+                .cloned()
         };
 
         let mut cached = self.episodes(provider, query, None, access).await?;

@@ -97,6 +97,8 @@ export interface VideoPlayerProps {
   animeTitle: string;
   animeCover: string | null;
   episodeNumber: number;
+  /** The number the episode was asked for as, when it was read as another (an older saved number). */
+  askedEpisodeNumber?: number;
   episodeTitle: string | null;
   category: 'sub' | 'dub';
   /** The muted line under the title. */
@@ -245,6 +247,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   animeTitle,
   animeCover,
   episodeNumber,
+  askedEpisodeNumber,
   episodeTitle,
   category,
   metaLine,
@@ -311,7 +314,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // The saved position has to be known before the stream is loaded. Read for each mount: one in
   // the same load (the language re-mount, a fallback to the web player) starts where the last left off.
   const [mount] = useState(() => ++mounts);
-  const resume = useResumePosition(anilistId, episodeNumber, `${loadKey}:${mount}`);
+  const resume = useResumePosition(anilistId, episodeNumber, `${loadKey}:${mount}`, askedEpisodeNumber);
   const start = useMemo(() => resumeStart(resume.data), [resume.data]);
 
   const { data: settings } = useSettings();

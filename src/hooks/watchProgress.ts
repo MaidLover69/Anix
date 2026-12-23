@@ -94,7 +94,10 @@ export function getContinueTarget({
   }
 
   const next = Math.floor(highest) + 1;
-  const episode = released !== null && released !== undefined && released > 0 ? Math.min(next, released) : next;
+  // Past the end (a site number saved by an older version, which only the player can map to
+  // this season's) it is not clamped to the finale; the player resolves it.
+  const pastTheEnd = released !== null && released !== undefined && released > 0 && highest > released;
+  const episode = released !== null && released !== undefined && released > 0 && !pastTheEnd ? Math.min(next, released) : next;
   return { episode, resume: false, category, provider };
 }
 

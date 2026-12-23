@@ -42,6 +42,10 @@ pub struct EpisodeItem {
     pub image: Option<String>,
     pub synopsis: Option<String>,
     pub filler: bool,
+    /// The site's own number when the listing was renumbered to this season's (continuous
+    /// numbering); lets numbers saved before that still find their episode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_number: Option<f64>,
 }
 
 impl EpisodeItem {
@@ -59,6 +63,7 @@ impl EpisodeItem {
             image,
             synopsis: None,
             filler,
+            raw_number: None,
         }
     }
 }

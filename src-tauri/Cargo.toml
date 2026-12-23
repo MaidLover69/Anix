@@ -41,8 +41,8 @@ dirs = "5.0"
 tiny_http = "0.12"
 flate2 = "1.0"
 urlencoding = "2.1"
-# A failed C assert would abort the whole app (e.g. a reference leaked on an out-of-memory path, hit when the plugin is rebuilt).
-rquickjs = { version = "0.15", features = ["disable-assertions"] }
+# QuickJS C asserts stay on (no "disable-assertions"): plugin scripts are untrusted, so a corrupt engine state stops the app instead of carrying on.
+rquickjs = "0.15"
 scraper = "0.27"
 ego-tree = "0.11"
 oxc_allocator = "0.153"

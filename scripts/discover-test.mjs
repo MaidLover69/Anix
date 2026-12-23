@@ -33,12 +33,16 @@ got = await collectPages(fetchPage, keep, 10, 10);
 assert.deepEqual([ids(got.items), got.ended], [[4, 5, 6], true]);
 got = await collectPages(fetchPage, keep, 10, 2);
 assert.deepEqual([ids(got.items), got.ended], [[4], false]);
-// A later page that fails is an error, so a short page is never cached as the answer.
+// A later page that fails keeps what was read, marked partial (Discover retries it soon, offline too).
 const flaky = async (page) => {
   if (page > 1) throw new Error('rate limited');
   return pages[0];
 };
-await assert.rejects(collectPages(flaky, (l) => l, 10, 5), /rate limited/);
+got = await collectPages(flaky, (l) => l, 10, 5);
+assert.deepEqual([ids(got.items), got.ended, got.partial], [ids(pages[0]), false, true]);
+assert.equal((await collectPages(fetchPage, keep, 10, 10)).partial, false);
+// Nothing kept yet: the failure is the answer.
+await assert.rejects(collectPages(flaky, () => [], 10, 5), /rate limited/);
 // With a post-filter (studio) an empty page is not the end.
 const holes = [[media(1)], [], [media(2)]];
 got = await collectPages(async (page) => holes[page - 1] ?? [], (l) => l, 10, 3, { emptyEnds: false });

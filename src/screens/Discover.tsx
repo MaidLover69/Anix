@@ -281,6 +281,8 @@ export const Discover: React.FC = () => {
     enabled: hideWatched && watchedReady,
     placeholderData: keepPreviousData,
     staleTime: 2 * 60 * 1000,
+    // A short answer after a failed page is shown, then read again.
+    refetchInterval: (query) => (query.state.data?.partial ? 30 * 1000 : false),
   });
 
   const { isFetching, isError, error, isPlaceholderData, refetch } = hideWatched ? unwatched : plain;

@@ -1,5 +1,67 @@
 # Changelog
 
+## 1.5.1
+
+TV mode, a calmer Home and Discover that skip what you have seen, whole-series completion, and many fixes.
+
+### What's new and changed
+
+**TV mode**
+- New: a bigger interface for a TV or a large screen seen from the couch (Settings › Appearance › TV mode, or `anix --tv` for one start). It has a clear focus ring, a bigger player bar, and you can move around with arrow keys or a remote: <kbd>Enter</kbd> opens, <kbd>Esc</kbd> goes back.
+
+**Home**
+- The New episodes row scrolls like the other rows, and you can add all or selected new episodes to a playlist.
+- A picture opens the anime's page and the play button starts the episode.
+- Scrolling is steadier, and a poster's menu no longer closes by itself.
+- Continue watching: you can remove an entry (it comes back when you play that anime again), and finished anime you marked Completed are no longer offered.
+
+**Discover, search and Surprise me**
+- When you browse Discover, series you have already watched are now hidden by default. Searching by name still shows them, and the Hide watched switch now fills the page instead of often leaving it empty.
+- Popular and recommendation rows leave out series you have finished.
+- New: **One entry per series** (Settings › Sources, on by default) shows a series once instead of every season and special.
+- Surprise me has two ways to pick, Normal and Full random, and a "Leave out 18+" switch.
+- Discover remembers your filters for each tab.
+
+**Anime page and Library**
+- Choosing Completed on an anime page now shows the whole series (seasons, OVAs, movies), so you can pick which entries to mark and give each its own status. The aired episodes are marked as watched.
+- New: "Mark all episodes as watched" in the episode list.
+- Episodes you only mark by hand no longer count towards your watch streak.
+- In History, a row opens the anime's page; Continue still resumes where you stopped.
+- Edits made on the AniList tab are now also sent to Comick when it is connected, and Anix tells you if a service did not take the change.
+- Empty Library screens have a button that takes you to browse anime.
+
+**Player**
+- New: a button at the top of the player opens the page of the anime you are watching.
+- Anix remembers the volume and subtitle size for each show.
+- Video and trailers pause when the window is hidden to the tray.
+- Files on your computer: subtitles stored inside MKV files now show in the web player.
+
+**Downloads and settings**
+- New: hold and resume the download queue (running downloads finish), and open the folder of a download.
+- New: "Reset this section" in Settings puts that section back to its defaults. Accounts, plugins, library and downloads are not touched.
+
+**Fixes**
+- Shows whose episodes are numbered on from earlier seasons now show the right numbers for the season, and your saved progress still matches.
+- New-episode checks are fairer: reminders are no longer held up, and a slow plugin no longer stops other episodes from being checked.
+- Some site check pages are now recognised, and a site that refuses automated access is reported as such.
+- Choosing "search again" for a local file keeps a match you had confirmed.
+- A hardware-decoding change made while the embedded player is starting is now applied.
+- On a narrow window, the zoom is no longer rounded down by one step.
+
+New texts are translated into the other languages by AI, so some wording may be imperfect.
+
+### Technical changes
+
+- **Database** (migrations only add; 1.5.0 data keeps working): `watch_history.hand_marked` (default 0) keeps marked-only episodes out of watch days; the sync queue gains `sync_done`, `sync_failed_since` and an attempt count; new indexes for the watched list and unread notices; `PRAGMA optimize` at start; old notified-episode records are pruned.
+- **List sync**: status and progress are mirrored to Comick. Services that already took a status are not asked again. A Comick 5xx, or three 403s in a row, rests Comick for that run; 403/5xx give up only after 10 attempts and 24 hours, 400/404/422 at once. Explicit lower episode counts are sent; watched progress still never lowers. An edit waits at most 10 s for a running sync.
+- **Plugin runtime**: plugins start after the first seconds; a lookup and the delayed load share one runtime per plugin; idle script garbage is collected and freed memory trimmed, never during a call. A runtime that is only busy is no longer marked broken.
+- **Plugin network**: an empty `Origin` header means none is sent (also for downloads); check pages served with status 200 are matched by their whole title; refused automated access has its own failure kind, also in the CLI.
+- **Release checks**: reminders run before probes; probes have a time budget per step and finish a search they started; the watched track is searched first and the starting plugin rotates per track.
+- **Numbering**: continuous lists are renumbered once, when the listing is read, keeping the site's own number so older history, downloads and the CLI still resolve.
+- **Catalogue**: list queries now ask for relations, used to group series. Hide watched reads further pages (capped), does at most 10 linked-series lookups, stops at a rate limit and shows a partial page when a later page fails.
+- **Performance**: the English catalog loads as its own chunk, together with the chosen language, and a failed English load is retried.
+- **Testing**: `anix --cli dev app player [state|play|pause|seek]` drives both players; new Node and Rust tests for the changes above.
+
 ## 1.5.0
 
 Watch from a terminal with `anix --cli`, keep a video playing in a corner while you browse, tabs, and many fixes.

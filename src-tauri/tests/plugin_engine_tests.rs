@@ -152,6 +152,7 @@ const probes = {
   },
   spin() { while (true) {} },
   hog() { const all = []; while (true) { all.push(new Array(100000).fill('x'.repeat(10))); } },
+  async hogLater() { await 0; try { const all = []; while (true) { all.push(new Array(100000).fill('x'.repeat(10))); } } catch (e) { return 'caught'; } },
   recurse() { const f = () => f() + 1; return f(); },
   boom() { throw new Error('the site changed'); },
   async never() { await new Promise(() => {}); },
@@ -428,6 +429,12 @@ async fn runaway_scripts_only_fail_themselves() {
 
     let hog = run(&engine, "hog", Value::Null).await.unwrap_err();
     assert!(hog.reason().to_lowercase().contains("memory") || matches!(hog, PluginError::Stopped(_)), "{:?}", hog);
+    assert_eq!(run(&engine, "fine", Value::Null).await.unwrap(), "still here");
+
+    // Out of memory after an `await` fails inside a queued job, not inside the call itself.
+    let started = Instant::now();
+    let later = run(&engine, "hogLater", Value::Null).await;
+    assert!(!matches!(later, Err(PluginError::Timeout)) && started.elapsed() < Duration::from_secs(5), "{:?}", later);
     assert_eq!(run(&engine, "fine", Value::Null).await.unwrap(), "still here");
 
     let deep = run(&engine, "recurse", Value::Null).await.unwrap_err();

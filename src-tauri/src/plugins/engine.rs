@@ -319,6 +319,8 @@ struct HostState {
     handle: RefCell<Option<Handle>>,
     dom: RefCell<DomStore>,
     finished: RefCell<Vec<(u64, bool, String)>>,
+    /// Scripts cannot catch running out of memory, so the driver never reports it itself.
+    out_of_memory: Cell<bool>,
     requests_in_flight: Cell<usize>,
     calls_allowed_to_create: Cell<usize>,
     slept_this_slice: Cell<Duration>,
@@ -831,6 +833,7 @@ impl Vm {
             handle: RefCell::new(None),
             dom: RefCell::new(DomStore::default()),
             finished: RefCell::new(Vec::new()),
+            out_of_memory: Cell::new(false),
             requests_in_flight: Cell::new(0),
             calls_allowed_to_create: Cell::new(0),
             slept_this_slice: Cell::new(Duration::ZERO),
@@ -903,17 +906,20 @@ impl Vm {
     }
 
     fn drain_jobs(&self) {
-        loop {
-            match self.runtime.execute_pending_job() {
-                Ok(true) => continue,
-                Ok(false) => break,
-                Err(_) => {
-                    if self.host.interrupted.load(Ordering::SeqCst) {
-                        break;
+        self.context.with(|ctx| {
+            // Draining stops at each job that throws; carry on unless the script was interrupted.
+            while let Err(failed) = ctx.drain_jobs() {
+                if let Ok(value) = failed.into_value(&ctx) {
+                    let thrown = value.as_exception().and_then(|e| e.message());
+                    if thrown.is_some_and(|message| message.contains("out of memory")) {
+                        self.host.out_of_memory.set(true);
                     }
                 }
+                if self.host.interrupted.load(Ordering::SeqCst) {
+                    break;
+                }
             }
-        }
+        });
     }
 
     fn enter(&self, entry: &str, run: impl for<'js> FnOnce(Ctx<'js>, Function<'js>) -> rquickjs::Result<()>) {
@@ -926,6 +932,9 @@ impl Vm {
             })();
             if let Err(error) = outcome {
                 let text = exception_text(&ctx, error);
+                if text.contains("out of memory") {
+                    self.host.out_of_memory.set(true);
+                }
                 tracing::debug!("plugin {}: {} failed: {}", self.host.id, entry, text);
             }
         });
@@ -1020,6 +1029,10 @@ impl Vm {
                     "stopped: the script ran for more than {} seconds without pausing",
                     self.host.limits.slice.as_secs()
                 )));
+                return Exit::Rebuild;
+            }
+            if self.host.out_of_memory.get() {
+                self.fail_all(PluginError::Script("out of memory".to_string()));
                 return Exit::Rebuild;
             }
             if self.calls.is_empty() {

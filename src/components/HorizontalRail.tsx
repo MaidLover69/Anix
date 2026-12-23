@@ -20,6 +20,10 @@ interface HorizontalRailProps {
   onRemoveHistory?: (entry: HistoryEntry) => void;
   isLoading?: boolean;
   viewAllLink?: string;
+  /** Cards the caller draws itself, in place of `items` / `historyItems`. */
+  children?: React.ReactNode;
+  /** Buttons in the header, before the arrows. */
+  actions?: React.ReactNode;
 }
 
 const CARD_CLASS = 'w-44 flex-shrink-0 snap-start';
@@ -32,6 +36,8 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
   onRemoveHistory,
   isLoading = false,
   viewAllLink,
+  children,
+  actions,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -46,7 +52,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
     });
   };
 
-  const hasContent = (items && items.length > 0) || (historyItems && historyItems.length > 0);
+  const hasContent = !!children || (items && items.length > 0) || (historyItems && historyItems.length > 0);
   if (!isLoading && !hasContent) return null;
 
   return (
@@ -58,6 +64,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
         </h2>
 
         <div className="flex items-center gap-1">
+          {actions}
           <div dir="ltr" className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/rail:opacity-100">
             <Button icon variant="ghost" size="sm" aria-label={t('horizontalRail.scrollLeft', { title })} onClick={() => handleScroll('left')}>
               <ChevronLeft aria-hidden="true" className="h-4 w-4" />
@@ -84,7 +91,9 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
         // Room above and below for a card that lifts and tilts on hover; the scroller clips its overflow.
         className="-mx-1 -my-1 flex snap-x snap-mandatory scroll-px-1 items-start gap-4 overflow-x-auto px-1 py-2 no-scrollbar"
       >
-        {isLoading && !hasContent
+        {children
+          ? children
+          : isLoading && !hasContent
           ? Array.from({ length: 7 }).map((_, i) => <SkeletonCard key={i} className="w-44" />)
           : historyItems && historyItems.length > 0
           ? historyItems.map((hist) => (

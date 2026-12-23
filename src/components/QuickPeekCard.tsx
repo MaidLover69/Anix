@@ -101,7 +101,11 @@ export const QuickPeekCard: React.FC<QuickPeekCardProps> = ({ media, title, id }
         id={id}
         role="group"
         aria-label={t('quickPeek.quickLook', { title })}
-        className="ui-menu ui-peek-up pointer-events-auto m-1.5 flex flex-col gap-1.5 rounded-lg border border-border-strong bg-bg-elevated/95 p-2.5 text-start shadow-pop select-none"
+        // It sits over the poster, so a click outside its own buttons opens the anime page too.
+        onClick={(e) => {
+          if (!(e.target as Element).closest('a, button')) navigate(`/detail/${media.id}`);
+        }}
+        className="ui-menu ui-peek-up pointer-events-auto cursor-pointer m-1.5 flex flex-col gap-1.5 rounded-lg border border-border-strong bg-bg-elevated/95 p-2.5 text-start shadow-pop select-none"
       >
         {high && (
           <span className="meme-peek-tag self-start rounded-sm px-1.5 text-[0.6875rem] font-semibold">

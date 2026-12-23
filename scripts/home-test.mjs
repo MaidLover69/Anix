@@ -12,7 +12,7 @@ import {
   toggleHiddenRow,
   visibleHomeRows,
 } from '../src/lib/homeRows.ts';
-import { newEpisodeItems } from '../src/lib/newEpisodes.ts';
+import { newEpisodeItems, playlistEntries } from '../src/lib/newEpisodes.ts';
 import { discoverLink, ruleFromSearch, searchFromRule } from '../src/lib/smartRule.ts';
 
 const FIVE = ['continue', 'because', 'trending', 'popular', 'top_rated'];
@@ -99,3 +99,13 @@ assert.deepEqual(
     { id: 4, title: 'D', cover: null, episode: 1 },
   ]
 );
+
+// "New episodes" to a playlist: all cards, or only the picked ones, one entry per card in row order.
+const fresh = newEpisodeItems([
+  { media_id: 1, title: 'A', cover: null, aired: 3, seen: 1 },
+  { media_id: 2, title: 'B', cover: 'b', aired: 5, seen: 4 },
+]);
+assert.deepEqual(playlistEntries(fresh).map((e) => [e.anilistId, e.episodeNumber]), [[1, 2], [2, 5]]);
+assert.deepEqual(playlistEntries(fresh, new Set([2, 9])), [{ anilistId: 2, seriesTitle: 'B', seriesCover: 'b', episodeNumber: 5 }]);
+assert.deepEqual(playlistEntries(fresh, new Set()), []);
+console.log('new episodes to playlist: ok');

@@ -88,7 +88,13 @@ fn plan_queued_progress(
     show_finished: bool,
 ) -> Result<ProgressUpdate, SkipReason> {
     if item.explicit && item.progress >= 1 {
-        return Ok(ProgressUpdate { progress: item.progress, status: None });
+        // A title new to the list needs a status to be added (Comick refuses it without one).
+        let completed = show_finished && total_episodes.is_some_and(|total| total > 0 && item.progress >= total);
+        let status = match current.map(|entry| entry.status.as_str()) {
+            None | Some("PLANNING") => Some(if completed { "COMPLETED" } else { "CURRENT" }),
+            _ => None,
+        };
+        return Ok(ProgressUpdate { progress: item.progress, status });
     }
     plan_progress_update(current, item.progress, total_episodes, show_finished)
 }
@@ -237,9 +243,15 @@ async fn ensure_queue(pool: &SqlitePool) -> Result<(), AppError> {
         .iter()
         .any(|row| row.get::<String, _>("name") == "explicit");
     if !has_explicit {
-        sqlx::query("ALTER TABLE account_sync_queue ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0")
+        // Two first calls can both get here; the loser's "duplicate column" means it is done.
+        let added = sqlx::query("ALTER TABLE account_sync_queue ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0")
             .execute(pool)
-            .await?;
+            .await;
+        if let Err(e) = added {
+            if !e.to_string().contains("duplicate column name") {
+                return Err(e.into());
+            }
+        }
     }
     // Until when a rate-limited service is left alone (its Retry-After).
     sqlx::query("CREATE TABLE IF NOT EXISTS account_sync_pause (service TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)")
@@ -404,6 +416,18 @@ async fn settle(pool: &SqlitePool, item: &PendingSync) -> Result<(), AppError> {
     .bind(item.progress)
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+/// Moves a push that failed for now behind the ones not yet tried ([`pending`] reads oldest first).
+async fn requeue_last(pool: &SqlitePool, item: &PendingSync) -> Result<(), AppError> {
+    sqlx::query("UPDATE account_sync_queue SET updated_at = ?4 WHERE service = ?1 AND anilist_id = ?2 AND kind = ?3")
+        .bind(item.service.key())
+        .bind(item.anilist_id)
+        .bind(item.kind.key())
+        .bind(db::current_unix_millis())
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -841,12 +865,16 @@ pub async fn drain(ctx: &Context<'_>) -> DrainReport {
             }
         };
 
+        let mut blocked_streak = 0;
         for item in items {
             let result = match service {
                 Service::AniList => push_to_anilist(ctx, &item, &mut cache).await,
                 Service::Mal => push_to_mal(ctx, &item, &mut cache).await,
                 Service::Comick => push_to_comick(ctx, &item, &mut cache).await,
             };
+            // Several Comick 403s in a row look like a block page for every request.
+            let was_403 = matches!(&result, Err(e) if service == Service::Comick && comick_http_status(e) == Some(403));
+            blocked_streak = if was_403 { blocked_streak + 1 } else { 0 };
             let stored = match &result {
                 Ok(PushOutcome::Updated(update)) => {
                     tracing::info!(
@@ -885,12 +913,18 @@ pub async fn drain(ctx: &Context<'_>) -> DrainReport {
                     }
                     break;
                 }
-                // A timeout, a server error or a garbled answer for this push: it stays as it
-                // is, and the next ones are still tried, so one stuck push (it keeps its place at
-                // the head of the queue) cannot hold back the rest.
+                // A timeout, a server error or a garbled answer for this push: it stays queued,
+                // goes to the back of the line, and the next ones are still tried, so stuck
+                // pushes cannot hold back the rest.
                 Err(e) if !is_refusal(e) => {
                     tracing::warn!("{} sync of anime {} postponed: {}", service.label(), item.anilist_id, e);
                     report.failed += 1;
+                    if let Err(e) = requeue_last(ctx.pool, &item).await {
+                        tracing::error!("could not update the {} sync queue: {}", service.label(), e);
+                    }
+                    if blocked_streak >= BLOCKED_STREAK_LIMIT {
+                        break;
+                    }
                     continue;
                 }
                 Err(e) => {

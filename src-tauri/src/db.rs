@@ -1300,7 +1300,8 @@ pub async fn bump_status_attempts(pool: &SqlitePool, anilist_id: i32) -> Result<
 pub async fn unsynced_watchlist(pool: &SqlitePool) -> Result<Vec<(i32, String)>, AppError> {
     let rows = sqlx::query(
         "SELECT anilist_id, status FROM watchlist WHERE synced = 0 \
-         AND anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids) ORDER BY added_at ASC",
+         AND anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids) \
+         ORDER BY (sync_attempts > 0) ASC, added_at ASC, anilist_id ASC",
     )
         .fetch_all(pool)
         .await?;

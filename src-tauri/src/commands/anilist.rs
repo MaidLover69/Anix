@@ -19,7 +19,7 @@ use tauri::{AppHandle, State};
 pub async fn fetch_home_data(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let hide_adult = crate::clients::app_settings::current().hide_adult_content;
     let queries = ["TRENDING_DESC", "POPULARITY_DESC", "SCORE_DESC", "START_DATE_DESC"]
-        .map(|sort| SearchQuery::list(sort, 10, hide_adult));
+        .map(|sort| SearchQuery::list(sort, 30, hide_adult));
     let (trending, popular, top_rated, newest, history) = tokio::join!(
         state.catalogue.search(&queries[0]),
         state.catalogue.search(&queries[1]),
@@ -150,6 +150,7 @@ pub async fn search_anime(
     season: Option<String>,
     studio: Option<String>,
     collection_id: Option<String>,
+    hide_adult: Option<bool>,
 ) -> Result<Vec<Media>, String> {
     const SEASONS: [&str; 4] = ["WINTER", "SPRING", "SUMMER", "FALL"];
     let request = SearchQuery {
@@ -160,7 +161,8 @@ pub async fn search_anime(
         sort,
         page: page.unwrap_or(1),
         per_page: per_page.unwrap_or(20),
-        hide_adult: crate::clients::app_settings::current().hide_adult_content,
+        // "Surprise me" has its own 18+ switch, which starts at the setting.
+        hide_adult: hide_adult.unwrap_or_else(|| crate::clients::app_settings::current().hide_adult_content),
         exclude_genres: exclude_genres.unwrap_or_default(),
         min_score: min_score.filter(|s| (1..=100).contains(s)),
         year: year.filter(|y| (1900..=3000).contains(y)),

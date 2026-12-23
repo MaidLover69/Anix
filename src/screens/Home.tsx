@@ -10,6 +10,8 @@ import { readHidden, visibleContinue, writeHidden } from '../lib/continueHidden'
 import { usePlayful, useSettings } from '../hooks/useSettings';
 import { livePlaylistRow, orderHomeRows, rowKind, visibleHomeRows, type HomeRowId } from '../lib/homeRows';
 import { usePlaylists } from '../hooks/usePlaylists';
+import { useWatchedSeries } from '../hooks/useWatchedSeries';
+import { visibleTitles } from '../lib/discoverFilters';
 import { t, type TKey } from '../i18n';
 import { Meme, MemeFrame, useHighModule, type MemeSpot } from '../components/meme/Meme';
 import type { AnimeDetails, HistoryEntry } from '../types';
@@ -68,7 +70,12 @@ export const Home: React.FC = () => {
     setHidden(next);
     writeHidden(next);
   };
-  const heroItems = data?.trending?.slice(0, 5) ?? [];
+  // Finished series leave "All-time popular"; every catalogue row can show one entry per series.
+  const { data: completed } = useWatchedSeries({ completedOnly: true });
+  const onePerSeries = settings?.one_entry_per_series !== false;
+  const catalogItems = (id: keyof typeof CATALOG_ROWS) =>
+    data?.[id] && visibleTitles(data[id], { hidden: id === 'popular' ? completed : undefined, onePerSeries, limit: 10 });
+  const heroItems = catalogItems('trending')?.slice(0, 5) ?? [];
 
   const catalogIsEmpty =
     !!data && !data.trending?.length && !data.popular?.length && !data.top_rated?.length;
@@ -127,7 +134,7 @@ export const Home: React.FC = () => {
     const catalogId = kind.id as keyof typeof CATALOG_ROWS;
     const { title, link, spot } = CATALOG_ROWS[catalogId];
     return (
-      <HorizontalRail key={id} title={t(title)} titleSpot={spot} items={data?.[catalogId]} isLoading={isLoading} viewAllLink={link} />
+      <HorizontalRail key={id} title={t(title)} titleSpot={spot} items={catalogItems(catalogId)} isLoading={isLoading} viewAllLink={link} />
     );
   };
 

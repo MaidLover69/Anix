@@ -4,6 +4,8 @@ import { ArrowRight, Search, Home, Compass, Bookmark, Calendar, Settings as Sett
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useSearchAnime } from '../hooks/useAniList';
+import { useSettings } from '../hooks/useSettings';
+import { visibleTitles } from '../lib/discoverFilters';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useSearchHistory } from '../hooks/useSearchHistory';
 import { ShimmerImage } from './ShimmerImage';
@@ -78,8 +80,10 @@ const PaletteBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     { enabled: searchEnabled }
   );
 
+  const onePerSeries = useSettings().data?.one_entry_per_series !== false;
   // Results belong to the debounced query; hide them once the box is cleared.
-  const animeResults: Media[] = trimmed.length >= MIN_QUERY_LENGTH && searchEnabled ? data ?? [] : [];
+  const animeResults: Media[] =
+    trimmed.length >= MIN_QUERY_LENGTH && searchEnabled ? visibleTitles(data ?? [], { onePerSeries }) : [];
   const needle = trimmed.toLowerCase();
   const navResults = NAV_ITEMS.map((item) => ({ ...item, title: t(item.title), subtitle: t(item.subtitle) })).filter(
     (item) => item.title.toLowerCase().includes(needle) || item.subtitle.toLowerCase().includes(needle)

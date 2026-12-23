@@ -83,7 +83,11 @@ export interface RelationEdge {
 
 /** One entry of `recommendations.nodes` in the details (AniList, or MyAnimeList while it is down). */
 export interface RecommendationNode {
-  mediaRecommendation: RelationEdge['node'] | null;
+  mediaRecommendation:
+    | (NonNullable<RelationEdge['node']> & {
+        relations?: { edges: { relationType: string | null; node: { id: number; format?: string | null } | null }[] } | null;
+      })
+    | null;
 }
 
 export interface Media {
@@ -133,9 +137,8 @@ export interface Media {
   characters?: {
     edges: CharacterEdge[];
   } | null;
-  relations?: {
-    edges: RelationEdge[];
-  } | null;
+  /** Ids and formats only, from a catalogue list (see lib/discoverFilters). */
+  relations?: { relation_type: string | null; node: { id: number; format?: string | null } | null }[] | null;
 }
 
 /** `fetch_anime_details` result: the raw AniList media object (camelCase). */
@@ -520,6 +523,8 @@ export interface AppSettings {
   use_system_accent: boolean;
   /** Mascot, kaomoji, friendlier wording and the completed stamp. */
   playful_touches: boolean;
+  /** Catalogue lists show one entry per series, not every season and special. */
+  one_entry_per_series: boolean;
   /** Settings › Appearance › Meme mode: Low (default), Medium (game-style layer) or High (meme images and lines); Medium and High also show the playful touches. */
   meme_mode: MemeLevel;
   /** Settings › Appearance › Fewer effects: no glow, no blur, motion as with reduced motion (weak graphics, old WebKit). */

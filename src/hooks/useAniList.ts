@@ -59,6 +59,8 @@ export interface SearchParams {
   season?: string;
   /** Studio name (AniList, Shikimori as the fallback). */
   studio?: string;
+  /** Overrides the adult-content setting for this search. */
+  hideAdult?: boolean;
 }
 
 export function useSearchAnime(

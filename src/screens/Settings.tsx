@@ -985,6 +985,16 @@ export const Settings: React.FC = () => {
               />
             )}
           </Row>
+          <Row label={t('settings.onePerSeries')} hint={t('settings.onePerSeriesHint')}>
+            {({ labelId, hintId }) => (
+              <Switch
+                aria-labelledby={labelId}
+                aria-describedby={hintId}
+                checked={settings.one_entry_per_series}
+                onChange={(checked) => updateSetting('one_entry_per_series', checked)}
+              />
+            )}
+          </Row>
         </Section>
 
         <DownloadSettings />

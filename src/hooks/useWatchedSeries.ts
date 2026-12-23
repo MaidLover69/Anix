@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { seriesLinks, type SeriesSource } from '../lib/series';
@@ -10,17 +11,24 @@ const MAX_FETCHES = 30;
 /**
  * The ids of every series the user has watched or completed: library entries that are
  * Watching or Completed and anything with a watched episode, plus what their relations link.
+ *
+ * The library's own ids are there at once; linked ids follow. `completedOnly` starts from
+ * Completed entries alone.
  */
-export function useWatchedSeries() {
+export function useWatchedSeries({ completedOnly = false, enabled = true } = {}) {
   const queryClient = useQueryClient();
   const watchlist = useWatchlist();
   const history = useWatchedHistory();
   const seeds = [
     ...new Set([
-      ...(watchlist.data ?? []).filter((e) => e.status === 'CURRENT' || e.status === 'COMPLETED').map((e) => e.anilist_id),
-      ...(history.data ?? []).map((row) => row.anilist_id),
+      ...(watchlist.data ?? [])
+        .filter((e) => e.status === 'COMPLETED' || (!completedOnly && e.status === 'CURRENT'))
+        .map((e) => e.anilist_id),
+      ...(completedOnly ? [] : (history.data ?? []).map((row) => row.anilist_id)),
     ]),
   ].sort((a, b) => a - b);
+  const seedKey = seeds.join();
+  const own = useMemo(() => new Set(seedKey.split(',').filter(Boolean).map(Number)), [seedKey]);
 
   return useQuery<Set<number>>({
     queryKey: ['watchedSeries', seeds],
@@ -54,7 +62,8 @@ export function useWatchedSeries() {
       }
       return ids;
     },
-    enabled: watchlist.isSuccess && history.isSuccess,
+    enabled: enabled && watchlist.isSuccess && history.isSuccess,
+    placeholderData: own,
     staleTime: 60 * 60 * 1000,
   });
 }

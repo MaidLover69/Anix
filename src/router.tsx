@@ -243,6 +243,16 @@ const AppLayout: React.FC = () => {
     else if (!replaced.current) main.scrollTop = 0;
   });
 
+  // Cards sliding under a still pointer would each lift, tilt and open a quick look over their
+  // neighbours, so they ignore the pointer until the scrolling (page or row) stops.
+  const settled = useRef(0);
+  const holdCards = () => {
+    const main = mainRef.current;
+    main?.setAttribute('data-scrolling', '');
+    window.clearTimeout(settled.current);
+    settled.current = window.setTimeout(() => main?.removeAttribute('data-scrolling'), 150);
+  };
+
   return (
     <>
     <div className="ui-app flex h-screen w-screen flex-col overflow-hidden bg-bg-page text-text-primary select-none">
@@ -255,9 +265,10 @@ const AppLayout: React.FC = () => {
         <main
           ref={mainRef}
           onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
+          onScrollCapture={holdCards}
           // The 6px scrollbar gutter is always reserved, so content keeps its width whether or
           // not a screen is long enough to scroll; the right padding is 6px less to balance it.
-          className={`h-full min-w-0 flex-1 ${
+          className={`h-full min-w-0 flex-1 [&[data-scrolling]_.ui-anime-card]:pointer-events-none [&[data-scrolling]_.ui-continue-card]:pointer-events-none ${
             isWatchScreen
               ? 'overflow-hidden'
               : 'overflow-y-scroll py-6 ps-6 pe-[18px] xl:py-8 xl:ps-8 xl:pe-[26px]'

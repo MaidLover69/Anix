@@ -336,8 +336,8 @@ pub async fn fetch_anilist_library(
     entries.map_err(|e| session::error_message(Service::AniList, connected, &e))
 }
 
-/// Saves the status and progress chosen in the AniList tab to AniList and, when it is
-/// connected and knows the anime, to MyAnimeList.
+/// Saves the status, progress and score (0-10) chosen in the library's list editor to AniList
+/// and, when connected and they know the anime, to MyAnimeList and Comick (no score there).
 #[tauri::command]
 pub async fn save_anilist_entry(
     app: AppHandle,
@@ -345,11 +345,12 @@ pub async fn save_anilist_entry(
     media_id: i32,
     status: Option<String>,
     progress: Option<i32>,
+    score: Option<f64>,
 ) -> Result<SavedEntry, String> {
     let (store, notifier) = accounts::parts(&app)?;
     let ctx = accounts::context(&state, &store, &notifier);
     let connected = store.is_connected(Service::AniList);
-    sync::save_entry(&ctx, media_id, status, progress)
+    sync::save_entry(&ctx, media_id, status, progress, score)
         .await
         .map_err(|e| session::error_message(Service::AniList, connected, &e))
 }

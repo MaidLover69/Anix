@@ -21,7 +21,13 @@ function clampProgress(value: number, total: number | null): number {
   return total !== null ? Math.min(whole, total) : whole;
 }
 
-/** Status and progress of one AniList entry. Mount it to open it. */
+/** 0-10 with one decimal; an empty field is 0, "no score". */
+function clampScore(text: string): number {
+  const value = Number(text);
+  return Number.isFinite(value) ? Math.round(Math.min(10, Math.max(0, value)) * 10) / 10 : 0;
+}
+
+/** Status, progress and score of one AniList entry. Mount it to open it. */
 export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, onClose }) => {
   const formId = useId();
   const saveEntry = useSaveAniListEntry();
@@ -42,6 +48,8 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
   const total = entry.total_episodes !== null && entry.total_episodes > 0 ? entry.total_episodes : null;
   const [status, setStatus] = useState<string>(entry.status ?? ANILIST_STATUS_OPTIONS[0].value);
   const [progress, setProgress] = useState(String(clampProgress(entry.progress, total)));
+  const initialScore = entry.score > 0 ? String(entry.score) : '';
+  const [score, setScore] = useState(initialScore);
   const [error, setError] = useState<string | null>(null);
 
   const pending = saveEntry.isPending;
@@ -68,6 +76,8 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
         mediaId: entry.id,
         status,
         progress: clampProgress(Number(progress), total),
+        // Only a changed score is sent, so saving never rewrites it.
+        score: score === initialScore ? undefined : clampScore(score),
       });
       if (status === 'COMPLETED' && entry.status !== 'COMPLETED') void markAired(entry.id, entry.title ?? '', entry.cover);
       // The backend copied the new status to the watchlist row of this anime, if it has one.
@@ -175,6 +185,34 @@ export const EditListEntryModal: React.FC<EditListEntryModalProps> = ({ entry, o
             />
             <span className="text-[13px] text-text-muted tabular-nums">{t('editListEntryModal.ofTotal', { total: total ?? '?' })}</span>
           </div>
+        </div>
+
+        <div>
+          <label htmlFor={`${formId}-score`} className={LABEL_CLASS}>
+            {t('editListEntryModal.score')}
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id={`${formId}-score`}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={10}
+              step={0.1}
+              value={score}
+              onChange={(event) => setScore(event.target.value)}
+              onBlur={() => setScore(clampScore(score) > 0 ? String(clampScore(score)) : '')}
+              disabled={pending}
+              aria-describedby={comickOn ? `${formId}-score-hint` : undefined}
+              className={`${INPUT_CLASS} w-24 tabular-nums`}
+            />
+            <span className="text-[13px] text-text-muted tabular-nums">{t('editListEntryModal.ofTotal', { total: 10 })}</span>
+          </div>
+          {comickOn && (
+            <p id={`${formId}-score-hint`} className="mt-1 text-xs text-text-muted">
+              {t('editListEntryModal.scoreNotComick')}
+            </p>
+          )}
         </div>
 
         {error && (

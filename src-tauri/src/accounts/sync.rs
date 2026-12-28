@@ -595,7 +595,7 @@ async fn push_to_mal(
     let progress = (item.kind == PendingKind::Progress).then_some(update.progress);
     let status = update.status.map(mal_status);
     let confirmed = session::with_mal(ctx, |token| async move {
-        ctx.mal.update_list_status(&token, mal_id, progress, status).await
+        ctx.mal.update_list_status(&token, mal_id, progress, status, None).await
     })
     .await?;
     if let Some(requested) = progress {
@@ -1072,7 +1072,7 @@ async fn push_status(
             };
             let value = mal_status(status);
             session::with_mal(ctx, |token| async move {
-                ctx.mal.update_list_status(&token, mal_id, None, Some(value)).await
+                ctx.mal.update_list_status(&token, mal_id, None, Some(value), None).await
             })
             .await?;
             Ok(true)
@@ -1375,20 +1375,27 @@ async fn keep_count_for_later(ctx: &Context<'_>, service: Service, anilist_id: i
     }
 }
 
-/// Saves the status and progress the user chose for one anime to AniList and, when
+/// Saves the status, progress and score (0-10; 0 removes it, `None` leaves it) the user chose for one anime to AniList and, when
 /// MyAnimeList or Comick is connected and knows the anime, to those as well. Unlike the sync of
 /// watched episodes this writes exactly what was asked for, including a lower progress.
+/// Comick's library write has no rating field, so it never gets the score.
 pub async fn save_entry(
     ctx: &Context<'_>,
     media_id: i32,
     status: Option<String>,
     progress: Option<i32>,
+    score: Option<f64>,
 ) -> Result<SavedEntry, AppError> {
     if let Some(status) = status.as_deref() {
         if !LIST_STATUSES.contains(&status) {
             return Err(AppError::Other(format!("Unknown list status: {}", status)));
         }
     }
+
+    if score.is_some_and(|score| !score.is_finite()) {
+        return Err(AppError::Other("The score is not a number".to_string()));
+    }
+    let score = score.map(|score| (score.clamp(0.0, 10.0) * 10.0).round() / 10.0);
 
     let media = session::with_anilist(ctx, |token| async move {
         ctx.anilist.list_context(Some(&token), media_id).await
@@ -1408,7 +1415,7 @@ pub async fn save_entry(
         let status = status.clone();
         async move {
             ctx.anilist
-                .save_list_entry(&token, media_id, status, progress, None)
+                .save_list_entry(&token, media_id, status, progress, score)
                 .await
         }
     })
@@ -1422,7 +1429,7 @@ pub async fn save_entry(
         let mal_status_value = status.as_deref().map(mal_status);
         let mirrored = session::with_mal(ctx, |token| async move {
             ctx.mal
-                .update_list_status(&token, mal_id, progress, mal_status_value)
+                .update_list_status(&token, mal_id, progress, mal_status_value, score.map(|score| score.round() as u8))
                 .await
         })
         .await;

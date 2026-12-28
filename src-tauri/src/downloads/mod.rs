@@ -1920,7 +1920,7 @@ async fn download_hls_files(
         &meter,
         |m| {
             let (done, all) = m.items();
-            (all > 0).then(|| 0.05 + 0.85 * done as f64 / all as f64)
+            (all > 0).then_some(0.05 + 0.85 * done as f64 / all as f64)
         },
         |m| {
             let (done, all) = m.items();

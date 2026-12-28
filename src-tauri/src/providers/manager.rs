@@ -1423,20 +1423,18 @@ impl ProviderManager {
 
     /// [`Self::get_sources_for_episode_excluding`] for a download of `quality` (`"1080p"`,
     /// `"best"`): that height counts more than the preferred subtitle kind.
-    #[allow(clippy::too_many_arguments)]
     pub async fn get_sources_for_download(
         &self,
-        anilist_id: i64,
-        mal_id: Option<i64>,
+        query: &AnimeQuery,
         episode_number: f64,
         category_str: &str,
-        title_romaji: Option<String>,
         preferred_provider: Option<&str>,
         excluded: &[String],
         quality: &str,
     ) -> Result<SourcesResult, AppError> {
         let download = Some(quality_height(quality));
-        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, preferred_provider, excluded, false, download)
+        let title = query.titles.first().cloned();
+        self.lookup_sources(query.anilist_id, query.mal_id, episode_number, category_str, title, preferred_provider, excluded, false, download)
             .await
     }
 

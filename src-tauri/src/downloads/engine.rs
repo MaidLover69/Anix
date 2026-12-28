@@ -1038,6 +1038,11 @@ async fn direct_pass(client: &Client, url: &str, partial: &Path, note: &Path, op
                 report.resumed_from = 0;
                 stream_from_start(res, partial, note, None, meter).await.map(|_| Pass::Done)
             }
+            // Nothing is left to ask for: every byte was already here.
+            416 if saved.total == Some(have) => {
+                report.resumed_from = have;
+                Ok(Pass::Done)
+            }
             416 => Ok(Pass::Restart),
             _ => Err(status_error(&res)),
         };

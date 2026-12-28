@@ -7,7 +7,7 @@ use anix_lib::models::{DownloadRecord, SourcesResult, StreamItem};
 use anix_lib::providers::resolution::VariantPref;
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -349,4 +349,214 @@ async fn an_episode_is_queued_once() {
     auto::remember_deleted(&y);
     db::delete_download(&pool, "auto-y").await.unwrap();
     assert_eq!(auto::queue_auto(&pool, &dir, wanted()).await.unwrap(), 0);
+}
+
+/// Large enough to be fetched in two parts.
+const BIG: usize = 40 << 20;
+const HALF: usize = BIG / 2;
+/// What a part gets before the host goes quiet.
+const PIECE: usize = 4 << 20;
+
+/// `(first, last)` byte of every range asked.
+type Ranges = Arc<Mutex<Vec<(usize, usize)>>>;
+
+fn big_body() -> Vec<u8> {
+    (0..BIG).map(|i| (i % 251) as u8).collect()
+}
+
+/// A host that answers ranges. Until `whole` is set, a part gets `PIECE` bytes and then nothing.
+async fn range_host() -> (String, Arc<AtomicBool>, Ranges) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    downloads::allow_private_origin_for_tests(&base);
+    let (whole, seen) = (Arc::new(AtomicBool::new(false)), Ranges::default());
+    let (all, log) = (whole.clone(), seen.clone());
+    tokio::spawn(async move {
+        let body = Arc::new(big_body());
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let (all, log, body) = (all.clone(), log.clone(), body.clone());
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut buf = [0u8; 2048];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let text = String::from_utf8_lossy(&head).to_ascii_lowercase();
+                let Some((from, to)) = text
+                    .lines()
+                    .find_map(|l| l.strip_prefix("range: bytes="))
+                    .and_then(|r| r.trim().split_once('-'))
+                    .map(|(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap_or(BIG - 1)))
+                else {
+                    return;
+                };
+                log.lock().unwrap().push((from, to));
+                let length = to - from + 1;
+                let header = format!(
+                    "HTTP/1.1 206 X\r\nContent-Type: video/mp4\r\nContent-Length: {length}\r\nContent-Range: bytes {from}-{to}/{BIG}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(header.as_bytes()).await;
+                let stall = !all.load(Ordering::SeqCst) && length > PIECE;
+                let _ = socket.write_all(&body[from..from + if stall { PIECE } else { length }]).await;
+                let _ = socket.flush().await;
+                if stall {
+                    tokio::time::sleep(Duration::from_secs(120)).await;
+                }
+                let _ = socket.shutdown().await;
+            });
+        }
+    });
+    (base, whole, seen)
+}
+
+/// The part files under `dir` that hold something.
+fn parts(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(parts(&path));
+        } else if path.to_string_lossy().contains(".download.p") && entry.metadata().is_ok_and(|m| m.len() >= 1 << 20) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+async fn wait_parts(dir: &Path) {
+    let start = Instant::now();
+    while parts(dir).len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(30), "no part files: {:?}", sizes(dir));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+#[tokio::test]
+async fn a_paused_download_in_parts_continues_its_parts() {
+    let (_guard, pool, dir) = start("parts").await;
+    let (base, whole, seen) = range_host().await;
+    let (lookup, _) = extension(base);
+    db::create_download(&pool, &row("big", 2, 1.0)).await.unwrap();
+    downloads::spawn_queue_under(pool.clone(), lookup, dir.clone());
+    wait_parts(&dir).await;
+
+    auto::set_stream_loading(&pool, true).await;
+    assert_eq!(parts(&dir).len(), 2, "the pause keeps the parts: {:?}", sizes(&dir));
+    whole.store(true, Ordering::SeqCst);
+    seen.lock().unwrap().clear();
+    auto::set_stream_loading(&pool, false).await;
+    wait_status(&pool, "big", "COMPLETED").await;
+
+    let asked: Vec<usize> = seen.lock().unwrap().iter().filter(|r| **r != (0, 0)).map(|r| r.0).collect();
+    assert!(asked.len() == 2 && asked.iter().all(|from| from % HALF >= 1 << 20), "continued, not refetched: {asked:?}");
+    let file = db::get_download_by_id(&pool, "big").await.unwrap().unwrap().file_path.unwrap();
+    assert!(std::fs::read(file).unwrap() == big_body(), "the file is the host's");
+}
+
+#[tokio::test]
+async fn removing_a_paused_download_removes_its_parts() {
+    let (_guard, pool, dir) = start("parts-gone").await;
+    let (base, _, _) = range_host().await;
+    let (lookup, _) = extension(base);
+    assert_eq!(auto::queue_auto(&pool, &dir, vec![row("p", 8, 2.0)]).await.unwrap(), 1);
+    downloads::spawn_queue_under(pool.clone(), lookup, dir.clone());
+    wait_parts(&dir).await;
+    auto::set_stream_loading(&pool, true).await;
+    assert_eq!(parts(&dir).len(), 2, "the pause keeps the parts: {:?}", sizes(&dir));
+
+    auto::drop_auto(&pool, &dir, 8, 2.0, "sub").await.unwrap();
+    assert!(sizes(&dir).is_empty(), "{:?}", sizes(&dir));
+}
+
+/// What the provider manager says when no plugin lists the episode.
+fn not_listed() -> String {
+    use anix_lib::providers::manager::{explain_failure_in, FailureKind};
+    let plain = explain_failure_in("en", &FailureKind::NotListed, &anix_lib::models::Category::Sub);
+    format!("{plain}\nNo source found. a: episode not listed")
+}
+
+fn failing(message: impl Fn(&DownloadRecord) -> String + Send + Sync + 'static) -> LookupFn {
+    Arc::new(move |record: DownloadRecord, _ask: Ask| {
+        let message = message(&record);
+        Box::pin(async move { Err::<Found, _>(message) })
+    })
+}
+
+#[tokio::test]
+async fn an_automatic_row_is_removed_only_when_the_plugins_lack_the_episode() {
+    let (_guard, pool, dir) = start("offline").await;
+    downloads::set_retry_wait_for_tests(Duration::from_millis(10));
+    assert_eq!(auto::queue_auto(&pool, &dir, vec![row("off", 5, 1.0), row("no", 6, 1.0)]).await.unwrap(), 2);
+    let lookup = failing(|r| match r.anilist_id {
+        6 => not_listed(),
+        _ => "No source found. a: connection failed".to_string(),
+    });
+    downloads::spawn_queue_under(pool.clone(), lookup, dir.clone());
+
+    wait_status(&pool, "auto-off", "FAILED").await;
+    wait_status_gone(&pool, "auto-no").await;
+    assert!(anix_lib::notices::list(&pool, None).await.unwrap().is_empty(), "nothing the user asked for failed");
+}
+
+#[tokio::test]
+async fn a_partly_fetched_automatic_row_is_not_removed_by_a_lookup() {
+    let (_guard, pool, dir) = start("partly").await;
+    downloads::set_retry_wait_for_tests(Duration::from_millis(10));
+    let (base, _) = host().await;
+    let (found, _) = extension(base);
+    let gone = Arc::new(AtomicBool::new(false));
+    let now_gone = gone.clone();
+    let lookup: LookupFn = Arc::new(move |record, ask| match now_gone.load(Ordering::SeqCst) {
+        true => Box::pin(async { Err(not_listed()) }),
+        false => found(record, ask),
+    });
+    assert_eq!(auto::queue_auto(&pool, &dir, vec![row("half", 1, 1.0)]).await.unwrap(), 1);
+    downloads::spawn_queue_under(pool.clone(), lookup, dir.clone());
+    wait_partial(&dir, 1).await;
+
+    auto::set_stream_loading(&pool, true).await;
+    gone.store(true, Ordering::SeqCst);
+    auto::set_stream_loading(&pool, false).await;
+    wait_status(&pool, "auto-half", "FAILED").await;
+    assert_eq!(partials(&dir).len(), 1, "{:?}", sizes(&dir));
+}
+
+#[tokio::test]
+async fn running_downloads_count_against_the_free_space() {
+    let (_guard, pool, dir) = start("running").await;
+    let (base, seen) = host().await;
+    let (lookup, _) = extension(base);
+    let mut running = row("running", 2, 1.0);
+    running.status = "DOWNLOADING".to_string();
+    db::create_download(&pool, &running).await.unwrap();
+    db::create_download(&pool, &row("auto-next", 2, 2.0)).await.unwrap();
+    // Room for one more episode, not for two.
+    let (free, _) = downloads::disk_space(&dir).unwrap();
+    auto::set_keep_free_for_tests(Some(free - anix_lib::models::downloads::P720_BYTES * 3 / 2));
+    downloads::spawn_queue_under(pool.clone(), lookup, dir.clone());
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    assert_eq!(status(&pool, "auto-next").await.as_deref(), Some("QUEUED"));
+    assert!(requests(&seen, "/auto-next").is_empty());
+}
+
+#[tokio::test]
+async fn a_row_that_finished_meanwhile_is_not_dropped() {
+    let (_guard, pool, dir) = start("finished").await;
+    db::create_download(&pool, &row("auto-a", 77, 2.0)).await.unwrap();
+    db::create_download(&pool, &row("auto-b", 77, 2.0)).await.unwrap();
+    // The other row finishes between the list being read and its turn.
+    sqlx::query("CREATE TRIGGER finish AFTER DELETE ON downloads BEGIN UPDATE downloads SET status = 'COMPLETED'; END")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    auto::drop_auto(&pool, &dir, 77, 2.0, "sub").await.unwrap();
+    let left = db::get_all_downloads(&pool).await.unwrap();
+    assert_eq!(left.iter().map(|r| r.status.as_str()).collect::<Vec<_>>(), ["COMPLETED"]);
 }

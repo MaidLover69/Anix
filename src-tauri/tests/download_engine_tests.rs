@@ -698,6 +698,21 @@ async fn the_validator_is_stored_beside_the_partial_file_when_a_download_starts(
 
 // ---- 8b. Resume after the app was killed while the parts downloaded -----------------------
 
+#[tokio::test]
+async fn a_partial_file_that_is_already_complete_is_not_fetched_again() {
+    let data = big_file(300 * 1024);
+    let server = TestServer::start(|_| Reply::status(416));
+    let dir = TempDir::new("complete");
+    let target = dir.0.join("ep.mp4");
+    std::fs::write(partial_path(&target), &data).unwrap();
+    std::fs::write(format!("{}.validator", target.display()), format!("{}\netag: \"v1\"\n", data.len())).unwrap();
+
+    download_direct(&client(), &server.url("/ep.mp4"), &target, &small_parts()).await.expect("download");
+
+    assert_eq!(std::fs::read(&target).unwrap(), data);
+    assert_eq!(server.requests().len(), 1);
+}
+
 /// The size of each of the four parts `small_parts()` splits a 1 MiB file into.
 const PART: usize = 256 * 1024;
 

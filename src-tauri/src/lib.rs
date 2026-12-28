@@ -128,6 +128,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
         .manage(commands::party::PartyState::default())
+        // A page that loads again (reload, or recovery from a crash) reports only changes, so
+        // the hold the old page put on downloads ends here.
+        .on_page_load(|webview, payload| {
+            if webview.label() != "main" || !matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                return;
+            }
+            let app = webview.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(state) = app.try_state::<AppState>() {
+                    downloads::auto::set_stream_loading(&state.pool, false).await;
+                }
+            });
+        })
         .setup(move |app| {
             web_session::init(app.handle().clone());
             // Whatever happens below, the main window exists: deny its camera and microphone.

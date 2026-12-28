@@ -7,7 +7,7 @@ use crate::error::AppError;
 use crate::models::downloads::{
     HEADROOM_BYTES, P1080_BYTES, P360_BYTES, P480_BYTES, P720_BYTES,
 };
-use crate::models::{DownloadRecord, SourcesResult, StreamItem, SubtitleItem};
+use crate::models::{AnimeQuery, DownloadRecord, SourcesResult, StreamItem, SubtitleItem};
 use crate::providers::manager::{ProviderManager, NO_OTHER_PROVIDER_MESSAGE, NO_PLUGIN_MESSAGE};
 use crate::providers::resolution::{download_rank, variant_of, VariantPref};
 use crate::state::AppState;
@@ -21,7 +21,7 @@ use std::pin::Pin;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -400,22 +400,44 @@ fn work_file_name(base: &str, tag: &str, role: &str) -> String {
 /// a direct file so far, what it was expected to total, and the folder of fetched HLS segments.
 pub const RESUME_ROLES: [&str; 3] = ["download", "resume", "hls"];
 
+/// Whether the file called `name` is a resumable working file whose name ends in `stem`
+/// (`.<role>` or `.<tag>.<role>`), or one of its part files (`….download.p<N>.anix-part`, see
+/// `engine::part_path`), which hold a big file's bytes until they are joined.
+fn is_resume_name(name: &str, stem: &str) -> bool {
+    name.strip_suffix(PART_SUFFIX).is_some_and(|rest| {
+        let whole = rest.rsplit_once(".p").filter(|(_, index)| index.parse::<usize>().is_ok()).map_or(rest, |(head, _)| head);
+        whole.ends_with(stem)
+    })
+}
+
 /// Whether `path` is one of the resumable working files ([`RESUME_ROLES`]) of a download.
 fn is_resume_file(path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-    RESUME_ROLES.iter().any(|role| name.ends_with(&format!(".{}{}", role, PART_SUFFIX)))
+    RESUME_ROLES.iter().any(|role| is_resume_name(&name, &format!(".{}", role)))
+}
+
+/// The resumable working files `record` has on disk: in its episode folder of the current
+/// layout, and in `dir` itself for older downloads.
+fn resume_files(dir: &Path, record: &DownloadRecord) -> Vec<PathBuf> {
+    let tag = work_tag(&record.id);
+    let stems = RESUME_ROLES.map(|role| format!(".{}.{}", tag, role));
+    [output_dir(dir, &record.series_title, record.episode_num), dir.to_path_buf()]
+        .iter()
+        .flat_map(|folder| std::fs::read_dir(folder).into_iter().flatten().flatten())
+        .filter(|entry| {
+            let name = entry.file_name();
+            stems.iter().any(|stem| is_resume_name(&name.to_string_lossy(), stem))
+        })
+        .map(|entry| entry.path())
+        .collect()
 }
 
 /// Deletes the resumable working files a failed try of `record` kept in `dir` for Try again.
 /// Only these exact `*.anix-part` names are touched, never a finished video. Returns how many
 /// entries were removed. Call it only while the download is not running.
 pub fn remove_resume_files(dir: &Path, record: &DownloadRecord) -> usize {
-    // The episode folder of the current layout, and the folder itself for older downloads.
-    let episode = output_dir(dir, &record.series_title, record.episode_num);
-    let folders = [episode.clone(), dir.to_path_buf()];
-    let removed = folders
+    let removed = resume_files(dir, record)
         .iter()
-        .flat_map(|folder| RESUME_ROLES.iter().map(move |role| work_file_path(folder, record, role)))
         .filter(|path| match std::fs::symlink_metadata(path) {
             Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path).is_ok(),
             Ok(_) => std::fs::remove_file(path).is_ok(),
@@ -423,7 +445,7 @@ pub fn remove_resume_files(dir: &Path, record: &DownloadRecord) -> usize {
         })
         .count();
     if removed > 0 {
-        prune_empty_folders(&episode, dir);
+        prune_empty_folders(&output_dir(dir, &record.series_title, record.episode_num), dir);
     }
     removed
 }
@@ -500,20 +522,9 @@ fn stale_part_files(dir: &Path, keep: &[String], owned: &[(String, String)], dep
         Err(_) => return 0,
     };
 
-    // A big direct file also keeps its part files (`….download.p<N>.anix-part`, see
-    // `engine::part_path`), which hold its bytes until they are joined at the end.
     let kept = |name: &str| {
         let live = owned.iter().filter(|(_, owner)| owner_is_alive(owner)).map(|(tag, _)| tag);
-        keep.iter().chain(live).any(|tag| {
-            RESUME_ROLES.iter().any(|role| {
-                let file = format!(".{}.{}", tag, role);
-                name.ends_with(&format!("{}{}", file, PART_SUFFIX))
-                    || name
-                        .strip_suffix(PART_SUFFIX)
-                        .and_then(|stem| stem.rsplit_once(".p"))
-                        .is_some_and(|(head, index)| head.ends_with(&file) && index.parse::<usize>().is_ok())
-            })
-        })
+        keep.iter().chain(live).any(|tag| RESUME_ROLES.iter().any(|role| is_resume_name(name, &format!(".{}.{}", tag, role))))
     };
     let mut removed = 0;
     for entry in entries.flatten() {
@@ -2391,6 +2402,33 @@ enum Place {
     Default,
 }
 
+const NO_STREAM_MESSAGE: &str = "No playable stream was found for this episode.";
+
+/// Whether the plugins answered a lookup and do not have the episode, rather than being
+/// offline, too slow or broken.
+fn not_listed(error: &str) -> bool {
+    let first = error.lines().next().unwrap_or_default();
+    error == NO_STREAM_MESSAGE
+        || crate::i18n::LANGUAGES
+            .iter()
+            .any(|lang| ["play_not_listed", "play_not_listed_dub"].iter().any(|key| first == crate::i18n::text(lang, key)))
+}
+
+/// Whether anything a download of `record` fetched is on disk. A folder that cannot be told
+/// counts as yes.
+async fn has_partial_files(place: Place, record: &DownloadRecord) -> bool {
+    let record = record.clone();
+    tokio::task::spawn_blocking(move || {
+        let root = match place {
+            Place::Flat(dir) | Place::Under(dir) => Some(dir),
+            Place::Default => get_download_dir().ok(),
+        };
+        root.is_none_or(|root| !resume_files(&root, &record).is_empty())
+    })
+    .await
+    .unwrap_or(true)
+}
+
 /// Runs one download from source resolution to the final row update. When `cancel` turns
 /// true the work is dropped (which kills ffmpeg) and the working files are removed.
 async fn run_job<S>(
@@ -2416,6 +2454,7 @@ where
     }
 
     let work = WorkFiles::default();
+    let saved_in = place.clone();
     let result = tokio::select! {
         result = transfer(pool, record, source, place, &work, renew, attempt) => Some(result),
         _ = cancelled(cancel) => None,
@@ -2432,6 +2471,13 @@ where
         _ => work.remove_all().await,
     }
     work.prune_folders();
+
+    // An automatic row whose lookups never gave a stream was not asked for by anyone just now.
+    let quiet = auto::is_auto(id) && attempt.is_some_and(Attempt::found_nothing);
+    let lacking = match &result {
+        Some(Err(message)) if quiet && not_listed(message) => !has_partial_files(saved_in, record).await,
+        _ => false,
+    };
 
     match result {
         None => {
@@ -2464,7 +2510,7 @@ where
             DownloadOutcome::Completed { path: finished.path, size: finished.size }
         }
         // No plugin has it yet: no failed row, a later trigger asks again.
-        Some(Err(_)) if auto::is_auto(id) && attempt.is_some_and(Attempt::found_nothing) => {
+        Some(Err(_)) if lacking => {
             if let Err(e) = db::delete_download(pool, id).await {
                 warn!("Could not remove the automatic download {}: {}", id, e);
             }
@@ -2505,13 +2551,15 @@ where
             {
                 error!("Download {} failed and its row could not be updated: {}", id, e);
             }
-            let title = crate::i18n::fill(
-                crate::i18n::current(),
-                "download_failed",
-                &[("title", &record.series_title), ("episode", &record.episode_num.to_string())],
-            );
-            if let Err(e) = crate::notices::push(pool, crate::notices::DOWNLOAD, &title, &message, Some("/downloads")).await {
-                warn!("Could not add a notice for failed download {}: {}", id, e);
+            if !quiet {
+                let title = crate::i18n::fill(
+                    crate::i18n::current(),
+                    "download_failed",
+                    &[("title", &record.series_title), ("episode", &record.episode_num.to_string())],
+                );
+                if let Err(e) = crate::notices::push(pool, crate::notices::DOWNLOAD, &title, &message, Some("/downloads")).await {
+                    warn!("Could not add a notice for failed download {}: {}", id, e);
+                }
             }
             DownloadOutcome::Failed(message)
         }
@@ -2723,18 +2771,17 @@ pub fn notify_queue() {
 }
 
 /// Ids of the finished downloads whose video was deleted outside Anix. A row counts only while
-/// its download folder is really there and not empty: an unplugged disk or a bare mount point
-/// must never empty the list.
+/// its download folder is known to be there, with another finished video still in it: an
+/// unplugged disk or a bare mount point must never empty the list.
 pub fn vanished_downloads(records: &[DownloadRecord]) -> Vec<String> {
     vanished_downloads_in(records, db::app_dir_path().map(|dir| dir.join("downloads")).as_deref())
 }
 
-/// [`vanished_downloads`] with Anix's own download folder at `own`. That one is on the data
-/// disk, so an empty one means the files were deleted, not that a disk is away.
+/// [`vanished_downloads`] with Anix's own download folder at `own`. Unless it is a link, that
+/// one is on the data disk, so missing files there were deleted even when none is left.
 #[doc(hidden)]
 pub fn vanished_downloads_in(records: &[DownloadRecord], own: Option<&Path>) -> Vec<String> {
-    let mut there: HashMap<PathBuf, bool> = HashMap::new();
-    records
+    let finished: Vec<(&str, &Path, &Path, &Path)> = records
         .iter()
         .filter(|r| r.status.eq_ignore_ascii_case("COMPLETED"))
         .filter_map(|r| {
@@ -2746,15 +2793,21 @@ pub fn vanished_downloads_in(records: &[DownloadRecord], own: Option<&Path>) -> 
             } else {
                 folder
             };
-            let usable = *there.entry(root.to_path_buf()).or_insert_with(|| {
-                std::fs::read_dir(root).is_ok_and(|mut d| Some(root) == own || matches!(d.next(), Some(Ok(_))))
-            });
-            let gone = usable
+            Some((r.id.as_str(), file, folder, root))
+        })
+        .collect();
+    // shortcut: a download finished onto a bare mount point while its disk was away vouches for
+    // that disk's rows too; telling them apart needs the folder's device saved with each row.
+    let there: HashSet<&Path> = finished.iter().filter(|(_, file, ..)| file.exists()).map(|(.., root)| *root).collect();
+    finished
+        .iter()
+        .filter(|(_, file, folder, root)| {
+            (there.contains(root) || (Some(*root) == own && root.is_dir() && !root.is_symlink()))
                 && matches!(std::fs::symlink_metadata(file), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
                 // A link to a disk that is away looks like a deleted file.
-                && !folder.ancestors().take_while(|a| *a != root).any(|a| a.is_symlink() && !a.exists());
-            gone.then(|| r.id.clone())
+                && !folder.ancestors().take_while(|a| a != root).any(|a| a.is_symlink() && !a.exists())
         })
+        .map(|(id, ..)| id.to_string())
         .collect()
 }
 
@@ -2764,7 +2817,16 @@ const VANISHED_CHECK_LIMIT: Duration = Duration::from_secs(3);
 /// Removes the rows [`vanished_downloads`] names. Watch history and list entries stay.
 pub async fn prune_vanished(pool: &SqlitePool) -> Result<(), AppError> {
     let rows = db::get_all_downloads(pool).await?;
-    let check = tokio::task::spawn_blocking(move || vanished_downloads(&rows));
+    // A check stuck on a dead disk keeps its thread, so no second one joins it.
+    static CHECKING: Mutex<()> = Mutex::new(());
+    let check = tokio::task::spawn_blocking(move || {
+        let _one = match CHECKING.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Vec::new(),
+        };
+        vanished_downloads(&rows)
+    });
     let gone = tokio::time::timeout(VANISHED_CHECK_LIMIT, check)
         .await
         .map_err(|_| AppError::Other("Checking the downloaded files took too long".to_string()))?
@@ -3256,7 +3318,7 @@ impl Attempt {
 
     /// Whether no try of this round ever had a stream to download from.
     fn found_nothing(&self) -> bool {
-        lock(&self.picked).is_none() && lock(&self.round).tries == 0
+        lock(&self.picked).is_none() && lock(&self.round).last_stream.is_none()
     }
 
     /// Notes that this try of row `id` failed with `error`. Returns the number of the next try
@@ -3323,7 +3385,14 @@ async fn ask_manager(
     let known = manager.provider_names();
     let only = ask.only.as_deref().and_then(|wanted| preferred_provider(wanted, &known));
     let sources = manager
-        .get_sources_for_download(record.anilist_id, mal_id, record.episode_num, &record.category, title, only, &ask.excluded, &record.quality)
+        .get_sources_for_download(
+            &AnimeQuery::new(record.anilist_id, mal_id, title.as_deref()),
+            record.episode_num,
+            &record.category,
+            only,
+            &ask.excluded,
+            &record.quality,
+        )
         .await
         .map_err(|e| e.to_string())?;
     Ok(Found { sources, variant: manager.download_variant(&record.category) })
@@ -3474,7 +3543,7 @@ async fn find_source(
     }
     match kept {
         Some(kept) => Ok((kept.source, kept.extension)),
-        None => Err("No playable stream was found for this episode.".to_string()),
+        None => Err(NO_STREAM_MESSAGE.to_string()),
     }
 }
 

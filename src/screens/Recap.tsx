@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 import { invoke } from '@tauri-apps/api/core';
 import { CARDS, pickLine, RED_ART, seedFor, type CardId, type Pill } from '../components/recap/lines';
 import { PillChoice } from '../components/recap/PillChoice';
+import { genreLabel } from '../components/discover/options';
 import { ShimmerImage } from '../components/ShimmerImage';
 import { Button, EmptyState, ErrorState, errorMessage, hasOpenModal, Spinner } from '../components/ui';
 import { useAccountStatus } from '../hooks/useAccounts';
@@ -52,7 +53,7 @@ function cardsOf(r: Numbers): Card[] {
       detail: first?.title ? t('recap.mostWatched', { title: first.title, count: first.count }) : undefined,
     },
     r.finished !== null && { id: 'finished', value: r.finished, big: formatNumber(r.finished), label: t('recap.unit.finished', { count: r.finished }) },
-    r.genres.length > 0 && { id: 'genre', value: 0, big: r.genres[0], label: t('recap.unit.genre') },
+    r.genres.length > 0 && { id: 'genre', value: 0, big: genreLabel(r.genres[0]), label: t('recap.unit.genre') },
     { id: 'streak', value: r.longestStreak, big: formatNumber(r.longestStreak), label: t('recap.unit.streak', { count: r.longestStreak }) },
     r.busiest !== null && {
       id: 'busiest',
@@ -179,7 +180,7 @@ export const Recap: React.FC = () => {
     ...(recap.latest ? [[clock(recap.latest.at), t('recap.nightName')] as [string, string]] : []),
   ];
   const extras = [
-    recap.genres.length > 0 ? t('recap.topGenres', { genres: recap.genres.join(', ') }) : null,
+    recap.genres.length > 0 ? t('recap.topGenres', { genres: recap.genres.map(genreLabel).join(', ') }) : null,
     recap.subShare !== null ? t('recap.subDub', { sub: recap.subShare, dub: 100 - recap.subShare }) : null,
     note,
   ].filter((x): x is string => x !== null);

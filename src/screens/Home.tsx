@@ -1,13 +1,17 @@
 import React, { Suspense, useMemo, useState } from 'react';
+import { Tv } from 'lucide-react';
 import { HeroBanner } from '../components/HeroBanner';
 import { HorizontalRail } from '../components/HorizontalRail';
 import { Recommendations } from '../components/Recommendations';
-import { ErrorState } from '../components/ui/ErrorState';
+import { Button } from '../components/ui/Button';
+import { ErrorState, errorMessage } from '../components/ui/ErrorState';
 import { useAnimeDetails, useHomeData } from '../hooks/useAniList';
 import { useContinueWatching, useWatchlist } from '../hooks/useLibrary';
 import { isHistoryEntryFinished } from '../hooks/watchProgress';
 import { readHidden, visibleContinue, writeHidden } from '../lib/continueHidden';
-import { usePlayful, useSettings } from '../hooks/useSettings';
+import { usePlayful, useSaveSettings, useSettings } from '../hooks/useSettings';
+import { useTvMode } from '../hooks/useTvMode';
+import { useUIStore } from '../stores/uiStore';
 import { livePlaylistRow, orderHomeRows, rowKind, visibleHomeRows, type HomeRowId } from '../lib/homeRows';
 import { usePlaylists } from '../hooks/usePlaylists';
 import { useWatchedSeries } from '../hooks/useWatchedSeries';
@@ -33,6 +37,17 @@ export const Home: React.FC = () => {
   const { data: localHistory } = useContinueWatching();
   const { data: settings } = useSettings();
   const playful = usePlayful();
+  const tv = useTvMode();
+  const saveSettings = useSaveSettings();
+  const showToast = useUIStore((s) => s.showToast);
+  const toggleTvMode = () =>
+    saveSettings.mutate(
+      { tv_mode: !tv.on },
+      {
+        onError: (err) =>
+          showToast({ type: 'error', title: t('common.couldNotSaveSettings'), message: errorMessage(err) }),
+      }
+    );
   const high = useHighModule();
 
   const { data: watchlist = [] } = useWatchlist();
@@ -124,6 +139,21 @@ export const Home: React.FC = () => {
   return (
     <div className="flex flex-col gap-8 pb-16 animate-fade-in">
       <h1 className="sr-only">{t('home.title')}</h1>
+      {/* A row of its own, so it never covers the hero's controls; above the hero's glow. */}
+      <div className="relative z-10 -mb-5 flex justify-end">
+        <Button
+          icon
+          size="sm"
+          variant={tv.on ? 'secondary' : 'neutral'}
+          aria-pressed={tv.on}
+          aria-label={t('tvMode.setting')}
+          title={tv.fromFlag ? t('tvMode.flagHint') : t('tvMode.setting')}
+          disabled={tv.fromFlag || !settings}
+          onClick={toggleTvMode}
+        >
+          <Tv aria-hidden="true" className="h-4 w-4" />
+        </Button>
+      </div>
       {isLoading ? (
         <div
           aria-hidden="true"

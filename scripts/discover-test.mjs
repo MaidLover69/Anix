@@ -1,7 +1,12 @@
 // Checks the Discover / Home / Surprise me filters (src/lib/discoverFilters.ts).
 // Run with: node --experimental-strip-types scripts/discover-test.mjs
 import assert from 'node:assert/strict';
-import { collectPages, hidesWatched, linkedSeries, surpriseDraw, surprisePool, visibleTitles, SURPRISE_SORTS } from '../src/lib/discoverFilters.ts';
+import { hidesWatched, linkedSeries, surpriseDraw, surprisePool, visibleTitles, SURPRISE_SORTS } from '../src/lib/discoverFilters.ts';
+import {
+  activeChips, bucketOf, cycleValue, DEFAULT_SORT, isBrowsing, MAX_HIDDEN_PAGES, nextPage, removeChip, searchFromParams,
+  setEpisodes, setYears,
+} from '../src/lib/discoverView.ts';
+import { ruleFromSearch, searchFromRule } from '../src/lib/smartRule.ts';
 
 const rel = (relation_type, id) => ({ relation_type, id, format: 'TV' });
 const media = (id, extra = {}) => ({ id, relations: [], average_score: 80, is_adult: false, status: 'FINISHED', ...extra });
@@ -20,33 +25,6 @@ assert.deepEqual(ids(visibleTitles([s1, s2, s1], {})), [1, 2]);
 assert.deepEqual(ids(visibleTitles([s1, other], { limit: 1 })), [1]);
 // No relation data (a fallback catalogue): a title is its own series.
 assert.deepEqual(ids(visibleTitles([{ id: 8 }, { id: 9 }], { onePerSeries: true, hidden: new Set([9]) })), [8]);
-
-// Hide watched reads on until the page is full, plus one so "Next" is known.
-const pages = [[media(1), media(2)], [media(3), media(4)], [media(5), media(6)], []];
-const read = [];
-const fetchPage = async (page) => (read.push(page), pages[page - 1] ?? []);
-const keep = (list) => visibleTitles(list, { hidden: new Set([1, 2, 3]) });
-let got = await collectPages(fetchPage, keep, 1, 10);
-assert.equal(got.read, 6);
-assert.deepEqual([ids(got.items), got.ended, read], [[4, 5, 6], false, [1, 2, 3]]);
-got = await collectPages(fetchPage, keep, 10, 10);
-assert.deepEqual([ids(got.items), got.ended], [[4, 5, 6], true]);
-got = await collectPages(fetchPage, keep, 10, 2);
-assert.deepEqual([ids(got.items), got.ended], [[4], false]);
-// A later page that fails keeps what was read, marked partial (Discover retries it soon, offline too).
-const flaky = async (page) => {
-  if (page > 1) throw new Error('rate limited');
-  return pages[0];
-};
-got = await collectPages(flaky, (l) => l, 10, 5);
-assert.deepEqual([ids(got.items), got.ended, got.partial], [ids(pages[0]), false, true]);
-assert.equal((await collectPages(fetchPage, keep, 10, 10)).partial, false);
-// Nothing kept yet: the failure is the answer.
-await assert.rejects(collectPages(flaky, () => [], 10, 5), /rate limited/);
-// With a post-filter (studio) an empty page is not the end.
-const holes = [[media(1)], [], [media(2)]];
-got = await collectPages(async (page) => holes[page - 1] ?? [], (l) => l, 10, 3, { emptyEnds: false });
-assert.deepEqual([ids(got.items), got.ended], [[1, 2], false]);
 
 // The series index is built from the whole list: a hidden entry still joins the ones it links.
 const middle = media(20, { relations: [rel('SEQUEL', 100), rel('PREQUEL', 21), rel('SEQUEL', 22)] });
@@ -102,5 +80,77 @@ assert.deepEqual(ids(surprisePool([s1, media(30)], { ...base, shown: [s1] })), [
 assert.ok(SURPRISE_SORTS.length >= 4);
 assert.deepEqual(surpriseDraw(100, () => 0), { sort: SURPRISE_SORTS[0], page: 1 });
 assert.deepEqual(surpriseDraw(100, () => 0.999), { sort: SURPRISE_SORTS.at(-1), page: 100 });
+
+// The screen's URL: chips, the search it stands for, and what each change writes.
+const url = (text) => new URLSearchParams(text);
+const chips = (text) => activeChips(url(text)).map((c) => (c.value ? `${c.kind}:${c.value}` : c.kind));
+assert.deepEqual(chips('q=a&sort=SCORE_DESC&page=3'), [], 'text, order and the old page are not filters');
+assert.deepEqual(
+  chips('genre=Action&xgenre=Drama&tag=Isekai&xtag=School&format=TV&format=OVA&status=FINISHED&season=FALL&year=2020&score=75&studio=MAPPA&maxpop=30000&unwatched=0&mine=0'),
+  ['genre:Action', 'xgenre:Drama', 'tag:Isekai', 'xtag:School', 'format:TV', 'format:OVA', 'status:FINISHED', 'season:FALL', 'year:2020', 'score:75', 'studio:MAPPA', 'popularity:30000', 'unwatched:0', 'mine']
+);
+assert.deepEqual(chips('yfrom=2010&yto=2015&epmin=27'), ['years:2010-2015', 'episodes:27-']);
+assert.deepEqual(chips('score=abc&format=tv&year=12&mine=1&unwatched=x'), [], 'values that filter nothing show nothing');
+
+// Removing a chip removes only that filter.
+const without = (text, kind) => {
+  const params = url(text);
+  const next = removeChip(params, activeChips(params).find((c) => c.kind === kind));
+  assert.equal(params.toString(), url(text).toString(), 'the input is left alone');
+  return next.toString();
+};
+assert.equal(without('q=a&genre=Action&genre=Drama', 'genre'), 'q=a&genre=Drama');
+assert.equal(without('yfrom=2010&yto=2015&sort=SCORE_DESC', 'years'), 'sort=SCORE_DESC');
+assert.equal(without('epmin=1&epmax=6&mine=0', 'episodes'), 'mine=0');
+assert.equal(without('maxpop=30000&score=75', 'popularity'), 'score=75');
+
+// Genres and themes go off, wanted, left out, off.
+let at = url('');
+for (const want of ['tag=Isekai', 'xtag=Isekai', '']) {
+  at = cycleValue(at, 'tag', 'xtag', 'Isekai');
+  assert.equal(at.toString(), want);
+}
+
+// Episode buckets.
+assert.equal(setEpisodes(url(''), 'short').toString(), 'epmin=1&epmax=6');
+assert.equal(setEpisodes(url('epmax=6'), 'long').toString(), 'epmin=27');
+assert.equal(setEpisodes(url('epmin=7&epmax=13'), '').toString(), '');
+assert.equal(bucketOf(14, 26), 'two');
+assert.equal(bucketOf(27, undefined), 'long');
+assert.equal(bucketOf(3, 9), '');
+assert.equal(bucketOf(undefined, undefined), '');
+
+// One year stays the old `year` filter; a range is yfrom and yto, in order.
+assert.equal(setYears(url('year=2001'), '2020', '2020').toString(), 'year=2020');
+assert.equal(setYears(url('year=2001'), '2015', '2010').toString(), 'yfrom=2010&yto=2015');
+assert.equal(setYears(url('yfrom=2001&yto=2002'), '2010', '').toString(), 'yfrom=2010');
+assert.equal(setYears(url('year=2001'), '', '').toString(), '');
+
+// Old links search as their saved rules do; an unknown order falls back.
+const old = 'q=frieren&genre=Action&xgenre=Drama&format=TV&status=FINISHED&season=FALL&year=2023&score=70&studio=Madhouse';
+assert.deepEqual(searchFromParams(url(old + '&page=4')), { ...searchFromRule(old), sort: DEFAULT_SORT });
+assert.equal(searchFromParams(url('sort=NOPE')).sort, DEFAULT_SORT);
+assert.equal(searchFromParams(url('sort=SCORE_DESC')).sort, 'SCORE_DESC');
+
+// The hidden-gems row's link is the same search, and it can be saved.
+assert.equal(searchFromParams(url('maxpop=30000')).maxPopularity, 30000);
+assert.equal(searchFromRule(ruleFromSearch(url('score=75&maxpop=30000'))).maxPopularity, 30000);
+
+// Browse rows only with nothing typed, filtered or ordered.
+assert.equal(isBrowsing(url('')), true);
+assert.equal(isBrowsing(url('page=2')), true);
+for (const text of ['q=a', 'sort=SCORE_DESC', 'genre=Action', 'mine=0', 'unwatched=0']) assert.equal(isBrowsing(url(text)), false, text);
+
+// Endless scrolling: when there is a next catalogue page.
+const full = Array(50).fill(0);
+const plainPages = { perPage: 50 };
+assert.equal(nextPage([full], plainPages), 2);
+assert.equal(nextPage([full, full.slice(1)], plainPages), undefined);
+assert.equal(nextPage([[0]], { ...plainPages, loose: true }), 2, 'fallback and studio pages can be short');
+assert.equal(nextPage([[]], { ...plainPages, loose: true }), undefined);
+assert.equal(nextPage([[]], { ...plainPages, loose: true, emptyEnds: false }), 2);
+// Hidden titles never make it read more than the guard allows.
+assert.equal(nextPage(Array(MAX_HIDDEN_PAGES).fill(full), { ...plainPages, cap: MAX_HIDDEN_PAGES }), undefined);
+assert.equal(nextPage(Array(MAX_HIDDEN_PAGES - 1).fill(full), { ...plainPages, cap: MAX_HIDDEN_PAGES }), MAX_HIDDEN_PAGES);
 
 console.log('discover: ok');

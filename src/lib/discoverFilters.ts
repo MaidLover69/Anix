@@ -74,38 +74,6 @@ export async function linkedSeries(
   return ids;
 }
 
-/**
- * Reads catalogue pages until `keep` leaves more than `want` titles, the catalogue ends (an
- * empty page: fallbacks have short ones) or `maxPages` were read. `emptyEnds` is off when pages
- * are filtered after the catalogue answered, so an empty one proves nothing. A later page that fails
- * keeps what was read, marked `partial` so the caller retries soon (offline it still shows something);
- * with nothing kept the failure is the answer.
- */
-export async function collectPages<T>(
-  fetchPage: (page: number) => Promise<T[]>,
-  keep: (all: T[]) => T[],
-  want: number,
-  maxPages: number,
-  { emptyEnds = true } = {}
-): Promise<{ items: T[]; ended: boolean; read: number; partial: boolean }> {
-  const all: T[] = [];
-  let items: T[] = [];
-  for (let page = 1; page <= maxPages; page++) {
-    let next: T[];
-    try {
-      next = await fetchPage(page);
-    } catch (err) {
-      if (items.length === 0) throw err;
-      return { items, ended: false, read: all.length, partial: true };
-    }
-    if (next.length === 0 && emptyEnds) return { items, ended: true, read: all.length, partial: false };
-    all.push(...next);
-    items = keep(all);
-    if (items.length > want) break;
-  }
-  return { items, ended: false, read: all.length, partial: false };
-}
-
 export type SurpriseMode = 'normal' | 'random';
 export const SURPRISE_MODES: readonly SurpriseMode[] = ['normal', 'random'];
 /** Normal mode draws only titles scored this or higher. */

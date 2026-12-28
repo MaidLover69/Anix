@@ -6,7 +6,7 @@
  */
 
 /** The Discover parameters a rule keeps, in the order they are written. */
-const SINGLE_KEYS = ['q', 'status', 'season', 'year', 'yfrom', 'yto', 'epmin', 'epmax', 'score', 'studio', 'sort'] as const;
+const SINGLE_KEYS = ['q', 'status', 'season', 'year', 'yfrom', 'yto', 'epmin', 'epmax', 'maxpop', 'score', 'studio', 'sort'] as const;
 const LIST_KEYS = ['genre', 'xgenre', 'tag', 'xtag', 'format'] as const;
 const MAX_VALUE_CHARS = 80;
 const MAX_GENRES = 12;
@@ -32,6 +32,7 @@ export interface RuleSearch {
   yearTo?: number;
   minEpisodes?: number;
   maxEpisodes?: number;
+  maxPopularity?: number;
 }
 
 const clean = (value: string | null) => {
@@ -82,6 +83,7 @@ export function searchFromRule(rule: string): RuleSearch {
     yearTo: within('yto', 1900, 3000),
     minEpisodes: within('epmin', 1, 10000),
     maxEpisodes: within('epmax', 1, 10000),
+    maxPopularity: within('maxpop', 1, 10_000_000),
   };
   const studio = clean(params.get('studio'));
   const year = Number(params.get('year'));

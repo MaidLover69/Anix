@@ -195,16 +195,3 @@
 :root:is([data-theme="manga"], [data-theme="comic"]) .ui-surprise-poster {
   box-shadow: 5px 5px 0 rgb(var(--border-rgb));
 }
-
-/* Discover › More filters: the summary is a button, so its marker goes. */
-.ui-more-filters > summary {
-  list-style: none;
-}
-
-.ui-more-filters > summary::-webkit-details-marker {
-  display: none;
-}
-
-.ui-more-filters[open] > summary .ui-more-chevron {
-  transform: rotate(180deg);
-}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
@@ -15,6 +15,7 @@ import { Spinner } from '../ui/Spinner';
 import { mediaFormatLabel } from '../library/format';
 import { searchInvokeArgs } from '../../lib/searchArgs';
 import { useOfflineStatus } from '../../hooks/useSystem';
+import { useWhenVisible } from '../../hooks/useWhenVisible';
 import { FIRST_SEASON_YEAR, SEASONS, clampSeason, latestSeason, readSeason, stepSeason, type Season, type SeasonOf } from '../../lib/seasons';
 import { t, type TKey } from '../../i18n';
 import type { Media } from '../../types';
@@ -79,17 +80,8 @@ export const Seasons: React.FC = () => {
   const list = useMemo(() => [...new Map(data?.pages.flat().map((m) => [m.id, m])).values()], [data]);
 
   // The next page is read when the end of the grid comes near.
-  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
-  useEffect(() => {
-    if (!sentinel || isFetching || isFetchNextPageError) return;
-    const observer = new IntersectionObserver(
-      (entries) => entries.some((e) => e.isIntersecting) && loadMore(),
-      { rootMargin: '600px' }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [sentinel, isFetching, isFetchNextPageError, loadMore]);
+  const sentinel = useWhenVisible(loadMore, !isFetching && !isFetchNextPageError);
 
   const title = t('schedule.seasonTitle', { season: t(SEASON_LABELS[shown.season]), year: String(shown.year) });
   const isLatest = shown.year === latest.year && shown.season === latest.season;
@@ -174,7 +166,7 @@ export const Seasons: React.FC = () => {
             <ErrorState compact title={t('schedule.seasonCouldNotLoad')} error={error} onRetry={loadMore} />
           ) : (
             hasNextPage && (
-              <div ref={setSentinel} className="flex justify-center pt-2">
+              <div ref={sentinel} className="flex justify-center pt-2">
                 <Spinner size="sm" />
               </div>
             )

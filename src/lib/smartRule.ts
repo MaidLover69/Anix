@@ -1,13 +1,13 @@
 /**
  * Smart collections: a collection that fills itself from a saved set of Discover filters
- * (genres, left-out genres, format, status, season, year, minimum score, sort, search text).
+ * (genres and themes wanted or left out, formats, status, season, years, episodes, minimum score, sort, search text).
  * The rule is stored as a Discover query string, so a smart collection shows exactly what
  * Discover shows for the same filters. Kept free of React so a node script can check it.
  */
 
 /** The Discover parameters a rule keeps, in the order they are written. */
-const SINGLE_KEYS = ['q', 'format', 'status', 'season', 'year', 'score', 'studio', 'sort'] as const;
-const LIST_KEYS = ['genre', 'xgenre'] as const;
+const SINGLE_KEYS = ['q', 'status', 'season', 'year', 'yfrom', 'yto', 'epmin', 'epmax', 'score', 'studio', 'sort'] as const;
+const LIST_KEYS = ['genre', 'xgenre', 'tag', 'xtag', 'format'] as const;
 const MAX_VALUE_CHARS = 80;
 const MAX_GENRES = 12;
 /** Upper case words with underscores (AniList enums such as TV_SHORT, SCORE_DESC). */
@@ -25,6 +25,13 @@ export interface RuleSearch {
   minScore?: number;
   sort?: string;
   studio?: string;
+  formats?: string[];
+  tags?: string[];
+  excludeTags?: string[];
+  yearFrom?: number;
+  yearTo?: number;
+  minEpisodes?: number;
+  maxEpisodes?: number;
 }
 
 const clean = (value: string | null) => {
@@ -62,6 +69,20 @@ export function searchFromRule(rule: string): RuleSearch {
     const value = clean(params.get(key));
     return ENUM.test(value) ? value : undefined;
   };
+  const listOf = (key: string) => params.getAll(key).map(clean).filter(Boolean).slice(0, MAX_GENRES);
+  const formats = listOf('format').filter((f) => ENUM.test(f));
+  const tags = listOf('tag');
+  const excludeTags = listOf('xtag').filter((tag) => !tags.includes(tag));
+  const within = (key: string, min: number, max: number) => {
+    const value = Number(params.get(key));
+    return Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+  };
+  const numbers = {
+    yearFrom: within('yfrom', 1900, 3000),
+    yearTo: within('yto', 1900, 3000),
+    minEpisodes: within('epmin', 1, 10000),
+    maxEpisodes: within('epmax', 1, 10000),
+  };
   const studio = clean(params.get('studio'));
   const year = Number(params.get('year'));
   const score = Number(params.get('score'));
@@ -69,7 +90,8 @@ export function searchFromRule(rule: string): RuleSearch {
     query: clean(params.get('q')) || undefined,
     genres: genres.length ? genres : undefined,
     excludeGenres: excluded.length ? excluded : undefined,
-    format: enumOf('format'),
+    // One format stays the single filter, so rules from before 1.5.2 give the same search.
+    format: formats.length === 1 ? formats[0] : undefined,
     status: enumOf('status'),
     season: enumOf('season'),
     year: Number.isInteger(year) && year >= 1900 && year <= 3000 ? year : undefined,
@@ -77,6 +99,10 @@ export function searchFromRule(rule: string): RuleSearch {
     sort: enumOf('sort'),
     // Left out when unset, so a rule without a studio gives the same object as before 1.4.2.
     ...(studio ? { studio } : {}),
+    ...(formats.length > 1 ? { formats } : {}),
+    ...(tags.length ? { tags } : {}),
+    ...(excludeTags.length ? { excludeTags } : {}),
+    ...Object.fromEntries(Object.entries(numbers).filter(([, value]) => value !== undefined)),
   };
 }
 

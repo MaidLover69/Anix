@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import type { QueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { isNotFoundError } from '../lib/errorCodes';
-import { searchInvokeArgs } from '../lib/searchArgs';
+import { searchInvokeArgs, type SearchArgsInput } from '../lib/searchArgs';
 import type {
   Media,
   HomeData,
@@ -43,25 +43,7 @@ export function useHomeData() {
   });
 }
 
-export interface SearchParams {
-  query?: string;
-  genres?: string[];
-  format?: string;
-  status?: string;
-  sort?: string;
-  page?: number;
-  perPage?: number;
-  excludeGenres?: string[];
-  /** Lowest average score, 0–100. */
-  minScore?: number;
-  year?: number;
-  /** WINTER, SPRING, SUMMER or FALL. */
-  season?: string;
-  /** Studio name (AniList, Shikimori as the fallback). */
-  studio?: string;
-  /** Overrides the adult-content setting for this search. */
-  hideAdult?: boolean;
-}
+export type SearchParams = SearchArgsInput;
 
 export function useSearchAnime(
   params: SearchParams,

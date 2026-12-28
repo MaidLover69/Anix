@@ -17,7 +17,23 @@ export interface SearchArgsInput {
   studio?: string;
   /** Overrides the adult-content setting for this search. */
   hideAdult?: boolean;
+  /** Any of these formats (instead of the single `format`). */
+  formats?: string[];
+  /** AniList tags ("Isekai", "Time Manipulation"): every wanted one, none of the left-out ones. */
+  tags?: string[];
+  excludeTags?: string[];
+  /** First and last release year, both included. */
+  yearFrom?: number;
+  yearTo?: number;
+  /** Fewest and most episodes, both included. */
+  minEpisodes?: number;
+  maxEpisodes?: number;
+  /** Most AniList users that may have it listed ("hidden gems"). */
+  maxPopularity?: number;
 }
+
+/** Filters sent only when set, so older searches keep their exact arguments. */
+const OPTIONAL = ['formats', 'tags', 'excludeTags', 'yearFrom', 'yearTo', 'minEpisodes', 'maxEpisodes', 'maxPopularity'] as const;
 
 export function searchInvokeArgs(params: SearchArgsInput): Record<string, unknown> {
   return {
@@ -34,5 +50,8 @@ export function searchInvokeArgs(params: SearchArgsInput): Record<string, unknow
     season: params.season || null,
     studio: params.studio?.trim() || null,
     ...(params.hideAdult === undefined ? {} : { hideAdult: params.hideAdult }),
+    ...Object.fromEntries(
+      OPTIONAL.map((key) => [key, params[key]]).filter(([, value]) => (Array.isArray(value) ? value.length > 0 : value !== undefined))
+    ),
   };
 }

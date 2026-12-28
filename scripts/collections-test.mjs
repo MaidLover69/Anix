@@ -57,6 +57,23 @@ assert.deepEqual(fromDiscover, {
 });
 assert.equal(searchInvokeArgs({}).studio, null, 'no studio sends null, as the other filters do');
 
+// ---- 1b. The 1.5.2 filters ------------------------------------------------------------------
+
+const wide = ruleFromSearch(new URLSearchParams('format=TV&format=OVA&tag=Isekai&xtag=Isekai&xtag=School&yfrom=2010&yto=2019&epmin=1&epmax=13&page=2'));
+assert.deepEqual(searchInvokeArgs(searchFromRule(wide)), {
+  ...searchInvokeArgs({}),
+  formats: ['TV', 'OVA'],
+  tags: ['Isekai'],
+  excludeTags: ['School'],
+  yearFrom: 2010,
+  yearTo: 2019,
+  minEpisodes: 1,
+  maxEpisodes: 13,
+});
+assert.equal(searchFromRule('yfrom=abc&epmin=-1&format=tv').yearFrom, undefined);
+assert.equal(searchFromRule('format=tv').format, undefined, 'a format that cannot be one is dropped');
+assert.deepEqual(searchInvokeArgs({ tags: [] }), searchInvokeArgs({}), 'an empty list is no filter');
+
 // ---- 2. Franchise-order collections ----------------------------------------------------------
 
 assert.equal(ruleForFranchise(154587), 'franchise=154587');

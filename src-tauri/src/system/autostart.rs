@@ -27,7 +27,7 @@ pub fn exec_target(appimage: Option<std::ffi::OsString>, current_exe: Option<Pat
 
 /// The running program's target, from the environment.
 pub fn current_exec_target() -> Option<PathBuf> {
-    exec_target(std::env::var_os("APPIMAGE"), std::env::current_exe().ok())
+    exec_target(super::own_appimage(), std::env::current_exe().ok())
 }
 
 /// One argument of an `Exec` key, quoted as the Desktop Entry Specification asks: arguments

@@ -297,17 +297,17 @@ async fn the_update_is_downloaded_next_to_the_appimage_and_checked_before_it_rep
 
     // A file that does not match the manifest never replaces the AppImage.
     let tampered = AppImageAsset { sha256: HASH_OF_NEW.to_string(), ..good.clone() };
-    let error = download_and_install(&client(), &tampered, &install.target(), |_| {}).await.unwrap_err();
+    let error = download_and_install(&tampered, &install.target(), |_| {}).await.unwrap_err();
     assert!(error.contains("checksum"), "{}", error);
     assert_eq!(std::fs::read(install.target()).unwrap(), b"old version");
     assert_eq!(install.names(), vec!["Anix.AppImage"]);
 
     let missing = AppImageAsset { url: site.url("/gone.AppImage"), ..good.clone() };
-    assert!(download_and_install(&client(), &missing, &install.target(), |_| {}).await.unwrap_err().contains("HTTP 404"));
+    assert!(download_and_install(&missing, &install.target(), |_| {}).await.unwrap_err().contains("HTTP 404"));
     assert_eq!(install.names(), vec!["Anix.AppImage"]);
 
     let mut seen = Vec::new();
-    download_and_install(&client(), &good, &install.target(), |f| seen.push(f)).await.unwrap();
+    download_and_install(&good, &install.target(), |f| seen.push(f)).await.unwrap();
     assert_eq!(std::fs::read(install.target()).unwrap(), b"new version");
     assert_eq!(std::fs::read(backup_path(&install.target())).unwrap(), b"old version");
     assert_eq!(seen.last().copied(), Some(1.0));
@@ -456,4 +456,27 @@ fn a_classic_install_may_switch_builds_only_at_the_same_version() {
     .unwrap();
     assert_eq!(bad.appimage_modern.as_ref().unwrap().min_glibc, None);
     assert!(!offers_build_switch(&bad, "1.4.0", true, false, Some("2.41")));
+}
+
+#[test]
+fn an_appimage_that_only_started_anix_is_not_taken_for_anix() {
+    use anix_lib::system::appimage_of;
+    let run = |exe: &str| appimage_of(Some("/apps/X.AppImage".into()), Some("/tmp/.mount_X".into()), Some(exe.into()));
+    assert_eq!(run("/tmp/.mount_X/usr/bin/anix"), Some("/apps/X.AppImage".into()));
+    assert_eq!(run("/usr/bin/anix"), None, "a package started from another app's AppImage");
+    assert_eq!(appimage_of(None, None, Some("/usr/bin/anix".into())), None);
+}
+
+/// Installs the live release over a dummy file, about 160 MB:
+/// `cargo test --test update_check_tests -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_live_update_installs() {
+    let info = fetch_update_info(&client(), SITE_URL).await.unwrap().unwrap();
+    let asset = info.appimage.unwrap();
+    let install = Install::new("live");
+    let started = std::time::Instant::now();
+    download_and_install(&asset, &install.target(), |_| {}).await.unwrap();
+    println!("{} installed in {:?}", info.version, started.elapsed());
+    assert_eq!(anix_lib::clients::update::sha256_file(&install.target()).unwrap(), asset.sha256);
 }

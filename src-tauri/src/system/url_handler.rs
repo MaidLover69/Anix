@@ -92,7 +92,7 @@ pub fn register(data_home: &Path, appimage: &Path) -> io::Result<bool> {
 /// the file, asks the desktop to pick it up (`update-desktop-database`, `xdg-mime default`),
 /// best effort and on a thread of its own, since both are optional host tools.
 pub fn register_for_appimage() {
-    let Some(appimage) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()).map(PathBuf::from) else {
+    let Some(appimage) = super::own_appimage().map(PathBuf::from) else {
         return;
     };
     if let Some(why) = crate::profile::refusal(crate::profile::active().as_deref()) {

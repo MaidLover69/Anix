@@ -2063,7 +2063,7 @@
   "updateDialog.restartNow": "Jetzt neu starten",
   "updateDialog.switchTitle": "Anix {version} für neuere Systeme",
   "updateDialog.switchHint": "Dein System kann den Build dieser Version auf neuerer Basis mit neuerer Web-Engine nutzen. Die Installation wechselt den Build; deine Daten bleiben unverändert.",
-  "updateDialog.packageHint": "Aktualisiere Anix mit deiner Paketverwaltung (zum Beispiel dnf, apt oder pacman) oder lade das neue Paket von der Download-Seite.",
+  "updateDialog.packageHint": "Lade das neue Paket von der Download-Seite herunter und installiere es über diese Version.",
   "updateDialog.flatpakHint": "Lade die neue .flatpak-Datei von der Download-Seite herunter und öffne sie, um zu aktualisieren.",
   "updateDialog.title": "Anix {version} ist verfügbar",
   "useAccounts.connectFailed": "Verbindung mit {service} fehlgeschlagen",

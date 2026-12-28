@@ -450,9 +450,9 @@ pub fn roll_back(app_dir: &Path, current: &str, target: &Path) -> Result<Rollbac
 }
 
 /// Downloads `asset` next to `target` and installs it with [`install_verified`]. `progress`
-/// hears the fraction done. Returns the backup of the previous version.
+/// hears the fraction done. Returns the backup of the previous version. Uses the client without a
+/// total time limit: at 30 s, only a line faster than 40 Mbit/s would ever finish.
 pub async fn download_and_install(
-    client: &Client,
     asset: &AppImageAsset,
     target: &Path,
     mut progress: impl FnMut(f64),
@@ -463,7 +463,8 @@ pub async fn download_and_install(
     let partial = target.with_file_name(name);
 
     let result = async {
-        let mut res = client
+        let mut res = super::http::try_download_client()
+            .map_err(|e| e.to_string())?
             .get(&asset.url)
             .header("User-Agent", APP_USER_AGENT)
             .send()

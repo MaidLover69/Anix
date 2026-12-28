@@ -156,6 +156,9 @@ export const UpdateDialog: React.FC = () => {
         {canInstall && install.step === 'idle' && (
           <p className="text-xs text-text-muted">{t('updateDialog.installHint')}</p>
         )}
+        {!canInstall && support?.kind === 'appimage' && support.reason && (
+          <p className="break-words text-xs text-text-muted select-text">{support.reason}</p>
+        )}
         {!canInstall && support?.kind === 'package' && (
           <p className="text-xs text-text-muted">{t('updateDialog.packageHint')}</p>
         )}

@@ -175,6 +175,23 @@ pub fn is_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").exists()
 }
 
+/// The AppImage file this copy of Anix runs from. `$APPIMAGE` alone is not enough: a package
+/// started from inside another AppImage (a terminal, an editor) inherits that app's value.
+pub fn own_appimage() -> Option<std::ffi::OsString> {
+    appimage_of(std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"), std::env::current_exe().ok())
+}
+
+pub fn appimage_of(
+    appimage: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+    exe: Option<std::path::PathBuf>,
+) -> Option<std::ffi::OsString> {
+    let appimage = appimage.filter(|p| !p.is_empty())?;
+    let (Some(appdir), Some(exe)) = (appdir.filter(|d| !d.is_empty()), exe) else { return Some(appimage) };
+    let appdir = std::path::PathBuf::from(appdir);
+    exe.starts_with(appdir.canonicalize().unwrap_or(appdir)).then_some(appimage)
+}
+
 /// With a profile the login-session hooks stay untouched: the log line, and the notice text when
 /// the settings asked for one of them. `None` without a profile.
 pub fn profile_gate(profile: Option<&std::path::Path>, settings: &SystemSettings) -> Option<(String, Option<String>)> {

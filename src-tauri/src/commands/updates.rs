@@ -33,7 +33,7 @@ pub struct UpdateInstallSupport {
 pub fn install_kind() -> &'static str {
     if crate::system::is_flatpak() {
         "flatpak"
-    } else if std::env::var_os("APPIMAGE").is_some_and(|p| !p.is_empty()) {
+    } else if crate::system::own_appimage().is_some() {
         "appimage"
     } else {
         "package"
@@ -41,7 +41,7 @@ pub fn install_kind() -> &'static str {
 }
 
 fn running_appimage() -> Result<std::path::PathBuf, String> {
-    update::appimage_target(std::env::var_os("APPIMAGE").as_deref(), unsafe { libc::geteuid() })
+    update::appimage_target(crate::system::own_appimage().as_deref(), unsafe { libc::geteuid() })
 }
 
 #[tauri::command]
@@ -73,7 +73,7 @@ pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Resul
         .appimage
         .ok_or("This release has no AppImage for the in-app updater. Use the download page instead.")?;
     let mut last = 0.0;
-    let backup = update::download_and_install(&state.client, &asset, &target, |fraction| {
+    let backup = update::download_and_install(&asset, &target, |fraction| {
         if fraction - last >= 0.01 || fraction >= 1.0 {
             last = fraction;
             let _ = app.emit(UPDATE_PROGRESS_EVENT, fraction);

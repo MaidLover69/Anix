@@ -1984,7 +1984,7 @@
   "updateDialog.restartNow": "今すぐ再起動",
   "updateDialog.switchTitle": "新しいシステム向けの Anix {version}",
   "updateDialog.switchHint": "お使いのシステムでは、より新しい基盤（新しいウェブエンジン）でビルドされたこのバージョンを使えます。インストールするとビルドが切り替わります。データはそのまま残ります。",
-  "updateDialog.packageHint": "パッケージマネージャー（dnf、apt、pacman など）で Anix を更新するか、ダウンロードページから新しいパッケージを入手してください。",
+  "updateDialog.packageHint": "ダウンロードページから新しいパッケージを入手し、今のものに上書きインストールしてください。",
   "updateDialog.flatpakHint": "ダウンロードページから新しい .flatpak ファイルをダウンロードし、開いて更新してください。",
   "updateDialog.title": "Anix {version} が利用可能です",
   "useAccounts.connectFailed": "{service} と連携できませんでした",

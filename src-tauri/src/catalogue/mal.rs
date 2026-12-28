@@ -84,6 +84,12 @@ pub async fn search(client: &Client, base: &str, client_id: &str, q: &SearchQuer
     if !q.hide_adult {
         params.push(("nsfw", "true".to_string()));
     }
+    // MAL has a listing per season; its rankings could only be cut down to a few of one.
+    if let (None, Some(year), Some(wanted)) = (q.text(), q.year, q.season.as_deref()) {
+        if matches!(q.sort(), "POPULARITY_DESC" | "SCORE_DESC" | "TITLE_ROMAJI") {
+            return season_page(client, base, client_id, q, year, &wanted.to_ascii_lowercase()).await;
+        }
+    }
     let json = match q.text() {
         Some(text) => {
             params.push(("q", text.to_string()));
@@ -99,6 +105,35 @@ pub async fn search(client: &Client, base: &str, client_id: &str, q: &SearchQuer
         }
     };
     model::kept(LABEL, q, parse_list(&json))
+}
+
+/// One page of a season, filtered and sorted here: the listing also holds shows carried over from
+/// earlier seasons and cannot be narrowed by MAL.
+// shortcut: one request of MAL's largest page (500); no season has that many yet.
+async fn season_page(
+    client: &Client,
+    base: &str,
+    client_id: &str,
+    q: &SearchQuery,
+    year: i32,
+    season: &str,
+) -> Result<Vec<Found>, AppError> {
+    let mut params = vec![("fields", FIELDS.to_string()), ("limit", "500".to_string())];
+    if !q.hide_adult {
+        params.push(("nsfw", "true".to_string()));
+    }
+    let json = get(client, base, client_id, &format!("/anime/season/{}/{}", year, season), &params).await?;
+    let mut list = parse_list(&json);
+    list.retain(|f| q.keeps(&f.media));
+    let title = |f: &Found| f.media.title.romaji.as_deref().unwrap_or("").to_lowercase();
+    match q.sort() {
+        "SCORE_DESC" => list.sort_by_key(|f| std::cmp::Reverse(f.media.average_score)),
+        "TITLE_ROMAJI" => list.sort_by_cached_key(title),
+        _ => list.sort_by_key(|f| std::cmp::Reverse(f.media.popularity)),
+    }
+    list.drain(..list.len().min(q.offset() as usize));
+    list.truncate(q.per_page.max(1) as usize);
+    Ok(list)
 }
 
 pub async fn details(client: &Client, base: &str, client_id: &str, mal_id: i64) -> Result<Found, AppError> {

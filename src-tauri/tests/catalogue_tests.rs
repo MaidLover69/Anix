@@ -1493,3 +1493,47 @@ async fn studio_search_with_a_studio_shikimori_lacks_is_empty_not_unavailable() 
     assert!(served.value.is_empty());
     assert_eq!(served.source, Source::Shikimori);
 }
+
+#[tokio::test]
+async fn a_season_without_anilist_comes_from_myanimelists_season_listing() {
+    let node = |id: i64, title: &str, season: &str, users: i64, mean: f64, kind: &str| {
+        json!({ "node": { "id": id, "title": title, "media_type": kind, "num_list_users": users, "mean": mean,
+                          "start_season": { "year": 2024, "season": season } } })
+    };
+    // The listing also holds a show carried over from the season before.
+    let listing = json!({ "data": [
+        node(1, "Carried Over", "winter", 900, 9.0, "tv"),
+        node(52991, "Beta", "spring", 500, 7.0, "tv"),
+        node(59978, "Alpha", "spring", 100, 8.0, "movie"),
+    ] })
+    .to_string();
+    let server = serve(move |method, url, body| match (method, url) {
+        ("POST", "/anilist") => (403, fixture("anilist_disabled.json")),
+        ("GET", u) if u.starts_with("/mal/anime/season/2024/spring?") => (200, listing.clone()),
+        ("POST", "/arm/ids") => (200, arm_route(body)),
+        _ => down(500),
+    });
+    let catalogue = catalogue(&server, CatalogueSource::Auto).await;
+    let season = |sort: &str, format: Option<&str>, page: i32, per_page: i32| SearchQuery {
+        year: Some(2024),
+        season: Some("SPRING".into()),
+        sort: Some(sort.into()),
+        format: format.map(Into::into),
+        page,
+        per_page,
+        hide_adult: true,
+        ..Default::default()
+    };
+    async fn titles(catalogue: &Catalogue, q: SearchQuery) -> Vec<String> {
+        let served = catalogue.search(&q).await.unwrap();
+        assert_eq!(served.source, Source::Mal);
+        served.value.into_iter().map(|m| m.title.romaji.unwrap()).collect()
+    }
+
+    assert_eq!(titles(&catalogue, season("POPULARITY_DESC", None, 1, 10)).await, ["Beta", "Alpha"]);
+    assert_eq!(titles(&catalogue, season("SCORE_DESC", None, 1, 10)).await, ["Alpha", "Beta"]);
+    assert_eq!(titles(&catalogue, season("TITLE_ROMAJI", None, 1, 10)).await, ["Alpha", "Beta"]);
+    assert_eq!(titles(&catalogue, season("POPULARITY_DESC", None, 2, 1)).await, ["Alpha"]);
+    assert_eq!(titles(&catalogue, season("POPULARITY_DESC", Some("MOVIE"), 1, 10)).await, ["Alpha"]);
+    assert!(titles(&catalogue, season("POPULARITY_DESC", Some("OVA"), 1, 10)).await.is_empty());
+}

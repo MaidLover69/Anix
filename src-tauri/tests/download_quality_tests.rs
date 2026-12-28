@@ -234,7 +234,7 @@ async fn an_unstated_hls_height_is_read_from_its_master_playlist() {
     let base = serve().await;
     let a = fake("a", &base, &[("hard.mp4", "720p", HARD), ("master.m3u8", "auto", SOFT)], 0);
     let found = manager(&[a], "hard")
-        .get_sources_for_download(1, None, 3.0, "sub", None, None, &[], "1080p")
+        .get_sources_for_download(&AnimeQuery::new(1, None, None), 3.0, "sub", None, &[], "1080p")
         .await
         .expect("a source");
     assert!(found.streams[0].url.ends_with("/master.m3u8"));
@@ -252,7 +252,7 @@ async fn watching_still_puts_the_preferred_kind_first_and_best_means_highest() {
     assert!(found.streams[0].url.ends_with("/hard.mp4"));
 
     let b = fake("b", &base, &streams, 0);
-    let found = manager(&[b], "hard").get_sources_for_download(1, None, 3.0, "sub", None, None, &[], "best").await.expect("a source");
+    let found = manager(&[b], "hard").get_sources_for_download(&AnimeQuery::new(1, None, None), 3.0, "sub", None, &[], "best").await.expect("a source");
     assert!(found.streams[0].url.ends_with("/hard1080.mp4"));
 }
 
@@ -308,7 +308,7 @@ async fn a_plugin_waits_for_the_server_with_the_wanted_height_only_for_downloads
     let manager = ProviderManager::with_source_offline(Arc::new(move || reg.providers()))
         .with_variant_preference_source(Arc::new(|| "hard".to_string()));
 
-    let found = manager.get_sources_for_download(9, None, 1.0, "sub", Some("Show".into()), None, &[], "1080p").await.expect("a source");
+    let found = manager.get_sources_for_download(&AnimeQuery::new(9, None, Some("Show")), 1.0, "sub", None, &[], "1080p").await.expect("a source");
     assert!(found.streams[0].url.ends_with("/1080.mp4"), "{:?}", found.streams);
     let found = manager.get_sources_for_episode(9, None, 1.0, "sub", Some("Show".into()), None).await.expect("a source");
     assert!(found.streams[0].url.ends_with("/720.mp4"), "{:?}", found.streams);

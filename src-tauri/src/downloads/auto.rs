@@ -9,7 +9,7 @@ use once_cell::sync::Lazy;
 use sqlx::SqlitePool;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -22,8 +22,9 @@ pub fn is_auto(id: &str) -> bool {
 // --- streaming comes first ------------------------------------------------------------------
 
 static STREAM_LOADING: AtomicBool = AtomicBool::new(false);
-/// Counts the reports, so a release that a newer report overtook does nothing.
-static REPORTS: AtomicU64 = AtomicU64::new(0);
+/// Counts the reports, so a release that a newer report overtook does nothing. The flag is only
+/// written while this is locked.
+static REPORTS: Mutex<u64> = Mutex::new(0);
 /// Autoplay opens the next episode right after one is loaded: no short burst in between.
 const SETTLE: Duration = Duration::from_secs(5);
 static SETTLE_FOR_TESTS: Mutex<Option<Duration>> = Mutex::new(None);
@@ -46,9 +47,15 @@ pub(super) fn pausing(id: &str) -> bool {
 /// Whether an online episode is playing and not yet entirely loaded. While it is, running
 /// running downloads stop (keeping what they fetched) and none start. "Pause all" is separate.
 pub async fn set_stream_loading(pool: &SqlitePool, loading: bool) {
-    let report = REPORTS.fetch_add(1, Ordering::SeqCst) + 1;
+    let report = {
+        let mut reports = lock(&REPORTS);
+        *reports += 1;
+        if loading {
+            STREAM_LOADING.store(true, Ordering::SeqCst);
+        }
+        *reports
+    };
     if loading {
-        STREAM_LOADING.store(true, Ordering::SeqCst);
         let running: Vec<String> = lock(&ACTIVE).keys().cloned().collect();
         for id in running {
             pause(pool, &id).await;
@@ -58,10 +65,14 @@ pub async fn set_stream_loading(pool: &SqlitePool, loading: bool) {
     let delay = lock(&SETTLE_FOR_TESTS).unwrap_or(SETTLE);
     tokio::spawn(async move {
         tokio::time::sleep(delay).await;
-        if REPORTS.load(Ordering::SeqCst) == report {
+        {
+            let reports = lock(&REPORTS);
+            if *reports != report {
+                return;
+            }
             STREAM_LOADING.store(false, Ordering::SeqCst);
-            notify_queue();
         }
+        notify_queue();
     });
 }
 
@@ -120,8 +131,10 @@ fn has_room(dir: &Path, quality: &str, downloads: usize) -> bool {
 /// The check right before a start: whether the queue may claim an automatic row now.
 pub(super) async fn may_start(pool: &SqlitePool, dir: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static) -> bool {
     let Ok(rows) = db::get_all_downloads(pool).await else { return false };
+    // What runs now needs its room too.
+    let running = rows.iter().filter(|r| r.status == db::STATUS_DOWNLOADING).count();
     let Some(next) = rows.into_iter().find(|r| is_auto(&r.id) && r.status == db::STATUS_QUEUED) else { return true };
-    tokio::task::spawn_blocking(move || dir().is_none_or(|dir| has_room(&dir, &next.quality, 1)))
+    tokio::task::spawn_blocking(move || dir().is_none_or(|dir| has_room(&dir, &next.quality, running + 1)))
         .await
         .unwrap_or(false)
 }
@@ -189,7 +202,10 @@ pub async fn drop_auto(pool: &SqlitePool, dir: &Path, anilist_id: i64, episode_n
     for row in rows.into_iter().filter(|r| is_auto(&r.id) && r.status != db::STATUS_COMPLETED && episode_key(r) == wanted) {
         remember_deleted(&row);
         cancel_download(&row.id).await;
-        db::delete_download(pool, &row.id).await?;
+        // It may have finished since the list was read; a saved episode stays.
+        if !db::delete_unfinished_download(pool, &row.id).await? {
+            continue;
+        }
         let dir = dir.to_path_buf();
         let _ = tokio::task::spawn_blocking(move || super::remove_resume_files(&dir, &row)).await;
     }

@@ -77,16 +77,36 @@ fn a_folder_the_user_moved_away_from_is_judged_on_its_own() {
 fn a_flat_file_from_an_old_version_is_dropped() {
     let root = scratch("flat");
     fs::write(root.join("other.mkv"), b"v").unwrap();
-    assert_eq!(vanished_downloads(&[row("a", "COMPLETED", &root.join("A.mkv"))]), ["a"]);
+    let rows = [row("a", "COMPLETED", &root.join("A.mkv")), row("b", "COMPLETED", &root.join("other.mkv"))];
+    assert_eq!(vanished_downloads(&rows), ["a"]);
 }
 
 #[test]
 fn a_dangling_link_to_another_disk_keeps_the_row() {
     let root = scratch("link");
-    saved(&root, "B");
+    let b = saved(&root, "B");
     std::os::unix::fs::symlink(root.join("unplugged"), root.join("A")).unwrap();
     let a = root.join("A").join("Episode 01").join("A.mkv");
+    assert!(vanished_downloads(&[row("a", "COMPLETED", &a), row("b", "COMPLETED", &b)]).is_empty());
+}
+
+#[test]
+fn folders_made_on_a_mount_point_do_not_empty_the_list() {
+    let root = scratch("mount");
+    let a = saved(&root, "A");
+    fs::remove_dir_all(root.join("A")).unwrap();
+    fs::create_dir_all(root.join("A").join("Episode 01")).unwrap();
     assert!(vanished_downloads(&[row("a", "COMPLETED", &a)]).is_empty());
+}
+
+#[test]
+fn anix_own_folder_linked_to_an_absent_disk_keeps_every_row() {
+    let base = scratch("own-link");
+    let (mount, own) = (base.join("mount"), base.join("downloads"));
+    fs::create_dir_all(&mount).unwrap();
+    std::os::unix::fs::symlink(&mount, &own).unwrap();
+    let rows = [row("a", "COMPLETED", &own.join("A").join("Episode 01").join("A.mkv"))];
+    assert!(anix_lib::downloads::vanished_downloads_in(&rows, Some(&own)).is_empty());
 }
 
 #[test]

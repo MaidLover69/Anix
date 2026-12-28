@@ -1762,6 +1762,12 @@ pub async fn delete_download(pool: &SqlitePool, id: &str) -> Result<(), AppError
     Ok(())
 }
 
+/// [`delete_download`] that leaves a finished one; returns whether the row went.
+pub async fn delete_unfinished_download(pool: &SqlitePool, id: &str) -> Result<bool, AppError> {
+    let done = sqlx::query("DELETE FROM downloads WHERE id = ?1 AND status != 'COMPLETED'").bind(id).execute(pool).await?;
+    Ok(done.rows_affected() > 0)
+}
+
 pub async fn get_download_by_id(
     pool: &SqlitePool,
     id: &str,

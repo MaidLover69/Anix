@@ -52,7 +52,8 @@ export function useDiscoverResults(search: SearchArgsInput, { hideWatched, notIn
     enabled,
     placeholderData: keepPreviousData,
     // Kept while an anime is open, so Back finds the same list and scroll position.
-    staleTime: 10 * 60 * 1000,
+    // Never refetched while kept: that would read every loaded page again.
+    staleTime: Infinity,
     gcTime: 30 * 60 * 1000,
   });
 

@@ -2,7 +2,7 @@
 // Download ahead and delete after watching: which episodes, and when.
 //   node --experimental-strip-types scripts/download-ahead-test.mjs
 import assert from 'node:assert/strict';
-import { dueDeletions, episodesAhead, isEntirelyLoaded, mayDownloadAhead, watchedDownloads } from '../src/lib/downloadAhead.ts';
+import { dueDeletions, episodesAhead, holdsDownloads, isEntirelyLoaded, mayDownloadAhead, watchedDownloads } from '../src/lib/downloadAhead.ts';
 
 // K episodes after N, never more, never past what has aired.
 assert.deepEqual(episodesAhead(1, 3, 12), [2, 3, 4]);
@@ -43,4 +43,9 @@ assert.deepEqual(watchedDownloads(rows, { ...episode, localFile: '/home/me/own.m
 const marks = [{ id: 'a', episode: '1:2' }, { id: 'c', episode: '1:3' }];
 assert.deepEqual(dueDeletions(marks, '1:2'), ['c']);
 assert.deepEqual(dueDeletions(marks, null), ['a', 'c']);
+// Downloads wait only while an episode is being streamed and something still loads.
+const streaming = { open: true, local: false, loaded: false, idle: 0 };
+assert.equal(holdsDownloads(streaming), true);
+assert.equal(holdsDownloads({ ...streaming, idle: 1 }), false); // error screen, or the external player closed
+for (const off of [{ open: false }, { local: true }, { loaded: true }]) assert.equal(holdsDownloads({ ...streaming, ...off }), false);
 console.log('download-ahead-test: ok');

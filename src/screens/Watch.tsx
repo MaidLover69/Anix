@@ -22,7 +22,7 @@ import { noPluginsDetail, noPluginsTitle } from '../components/NoPluginsNotice';
 import { sameEpisode } from '../components/player/format';
 import { errorMessage, localizeError, rawErrorMessage } from '../components/ui/ErrorState';
 import { useAnimeDetails } from '../hooks/useAniList';
-import { useEpisodeSession } from '../hooks/useDownloadAhead';
+import { useEpisodeSession, useStreamIdle } from '../hooks/useDownloadAhead';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { previousPath } from '../hooks/useNavHistory';
 import { playerContainerClass } from '../lib/playerContainer';
@@ -971,6 +971,8 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
 
   let status: React.ReactNode = null;
   let playable = false;
+  // A screen that is not loading and not playing is an error: downloads stop waiting until a retry.
+  let loading = false;
   if (!details && detailsQuery.isError) {
     status = (
       <PlayerStatus
@@ -981,6 +983,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       />
     );
   } else if (!details || !settingsReady || !providers.settled || (episodeMissing && episodeCheckPending)) {
+    loading = true;
     status = <PlayerStatus kind="loading" cleared={cleared} title={t('common.loading')} medium={t('fun.poweringUp')} />;
   } else if (episodeMissing) {
     status = (
@@ -992,6 +995,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       />
     );
   } else if (localRequested && localQuery.isPending) {
+    loading = true;
     status = <PlayerStatus kind="loading" cleared={cleared} title={t('watch.openingLocalFile', { number: episodeNumber })} />;
   } else if (localRequested && localQuery.isError) {
     status = (
@@ -1033,6 +1037,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       />
     );
   } else if (!localRequested && (sourcesQuery.isFetching || sourcesQuery.isPending)) {
+    loading = true;
     status = (
       <PlayerStatus
         kind="loading" cleared={cleared}
@@ -1079,6 +1084,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       />
     );
   } else if (proxyQuery.isPending) {
+    loading = true;
     status = <PlayerStatus kind="loading" cleared={cleared} title={t('watch.preparingPlayback')} />;
   } else if (!proxyQuery.data) {
     status = (
@@ -1092,6 +1098,7 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
   } else {
     playable = true;
   }
+  useStreamIdle(!playable && !loading);
   // Once the episode plays (or another one is opened) a later loading screen is no end card.
   useEffect(() => {
     if (playable) setClearedKey(null);

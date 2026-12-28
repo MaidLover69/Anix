@@ -17,6 +17,11 @@ export function inputKeepsArrow(type: string, direction: Direction, suggests: bo
   return !(isVertical(direction) && SINGLE_LINE.has(type) && !suggests);
 }
 
+/** Whether a text field has a list to pick from: a datalist, or a combobox while its list is open. */
+export function opensList(datalist: boolean, role: string | null, expanded: string | null): boolean {
+  return datalist || (role === 'combobox' && expanded === 'true');
+}
+
 /**
  * Whether a slider in the player keeps the arrow going `direction`. The seek bar keeps Left / Right
  * (seek); the control bar's other sliders (volume) keep Up / Down, so Left / Right walk on along the

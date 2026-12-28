@@ -86,7 +86,7 @@ import { SleepChip, useSleepDue } from './SleepChip';
 import { sleepDue } from '../../lib/sleepTimer';
 import { defaultSubtitleIndex, SUBTITLES_OFF, useSubtitleTracks } from '../../hooks/useSubtitleTracks';
 import { useWatchProgress } from '../../hooks/useWatchProgress';
-import { useDownloadAhead } from '../../hooks/useDownloadAhead';
+import { useDownloadAhead, useStreamIdle } from '../../hooks/useDownloadAhead';
 import { useWatchParty } from '../../hooks/useWatchParty';
 import { usePlayerStore } from '../../stores/playerStore';
 import { t, type TKey } from '../../i18n';
@@ -564,7 +564,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     category,
   });
 
-  useDownloadAhead(videoRef, { anilistId, episodeNumber, category, local: provider === 'local' });
+  const finishDownloadAhead = useDownloadAhead(videoRef, { anilistId, episodeNumber, category, local: provider === 'local' });
+  // A failed stream, or an external player that was closed, loads nothing: downloads need not wait.
+  const [externalStopped, setExternalStopped] = useState(false);
+  useStreamIdle(engine.phase === 'error' || externalStopped);
 
   const [subtitleSettingsOpen, setSubtitleSettingsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -847,6 +850,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       startSeconds: here > 0 ? here : null,
     })
       .then(() => {
+        setExternalStopped(false);
         engine.pause();
         notify({ text: t('videoPlayer.openedIn', { player: externalPlayer === 'vlc' ? 'VLC' : 'mpv' }) });
       })
@@ -864,6 +868,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       queryClient.invalidateQueries({ queryKey: ['continueWatching'] });
       queryClient.invalidateQueries({ queryKey: ['homeData'] });
       queryClient.invalidateQueries({ queryKey: ['watchedEpisodes', anilistId] });
+      setExternalStopped(!payload.running);
+      if (payload.ended) finishDownloadAhead();
       if (payload.running) return;
       if (payload.ended) {
         notify({ text: t('videoPlayer.finishedInMpv', { number: episodeNumber }) });
@@ -881,7 +887,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       disposed = true;
       unlisten?.();
     };
-  }, [anilistId, episodeNumber, queryClient, notify]);
+  }, [anilistId, episodeNumber, queryClient, notify, finishDownloadAhead]);
+
+  // Playing here again loads the stream again.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const resumed = () => setExternalStopped(false);
+    video.addEventListener('play', resumed);
+    return () => video.removeEventListener('play', resumed);
+  }, [isMpv]);
 
   // Hidden to the tray: nobody can see or stop the video, so it pauses through the engine (both
   // engines; the backend also pauses mpv), so a late load or a rebuffer release can't restart

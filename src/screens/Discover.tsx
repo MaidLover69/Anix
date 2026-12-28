@@ -73,12 +73,15 @@ export const Discover: React.FC = () => {
   const [input, setInput] = useState(urlQuery);
   const debouncedInput = useDebouncedValue(input, SEARCH_DEBOUNCE_MS);
   const lastSyncedQuery = useRef(urlQuery);
+  // Through a ref: `update` changes with the URL, and a stale debounced text must not overwrite a committed one.
+  const updateRef = useRef(update);
+  updateRef.current = update;
   useEffect(() => {
     const trimmed = debouncedInput.trim();
     if (trimmed === lastSyncedQuery.current) return;
     lastSyncedQuery.current = trimmed;
-    update((params) => withParams(params, { q: trimmed }));
-  }, [debouncedInput, update]);
+    updateRef.current((params) => withParams(params, { q: trimmed }));
+  }, [debouncedInput]);
   // Back/forward or a reset changed the URL: bring the text box in line.
   useEffect(() => {
     if (urlQuery === lastSyncedQuery.current) return;
@@ -217,13 +220,18 @@ export const Discover: React.FC = () => {
         chips={chips}
         onRemove={(chip) => update((params) => removeChip(params, chip))}
         onClear={() => update((params) => chips.reduce(removeChip, params))}
+        onEmpty={() => toggleButton.current?.querySelector('button')?.focus()}
       />
 
       <div className="flex items-start gap-6">
         {wide && panelOpen && (
           <aside
             aria-label={t('discover.filters')}
-            onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && closeDocked()}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || e.defaultPrevented) return;
+              e.preventDefault(); // or TV mode would also go back
+              closeDocked();
+            }}
             className="ui-card sticky top-0 max-h-[calc(100vh-7rem)] w-72 flex-shrink-0 overflow-y-auto rounded-xl bg-bg-card p-4"
           >
             {panel}

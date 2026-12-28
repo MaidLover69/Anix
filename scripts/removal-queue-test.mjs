@@ -63,6 +63,21 @@ assert.equal(q2.has('x'), false);
   assert.deepEqual(log, ['second']);
 }
 
+// A removal stays listed (rows stay hidden) until its commit has finished.
+{
+  let listed = [];
+  let finish;
+  const q4 = createRemovalQueue((keys) => (listed = keys));
+  q4.schedule('batch', () => new Promise((resolve) => (finish = resolve)));
+  const done = q4.commitNow('batch');
+  assert.deepEqual(listed, ['batch']);
+  assert.equal(q4.cancel('batch'), false, 'too late to undo');
+  assert.equal(await q4.commitNow('batch'), false, 'not run twice');
+  finish();
+  await done;
+  assert.deepEqual(listed, []);
+}
+
 assert.ok(seen.length >= 6, 'listeners hear every change');
 assert.deepEqual(seen.at(-1), [], 'ends empty');
 console.log('removal-queue-test ok');

@@ -7,8 +7,8 @@
 }
 
 .recap-pill {
-  width: 7rem;
-  height: 3rem;
+  width: 8rem;
+  height: 3.5rem;
   border-radius: 999px;
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.45), transparent 45%, rgb(0 0 0 / 0.25)),
@@ -24,4 +24,101 @@
 /* Outranks the outlines Manga and Comic give every card. */
 :root [data-pill] .recap-card.ui-card {
   border-top: 4px solid var(--recap-pill);
+}
+
+/* A story card: white on a dark, blurred cover, the same in every theme. */
+:root [data-pill] .recap-story.ui-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #101014;
+  color: #fff;
+}
+.recap-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.recap-backdrop > .recap-cover {
+  position: absolute;
+  inset: -12%;
+  filter: blur(22px);
+}
+.recap-backdrop::before,
+.recap-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.recap-backdrop::before {
+  background: rgb(8 8 12 / 0.74);
+}
+.recap-backdrop::after {
+  background: linear-gradient(180deg, var(--recap-pill), transparent 70%);
+  opacity: 0.28;
+}
+
+/* The story's progress: one part per card. The running part's end turns the card. */
+.recap-part {
+  height: 4px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(var(--ink) / 0.16);
+}
+.recap-part > i {
+  display: block;
+  height: 100%;
+  background: var(--recap-pill);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+[dir='rtl'] .recap-part > i {
+  transform-origin: right;
+}
+.recap-part > i[data-state='full'] {
+  transform: none;
+}
+.recap-part > i[data-state='running'] {
+  animation: recap-fill 6.5s linear forwards;
+}
+
+.recap-month {
+  background: rgb(255 255 255 / 0.35);
+}
+.recap-month[data-top='true'] {
+  background: var(--recap-pill);
+}
+
+/* Movement, only when the viewer allows it (`data-moving`, see lib/motion.ts). */
+[data-moving='true'] .recap-backdrop > .recap-cover {
+  animation: recap-drift 9s ease-out both;
+}
+[data-moving='true'] .recap-pop {
+  animation: recap-pop 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+[data-moving='true'] .recap-line {
+  animation: recap-rise 0.45s 0.9s ease-out both;
+}
+[data-moving='true'] .recap-month {
+  transform-origin: bottom;
+  animation: recap-grow 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes recap-fill {
+  to { transform: none; }
+}
+@keyframes recap-drift {
+  from { transform: scale(1); }
+  to { transform: scale(1.14) translateX(2%); }
+}
+@keyframes recap-pop {
+  from { transform: scale(0.8); opacity: 0; }
+}
+@keyframes recap-rise {
+  from { transform: translateY(8px); opacity: 0; }
+}
+@keyframes recap-grow {
+  from { transform: scaleY(0); }
 }

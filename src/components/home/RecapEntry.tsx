@@ -52,12 +52,9 @@ export const RecapHomeCard: React.FC = () => {
   return (
     <section aria-labelledby="recap-card-title" className="flex items-center gap-4 rounded-xl ui-card bg-bg-card p-4">
       <Sparkles aria-hidden="true" className="h-6 w-6 flex-shrink-0 text-accent-400" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <h2 id="recap-card-title" className="text-sm font-semibold text-text-primary">
-          {t('recap.homeTitle', { year })}
-        </h2>
-        <p className="text-xs text-text-muted">{t('recap.homeHint')}</p>
-      </div>
+      <h2 id="recap-card-title" className="min-w-0 flex-1 text-sm font-semibold text-text-primary">
+        {t('recap.homeTitle', { year })}
+      </h2>
       <Link to="/recap" className={LINK_CLASS}>
         {t('recap.open')}
       </Link>

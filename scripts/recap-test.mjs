@@ -71,6 +71,32 @@ assert.equal(recap.latest.nightMinutes, 23 * 60 + 30);
 assert.equal(recap.subShare, 75);
 assert.equal(R.buildRecap(events, 2026).genres.length, 0);
 
+// Months, habits and the viewer type.
+assert.deepEqual(recap.months, [0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+assert.equal(recap.activeDays, 3);
+assert.equal(recap.nightShare, 40, '23:30 and 04:30 of five');
+assert.equal(recap.weekendShare, 60, '1 March 2026 is a Sunday');
+assert.deepEqual([nothing.nightShare, nothing.weekendShare, nothing.activeDays], [0, 0, 0]);
+const viewer = (more) => R.viewerType({ ...nothing, episodes: 100, series: 10, activeDays: 50, top: [{ count: 20 }], ...more });
+assert.equal(R.viewerType(recap), 'loyal', 'three of five');
+assert.equal(viewer({}), 'free');
+assert.equal(viewer({ top: [{ count: 60 }] }), 'loyal');
+assert.equal(viewer({ nightShare: 40 }), 'owl');
+assert.equal(viewer({ weekendShare: 65 }), 'weekend');
+assert.equal(viewer({ activeDays: 20 }), 'binger');
+assert.equal(viewer({ series: 25 }), 'explorer');
+assert.equal(viewer({ longestStreak: 10 }), 'steady');
+// The guess needs three named shows and one clear winner; the order is stable and keeps every show.
+const top = [[1, 9], [2, 5], [3, 4], [4, 1], [5, 1]].map(([id, count]) => ({ id, count, title: `Show ${id}`, cover: null }));
+assert.equal(L.canGuess({ top }), true);
+assert.equal(L.canGuess({ top: top.slice(0, 2) }), false);
+assert.equal(L.canGuess({ top: [{ ...top[1], id: 9 }, ...top.slice(1)] }), false, 'a tie has no right answer');
+assert.deepEqual(L.mixedTop({ top }, 7).map((s) => s.id), L.mixedTop({ top }, 7).map((s) => s.id));
+assert.deepEqual(L.mixedTop({ top }, 7).map((s) => s.id).sort(), [1, 2, 3, 4]);
+assert.ok(Array.from({ length: 20 }, (_, i) => L.mixedTop({ top }, i)[0].id).some((id) => id !== 1), 'the winner is not always first');
+assert.equal(top[0].id, 1, 'the order of the numbers is untouched');
+for (const [i, type] of R.VIEWER_TYPES.entries()) assert.equal(L.pickLine('red', 'type', i, 0), `recap.red.${type}`);
+
 // A day watched across UTC midnight is one episode; a rewatch the next evening is another.
 assert.equal(R.buildRecap([ev(1, 1, at(2026, 5, 1, 0, 50)), ev(1, 1, at(2026, 5, 1, 1, 10))], 2026).episodes, 1);
 assert.equal(R.buildRecap([ev(1, 1, at(2026, 5, 1, 20)), ev(1, 1, at(2026, 5, 2, 20))], 2026).episodes, 2);

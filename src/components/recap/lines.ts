@@ -5,15 +5,18 @@
  */
 import type { TKey } from '../../i18n';
 import type { MemeImageName } from '../../lib/memeCatalogue';
+import type { Recap, RecapSeries } from '../../lib/recap';
 
 export type Pill = 'blue' | 'red';
-export const CARDS = ['episodes', 'hours', 'series', 'finished', 'genre', 'streak', 'busiest', 'night', 'summary'] as const;
+export const CARDS = ['episodes', 'hours', 'month', 'series', 'finished', 'guess', 'genre', 'streak', 'busiest', 'night', 'type', 'summary'] as const;
 export type CardId = (typeof CARDS)[number];
 
 /** `[below, keys]`: the first row whose bound is above the card's number wins. */
 type Buckets = readonly (readonly [number, readonly TKey[]])[];
 
 const any = (key: TKey): Buckets => [[Infinity, [key]]];
+/** One line per viewer type; the card's number is its place in `VIEWER_TYPES`. */
+const perType = (...keys: TKey[]): Buckets => keys.map((key, i) => [i + 1, [key]] as const);
 
 export const LINES: Record<Pill, Record<CardId, Buckets>> = {
   blue: {
@@ -26,6 +29,10 @@ export const LINES: Record<Pill, Record<CardId, Buckets>> = {
     busiest: any('recap.blue.busiest'),
     // Minutes since 05:00: 22:00.
     night: [[17 * 60, ['recap.blue.nightEarly']], [Infinity, ['recap.blue.night']]],
+    month: any('recap.blue.month'),
+    // 1 when the guess was right.
+    guess: [[1, ['recap.blue.guessWrong']], [Infinity, ['recap.blue.guessRight']]],
+    type: perType('recap.blue.owl', 'recap.blue.binger', 'recap.blue.weekend', 'recap.blue.loyal', 'recap.blue.explorer', 'recap.blue.steady', 'recap.blue.free'),
     summary: any('recap.blue.summary'),
   },
   red: {
@@ -77,6 +84,9 @@ export const LINES: Record<Pill, Record<CardId, Buckets>> = {
       [22 * 60, ['recap.red.nightPast']],
       [Infinity, ['recap.red.nightDawn']],
     ],
+    month: any('recap.red.month'),
+    guess: [[1, ['recap.red.guessWrong']], [Infinity, ['recap.red.guessRight']]],
+    type: perType('recap.red.owl', 'recap.red.binger', 'recap.red.weekend', 'recap.red.loyal', 'recap.red.explorer', 'recap.red.steady', 'recap.red.free'),
     summary: any('recap.red.summary'),
   },
 };
@@ -96,8 +106,18 @@ export function pickLine(pill: Pill, card: CardId, value: number, seed: number):
   return keys[hash(`${seed}:${card}`) % keys.length];
 }
 
-/** The red cards' pictures, from the meme pack. Decorative. */
-export const RED_ART: Record<CardId, MemeImageName> = {
+/** The most watched series in an order that gives nothing away, the same for one user and year. */
+export function mixedTop(recap: Recap, seed: number): RecapSeries[] {
+  return recap.top.slice(0, 4).sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`));
+}
+
+/** Whether "which one did you watch the most?" has choices and one right answer. */
+export function canGuess({ top }: Recap): boolean {
+  return top.length >= 3 && top[0].count > top[1].count && top.slice(0, 4).every((s) => s.title);
+}
+
+/** The red cards' pictures, from the meme pack. Decorative; the other cards have a picture of their own. */
+export const RED_ART: Partial<Record<CardId, MemeImageName>> = {
   episodes: 'vegeta-over-9000',
   hours: 'surprised-pikachu',
   series: 'zoro-lost',
@@ -106,5 +126,6 @@ export const RED_ART: Record<CardId, MemeImageName> = {
   streak: 'jojo-to-be-continued',
   busiest: 'saber-eating',
   night: 'anya-heh',
+  type: 'frieza-final-form',
   summary: 'light-just-as-planned',
 };

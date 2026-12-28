@@ -61,7 +61,7 @@ export async function drawRecapPicture(p: RecapPicture): Promise<string> {
   context.fillRect(0, 0, WIDTH, 18);
 
   const inner = WIDTH - 2 * MARGIN;
-  text(p.title, MARGIN, 140, 76, p.colors.text, inner, 700);
+  text(p.title, MARGIN, 140, 76, p.colors.text, inner, 700, 44);
 
   const cell = (inner - 24) / 2;
   p.stats.forEach(([value, label], i) => {

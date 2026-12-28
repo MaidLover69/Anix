@@ -9,7 +9,9 @@ A yearly recap, a simpler Library, a better search, past seasons in the Schedule
 ### What's new and changed
 
 **Your year in anime**
-- New: a recap of what you watched, from 20 December to 15 January. The blue pill is the friendly one. The red pill judges you.
+- New: a recap of what you watched, from 20 December to 15 January. Press Play recap and pick a pill: blue is friendly, red judges you.
+- It plays by itself like a story, with a pause button. Guess which series you watched the most, see your biggest month and find out what type of viewer you are.
+- At the end, take the other pill to see it again with the other comments.
 - Save it as a picture to share. It is made on your computer, and nothing is sent anywhere.
 - Find it on Home (with Playful touches on) or in Library › History. Episodes you only marked as watched by hand are not counted.
 

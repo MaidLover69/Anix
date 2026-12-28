@@ -50,6 +50,29 @@ export interface Recap {
   latest: { at: number; nightMinutes: number } | null;
   /** Percent of the episodes with a known language that were subbed. */
   subShare: number | null;
+  /** Episodes per month, January first. */
+  months: number[];
+  /** Days with at least one episode. */
+  activeDays: number;
+  /** Percent of the episodes watched from 22:00 until the night ends. */
+  nightShare: number;
+  /** Percent of the episodes watched on a Saturday or Sunday. */
+  weekendShare: number;
+}
+
+/** In the order the recap's lines are listed. */
+export const VIEWER_TYPES = ['owl', 'binger', 'weekend', 'loyal', 'explorer', 'steady', 'free'] as const;
+export type ViewerType = (typeof VIEWER_TYPES)[number];
+
+/** What kind of viewer the numbers describe: the most telling habit first. */
+export function viewerType(r: Recap): ViewerType {
+  if (r.top[0] && r.top[0].count / r.episodes >= 0.6) return 'loyal';
+  if (r.nightShare >= 40) return 'owl';
+  if (r.weekendShare >= 65) return 'weekend';
+  if (r.episodes / r.activeDays >= 5) return 'binger';
+  if (r.series >= 8 && r.episodes / r.series <= 4) return 'explorer';
+  if (r.longestStreak >= 10) return 'steady';
+  return 'free';
 }
 
 /** Fewer watched episodes than this and there is no recap to show. */
@@ -57,6 +80,8 @@ export const MIN_EPISODES = 5;
 const FALLBACK_EPISODE_MINUTES = 24;
 /** A night runs until this hour. */
 const NIGHT_END_HOUR = 5;
+/** Late evening, in minutes since the night's end: 22:00. */
+const LATE_MINUTES = (22 - NIGHT_END_HOUR) * 60;
 /** Two events of one episode this close are one watch (the day in the database is UTC). */
 const SAME_WATCH_MS = 6 * 60 * 60 * 1000;
 
@@ -108,6 +133,9 @@ export function buildRecap(all: readonly RecapEvent[], year: number, list?: read
   let latest: Recap['latest'] = null;
   const series = new Map<number, RecapSeries>();
   const days = new Map<number, { at: number; count: number }>();
+  const months = new Array<number>(12).fill(0);
+  let late = 0;
+  let weekend = 0;
   for (const e of events) {
     minutes += e.duration_ms > 1000 ? e.duration_ms / 60000 : (entries.get(e.anilist_id)?.duration ?? FALLBACK_EPISODE_MINUTES);
     const category = e.category?.toLowerCase();
@@ -128,6 +156,9 @@ export function buildRecap(all: readonly RecapEvent[], year: number, list?: read
     days.set(day, { at, count: (days.get(day)?.count ?? 0) + 1 });
 
     const nightMinutes = (d.getHours() * 60 + d.getMinutes() + (24 - NIGHT_END_HOUR) * 60) % 1440;
+    if (nightMinutes >= LATE_MINUTES) late++;
+    if (d.getDay() === 0 || d.getDay() === 6) weekend++;
+    months[d.getMonth()]++;
     if (!latest || nightMinutes > latest.nightMinutes) latest = { at: e.watched_at, nightMinutes };
   }
 
@@ -145,6 +176,7 @@ export function buildRecap(all: readonly RecapEvent[], year: number, list?: read
     for (const genre of entries.get(id)?.genres ?? []) genreCounts.set(genre, (genreCounts.get(genre) ?? 0) + 1);
   }
 
+  const share = (part: number) => (events.length > 0 ? Math.round((part / events.length) * 100) : 0);
   return {
     episodes: events.length,
     minutes,
@@ -156,5 +188,9 @@ export function buildRecap(all: readonly RecapEvent[], year: number, list?: read
     busiest: [...days.values()].reduce<Recap['busiest']>((best, day) => (!best || day.count > best.count ? day : best), null),
     latest,
     subShare: subbed + dubbed > 0 ? Math.round((subbed / (subbed + dubbed)) * 100) : null,
+    months,
+    activeDays: days.size,
+    nightShare: share(late),
+    weekendShare: share(weekend),
   };
 }

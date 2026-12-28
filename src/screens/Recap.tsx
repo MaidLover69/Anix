@@ -1,12 +1,14 @@
 /**
- * The yearly recap (`/recap`): this year's choice (`components/recap/`), then one card per number
- * and a summary that can be saved as a picture.
+ * The yearly recap (`/recap`): this year's choice (`components/recap/`), then a story that plays by
+ * itself, one card at a time, and a summary that can be saved as a picture.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { invoke } from '@tauri-apps/api/core';
-import { CARDS, pickLine, RED_ART, seedFor, type CardId, type Pill } from '../components/recap/lines';
+import { Pause, Play } from 'lucide-react';
+import { canGuess, CARDS, mixedTop, pickLine, seedFor, type CardId, type Pill } from '../components/recap/lines';
 import { PillChoice } from '../components/recap/PillChoice';
+import { Art, StoryCard, TYPE_ICONS, type Card } from '../components/recap/StoryCard';
 import { genreLabel } from '../components/discover/options';
 import { ShimmerImage } from '../components/ShimmerImage';
 import { Button, EmptyState, ErrorState, errorMessage, hasOpenModal, Spinner } from '../components/ui';
@@ -14,22 +16,12 @@ import { useAccountStatus } from '../hooks/useAccounts';
 import { useAniListStats } from '../hooks/useAniListStats';
 import { useRecap } from '../hooks/useRecap';
 import { useTvMode } from '../hooks/useTvMode';
-import { ANIMATED } from '../lib/memeCatalogue';
 import { prefersLessMotion } from '../lib/motion';
-import { buildRecap, countedSince, MIN_EPISODES, recapYear, type Recap as Numbers } from '../lib/recap';
+import { buildRecap, countedSince, MIN_EPISODES, recapYear, VIEWER_TYPES, viewerType, type Recap as Numbers } from '../lib/recap';
 import { drawRecapPicture } from '../lib/recapPicture';
 import { savedImage } from '../lib/savedImages';
 import { useUIStore } from '../stores/uiStore';
 import { formatNumber, locale, t } from '../i18n';
-
-interface Card {
-  id: CardId;
-  /** The number the line is chosen by. */
-  value: number;
-  big: string;
-  label: string;
-  detail?: string;
-}
 
 const date = (at: number, withYear = false) =>
   new Date(at).toLocaleDateString(locale(), { day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}) });
@@ -42,23 +34,34 @@ const roundHours = (minutes: number) => {
 function cardsOf(r: Numbers): Card[] {
   const hours = roundHours(r.minutes);
   const first = r.top[0];
+  const guess = canGuess(r);
+  const type = viewerType(r);
+  const most = Math.max(...r.months);
   const cards: (Card | false)[] = [
-    { id: 'episodes', value: r.episodes, big: formatNumber(r.episodes), label: t('recap.unit.episodes', { count: r.episodes }) },
-    { id: 'hours', value: hours, big: formatNumber(hours), label: t('recap.unit.hours', { count: hours }) },
+    { id: 'episodes', value: r.episodes, big: r.episodes, label: t('recap.unit.episodes', { count: r.episodes }) },
+    { id: 'hours', value: hours, big: hours, label: t('recap.unit.hours', { count: hours }) },
+    r.months.filter((n) => n > 0).length > 1 && {
+      id: 'month',
+      value: most,
+      big: new Date(2026, r.months.indexOf(most), 1).toLocaleDateString(locale(), { month: 'long' }),
+      label: t('recap.unit.month'),
+      detail: t('common.episodeCount', { count: most }),
+    },
     {
       id: 'series',
       value: r.series,
-      big: formatNumber(r.series),
+      big: r.series,
       label: t('recap.unit.series', { count: r.series }),
-      detail: first?.title ? t('recap.mostWatched', { title: first.title, count: first.count }) : undefined,
+      detail: !guess && first?.title ? t('recap.mostWatched', { title: first.title, count: first.count }) : undefined,
     },
-    r.finished !== null && { id: 'finished', value: r.finished, big: formatNumber(r.finished), label: t('recap.unit.finished', { count: r.finished }) },
+    r.finished !== null && { id: 'finished', value: r.finished, big: r.finished, label: t('recap.unit.finished', { count: r.finished }) },
+    guess && { id: 'guess', value: 0 },
     r.genres.length > 0 && { id: 'genre', value: 0, big: genreLabel(r.genres[0]), label: t('recap.unit.genre') },
-    { id: 'streak', value: r.longestStreak, big: formatNumber(r.longestStreak), label: t('recap.unit.streak', { count: r.longestStreak }) },
+    { id: 'streak', value: r.longestStreak, big: r.longestStreak, label: t('recap.unit.streak', { count: r.longestStreak }) },
     r.busiest !== null && {
       id: 'busiest',
       value: r.busiest.count,
-      big: formatNumber(r.busiest.count),
+      big: r.busiest.count,
       label: t('recap.unit.busiest', { count: r.busiest.count, date: date(r.busiest.at) }),
     },
     r.latest !== null && {
@@ -67,24 +70,10 @@ function cardsOf(r: Numbers): Card[] {
       big: clock(r.latest.at),
       label: t('recap.unit.night', { date: date(r.latest.at) }),
     },
+    { id: 'type', value: VIEWER_TYPES.indexOf(type), big: t(`recap.type.${type}`), label: t('recap.unit.type') },
   ];
   return cards.filter((c): c is Card => c !== false);
 }
-
-const Art: React.FC<{ card: CardId }> = ({ card }) => {
-  const name = RED_ART[card];
-  const still = ANIMATED.has(name) && prefersLessMotion() ? '.still' : '';
-  return (
-    <img
-      src={`memes/${name}${still}.webp`}
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={`${card === 'summary' ? 'max-h-20' : 'max-h-40'} max-w-full rounded-lg object-contain`}
-      onError={(e) => (e.currentTarget.style.display = 'none')}
-    />
-  );
-};
 
 /** The top series' cover as a data address the canvas may draw; null when it cannot be had. */
 async function coverData(url: string | null): Promise<string | null> {
@@ -111,7 +100,8 @@ export const Recap: React.FC = () => {
   const [index, setIndex] = useState(0);
   const [saving, setSaving] = useState(false);
   const [waitedEnough, setWaitedEnough] = useState(false);
-  const lastIndex = useRef(0);
+  const [playing, setPlaying] = useState(true);
+  const [picked, setPicked] = useState<number | null>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const summary = useRef<HTMLDivElement>(null);
 
@@ -128,11 +118,10 @@ export const Recap: React.FC = () => {
   const cards = cardsOf(recap);
   const count = cards.length;
 
-  // Going back leaves the focus on Back.
+  // Only when the story starts: a card that turns by itself must not take the focus.
   useEffect(() => {
-    if (pill && index >= lastIndex.current) primary.current?.focus();
-    lastIndex.current = pill ? index : 0;
-  }, [pill, index, waiting]);
+    if (pill && !waiting) primary.current?.focus();
+  }, [pill, waiting]);
 
   useEffect(() => {
     if (!pill) return;
@@ -182,6 +171,13 @@ export const Recap: React.FC = () => {
   const at = Math.min(index, count);
   const card = at < count ? cards[at] : null;
   const line = (id: CardId, value: number) => (pill ? t(pickLine(pill, id, value, seed)) : '');
+  const type = viewerType(recap);
+  const TypeIcon = TYPE_ICONS[type];
+  const mixed = mixedTop(recap, seed);
+  const answer = recap.top[0].id;
+  const guessing = card?.id === 'guess' && picked === null;
+  // Without movement nothing turns by itself, so there is nothing to pause.
+  const moving = !prefersLessMotion();
   // The closing line has no number of its own.
   const closing = line(CARDS[CARDS.length - 1], 0);
 
@@ -208,7 +204,7 @@ export const Recap: React.FC = () => {
       const color = (selector: string) => getComputedStyle(element.querySelector(selector) ?? element).color;
       const covers = await Promise.all(recap.top.map((s) => coverData(s.cover)));
       const pngBase64 = await drawRecapPicture({
-        title: `Anix ${year}`,
+        title: `Anix ${year} · ${t(`recap.type.${type}`)}`,
         stats: summaryStats,
         topHeading: t('recap.topSeries'),
         top: recap.top.map((s, i) => ({
@@ -237,46 +233,68 @@ export const Recap: React.FC = () => {
     }
   };
 
-  const chooseAgain = () => setPill(null);
+  const start = (chosen: Pill) => {
+    setPill(chosen);
+    setLastPill(chosen);
+    setIndex(0);
+    setPicked(null);
+    setPlaying(true);
+    setWaitedEnough(false);
+  };
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5 pb-8">
       <div className="text-center">
         <h1 className="text-2xl font-bold text-text-primary">{t('recap.heading', { year })}</h1>
-        {note && <p className="mt-1 text-xs text-text-muted">{note}</p>}
+        {pill && note && <p className="mt-1 text-xs text-text-muted">{note}</p>}
       </div>
 
       {!pill ? (
-        <PillChoice
-          last={lastPill}
-          onChoose={(chosen) => {
-            setPill(chosen);
-            setLastPill(chosen);
-            setIndex(0);
-            setWaitedEnough(false);
-          }}
-        />
+        <PillChoice last={lastPill} onChoose={start} />
       ) : waiting ? (
         <div className="flex justify-center py-20">
           <Spinner size="lg" label={t('common.loading')} className="text-text-muted" />
         </div>
       ) : (
-        <div role="group" aria-label={t('recap.cardsLabel')} data-pill={pill} className="flex flex-col gap-4">
-          <div id="recap-card" aria-live="polite">
+        <div role="group" aria-label={t('recap.cardsLabel')} data-pill={pill} data-moving={moving} className="flex flex-col gap-4">
+          <div aria-hidden="true" className="flex gap-1.5">
+            {Array.from({ length: count + 1 }, (_, i) => {
+              const running = i === at && card !== null && moving;
+              return (
+                <span key={i} className="recap-part">
+                  <i
+                    key={`${i === at}`}
+                    data-state={running ? (guessing ? 'empty' : 'running') : i <= at ? 'full' : 'empty'}
+                    style={running ? { animationPlayState: playing ? 'running' : 'paused' } : undefined}
+                    onAnimationEnd={() => setIndex(at + 1)}
+                  />
+                </span>
+              );
+            })}
+          </div>
+          {/* Not read out while it turns by itself; the guess always is. */}
+          <div id="recap-card" aria-live={moving && playing && card && card.id !== 'guess' ? 'off' : 'polite'}>
             {card ? (
-              <div key={card.id} className="recap-card flex min-h-72 flex-col items-center justify-center gap-3 rounded-2xl ui-card bg-bg-card p-6 text-center animate-fade-in">
-                {pill === 'red' && <Art card={card.id} />}
-                <p className="flex flex-col">
-                  <span className="text-6xl font-bold tabular-nums text-text-primary">{card.big}</span>
-                  <span className="text-sm text-text-muted">{card.label}</span>
-                </p>
-                <p className="text-lg text-text-primary">{line(card.id, card.value)}</p>
-                {card.detail && <p className="text-xs text-text-secondary">{card.detail}</p>}
-              </div>
+              <StoryCard
+                key={card.id}
+                card={card}
+                pill={pill}
+                line={line(card.id, card.id === 'guess' ? Number(picked === answer) : card.value)}
+                cover={mixed[at % mixed.length].cover}
+                months={recap.months}
+                type={type}
+                shows={mixed}
+                answer={answer}
+                picked={picked}
+                onPick={setPicked}
+              />
             ) : (
               <div ref={summary} className="recap-card flex flex-col gap-4 rounded-2xl ui-card bg-bg-card p-6 animate-fade-in">
                 <div className="flex items-center justify-between gap-4">
-                  <h2 className="text-lg font-semibold text-text-primary">{t('recap.summary')}</h2>
+                  <h2 className="flex items-center gap-2 text-2xl font-bold text-text-primary">
+                    <TypeIcon aria-hidden="true" className="h-6 w-6" />
+                    {t(`recap.type.${type}`)}
+                  </h2>
                   {pill === 'red' && <Art card="summary" />}
                 </div>
                 <dl className="grid grid-cols-3 gap-3">
@@ -306,12 +324,26 @@ export const Recap: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button variant="neutral" onClick={() => (at === 0 ? chooseAgain() : setIndex(at - 1))}>
+            <Button variant="neutral" onClick={() => (at === 0 ? setPill(null) : setIndex(at - 1))}>
               {t('recap.back')}
             </Button>
-            <Button variant="ghost" onClick={chooseAgain}>
-              {t('recap.chooseAgain')}
-            </Button>
+            {!card ? (
+              <Button variant="ghost" onClick={() => start(pill === 'red' ? 'blue' : 'red')}>
+                {t('recap.otherPill')}
+              </Button>
+            ) : (
+              moving && (
+                <Button
+                  icon
+                  variant="ghost"
+                  aria-label={t(playing ? 'common.pause' : 'common.play')}
+                  title={t(playing ? 'common.pause' : 'common.play')}
+                  onClick={() => setPlaying(!playing)}
+                >
+                  {playing ? <Pause aria-hidden="true" className="h-4 w-4" /> : <Play aria-hidden="true" className="h-4 w-4" />}
+                </Button>
+              )
+            )}
             <span className="text-xs tabular-nums text-text-muted">{t('recap.progress', { number: at + 1, total: count + 1 })}</span>
             {card ? (
               <Button ref={primary} aria-describedby="recap-card" variant="primary" onClick={() => setIndex(at + 1)}>

@@ -17,6 +17,7 @@ import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useUIStore } from '../stores/uiStore';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { NARROW_QUERY, sidebarExpandedAt } from '../lib/sidebarChoice';
 import { useFunMode } from '../hooks/useSettings';
 import { forgetSeenLevel } from '../lib/funSeen';
 import { useUnreadNoticeCount } from '../hooks/useNotices';
@@ -88,14 +89,13 @@ const SidebarLink: React.FC<{
 };
 
 export const Sidebar: React.FC = () => {
-  const sidebarExpanded = useUIStore((s) => s.sidebarExpanded);
+  const sidebar = useUIStore((s) => s.sidebar);
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
   const setCommandPaletteOpen = useUIStore((s) => s.setCommandPaletteOpen);
   const setHotkeyCheatSheetOpen = useUIStore((s) => s.setHotkeyCheatSheetOpen);
 
-  // Below 1100px the expanded sidebar leaves too little room for content.
-  const isNarrow = useMediaQuery('(max-width: 1099px)');
-  const expanded = sidebarExpanded && !isNarrow;
+  const isNarrow = useMediaQuery(NARROW_QUERY);
+  const expanded = sidebarExpandedAt(sidebar, isNarrow);
   const unreadNotices = useUnreadNoticeCount().data ?? 0;
   const queuedDownloads = useActiveDownloadCount();
   const fun = useFunMode();
@@ -216,25 +216,23 @@ export const Sidebar: React.FC = () => {
 
         <SidebarLink to="/settings" icon={Settings} label={t('common.settings')} spot="navSettings" expanded={expanded} />
 
-        {!isNarrow && (
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            aria-label={expanded ? t('sidebar.collapseSidebar') : t('sidebar.expandSidebar')}
-            aria-expanded={expanded}
-            title={expanded ? undefined : t('sidebar.expandSidebar')}
-            className={clsx(itemClass(expanded), 'text-text-muted hover:bg-ink/5 hover:text-text-primary')}
-          >
-            {expanded ? (
-              <>
-                <ChevronLeft aria-hidden="true" className="h-5 w-5 flex-shrink-0 rtl:-scale-x-100" />
-                <span className="truncate">{t('sidebar.collapse')}</span>
-              </>
-            ) : (
-              <ChevronRight aria-hidden="true" className="h-5 w-5 flex-shrink-0 rtl:-scale-x-100" />
-            )}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => toggleSidebar(isNarrow)}
+          aria-label={expanded ? t('sidebar.collapseSidebar') : t('sidebar.expandSidebar')}
+          aria-expanded={expanded}
+          title={expanded ? undefined : t('sidebar.expandSidebar')}
+          className={clsx(itemClass(expanded), 'text-text-muted hover:bg-ink/5 hover:text-text-primary')}
+        >
+          {expanded ? (
+            <>
+              <ChevronLeft aria-hidden="true" className="h-5 w-5 flex-shrink-0 rtl:-scale-x-100" />
+              <span className="truncate">{t('sidebar.collapse')}</span>
+            </>
+          ) : (
+            <ChevronRight aria-hidden="true" className="h-5 w-5 flex-shrink-0 rtl:-scale-x-100" />
+          )}
+        </button>
       </div>
     </aside>
   );

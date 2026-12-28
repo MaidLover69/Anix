@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { MemeSpot } from '../lib/memeCatalogue';
+import { readSidebarChoice, toggledSidebar, writeSidebarChoice, type SidebarChoice } from '../lib/sidebarChoice';
 import type { Media } from '../types';
 
 export interface ToastMessage {
@@ -28,7 +29,7 @@ const RESUMED_TOAST_MS = 1500;
 const toastTimers = new Map<string, { handle: number | null; remaining: number; startedAt: number }>();
 
 interface UIState {
-  sidebarExpanded: boolean;
+  sidebar: SidebarChoice;
   toasts: ToastMessage[];
   authDialogOpen: boolean;
   updateDialogOpen: boolean;
@@ -37,8 +38,7 @@ interface UIState {
   commandPaletteOpen: boolean;
   hotkeyCheatSheetOpen: boolean;
 
-  toggleSidebar: () => void;
-  setSidebarExpanded: (expanded: boolean) => void;
+  toggleSidebar: (isNarrow: boolean) => void;
   showToast: (toast: Omit<ToastMessage, 'id'>) => void;
   removeToast: (id: string) => void;
   /** Stops a toast's countdown while it is hovered or focused. */
@@ -61,7 +61,7 @@ export const useUIStore = create<UIState>((set) => {
   };
 
   return {
-    sidebarExpanded: true,
+    sidebar: readSidebarChoice(),
     toasts: [],
     authDialogOpen: false,
     updateDialogOpen: false,
@@ -70,8 +70,12 @@ export const useUIStore = create<UIState>((set) => {
     commandPaletteOpen: false,
     hotkeyCheatSheetOpen: false,
 
-    toggleSidebar: () => set((state) => ({ sidebarExpanded: !state.sidebarExpanded })),
-    setSidebarExpanded: (sidebarExpanded) => set({ sidebarExpanded }),
+    toggleSidebar: (isNarrow) =>
+      set((state) => {
+        const sidebar = toggledSidebar(state.sidebar, isNarrow);
+        writeSidebarChoice(sidebar);
+        return { sidebar };
+      }),
 
     showToast: (toast) => {
       const id = Math.random().toString(36).substring(2, 9);

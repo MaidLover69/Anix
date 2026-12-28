@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { BrowseAnimeButton } from '../components/library/BrowseAnimeButton';
-import { AlertTriangle, CheckCircle2, Clock, Download, FolderOpen, Pause, Play, RotateCw, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Clock, Download, FolderOpen, Pause, Play, RotateCw, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, EmptyState, ErrorState, Modal, Spinner, Switch, errorMessage } from '../components/ui';
@@ -22,6 +22,9 @@ import type { DownloadRecord, DownloadSpeed } from '../types';
 import { CoverThumb } from '../components/library/CoverThumb';
 import { episodeLabel, externalPlayerFor, formatBytes, playerLabel } from '../components/library/format';
 import { t, tn } from '../i18n';
+import { SavedSection } from '../components/downloads/SavedSection';
+import { BatchDeleteDialog } from '../components/downloads/BatchDeleteDialog';
+import { hiddenDownloads } from '../components/downloads/groups';
 import { removeWithUndo, usePendingRemovals } from '../hooks/useRemovalUndo';
 
 const fractionOf = (record: DownloadRecord) =>
@@ -236,7 +239,14 @@ const Group: React.FC<{
   );
 };
 
-const Row: React.FC<{ record: DownloadRecord; speed?: DownloadSpeed; children?: React.ReactNode; tone?: 'error' }> = ({
+const Row: React.FC<{
+  record: DownloadRecord;
+  speed?: DownloadSpeed;
+  children?: React.ReactNode;
+  tone?: 'error';
+  lead?: React.ReactNode;
+}> = ({
+  lead,
   record,
   speed,
   children,
@@ -251,6 +261,7 @@ const Row: React.FC<{ record: DownloadRecord; speed?: DownloadSpeed; children?: 
         tone === 'error' && 'border-s-4 border-s-state-error'
       )}
     >
+      {lead}
       <PosterWithRing record={record} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-[13px] font-medium text-text-primary">{record.series_title}</span>
@@ -294,6 +305,7 @@ export const Downloads: React.FC = () => {
   const retryDownload = useRetryDownload();
   const { paused, setPaused } = useDownloadsPaused();
   const [pendingDelete, setPendingDelete] = useState<DownloadRecord | null>(null);
+  const [pendingBatch, setPendingBatch] = useState<DownloadRecord[] | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteFile, setDeleteFile] = useState(true);
   const deleteFileLabel = useId();
@@ -303,7 +315,8 @@ export const Downloads: React.FC = () => {
   const flatpak = useDesktopStatus().data?.flatpak === true;
 
   const removing = usePendingRemovals();
-  const downloads = (query.data ?? []).filter((d) => !removing.includes(`download:${d.id}`));
+  const hidden = hiddenDownloads(removing);
+  const downloads = (query.data ?? []).filter((d) => !hidden.has(d.id));
   const byStatus = (status: string) => downloads.filter((d) => d.status.toUpperCase() === status);
   const running = byStatus('DOWNLOADING');
   const queued = byStatus('QUEUED').sort((a, b) => a.created_at - b.created_at);
@@ -343,6 +356,27 @@ export const Downloads: React.FC = () => {
       commit: () => deleteDownload.mutateAsync({ id: record.id, deleteFile }),
     });
   const forget = (record: DownloadRecord) => removeWithUndoToast(record, false);
+
+  // One Undo toast for the whole selection; rows whose removal fails come back.
+  const removeManyWithUndo = (records: DownloadRecord[], deleteFiles: boolean) =>
+    removeWithUndo({
+      key: `download:${records.map((r) => r.id).join(',')}`,
+      title: t('undo.removedDownloads', { count: records.length }),
+      errorTitle: t('downloads.couldNotRemove'),
+      commit: async () => {
+        let failed = 0;
+        let reason = '';
+        for (const { id } of records) {
+          try {
+            await deleteDownload.mutateAsync({ id, deleteFile: deleteFiles });
+          } catch (err) {
+            failed += 1;
+            reason = errorMessage(err);
+          }
+        }
+        if (failed > 0) throw new Error(`${t('downloads.someNotRemoved', { count: failed })} ${reason}`);
+      },
+    });
 
   const closeDeleteDialog = () => {
     if (deleteDownload.isPending) return;
@@ -501,9 +535,11 @@ export const Downloads: React.FC = () => {
           )}
 
           {saved.length > 0 && (
-            <Group title={t('downloads.saved')} count={saved.length} icon={<CheckCircle2 aria-hidden="true" />}>
-              {saved.map((record) => (
-                <Row key={record.id} record={record}>
+            <SavedSection
+              records={saved}
+              onDelete={setPendingBatch}
+              row={(record, lead) => (
+                <Row record={record} lead={lead}>
                   {record.file_path && !flatpak && (
                     <Button
                       variant="secondary"
@@ -530,10 +566,21 @@ export const Downloads: React.FC = () => {
                   )}
                   {removeButton(record)}
                 </Row>
-              ))}
-            </Group>
+              )}
+            />
           )}
         </>
+      )}
+
+      {pendingBatch && (
+        <BatchDeleteDialog
+          records={pendingBatch}
+          onClose={() => setPendingBatch(null)}
+          onConfirm={(deleteFiles) => {
+            removeManyWithUndo(pendingBatch, deleteFiles);
+            setPendingBatch(null);
+          }}
+        />
       )}
 
       <Modal

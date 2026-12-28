@@ -520,16 +520,22 @@
   "downloads.alsoDownloading": "Also downloading",
   "downloads.browseAnime": "Browse anime",
   "downloads.changeFolder": "Change folder",
+  "downloads.clearSelection": "Clear selection",
   "downloads.couldNotLoad": "Could not load downloads",
   "downloads.couldNotOpenIn": "Could not open the file in {player}",
   "downloads.couldNotRemove": "Could not remove the download",
   "downloads.couldNotTryAgain": "Could not try again",
   "downloads.couldNotUseFolder": "Could not use this folder",
+  "downloads.deleteFilesToo": "Also delete the files and their subtitles from disk",
   "downloads.diskUsage": "Disk usage",
   "downloads.downloadFolder": "Download folder",
   "downloads.downloadingNow": "Downloading now",
   "downloads.downloadingPercent": "Downloading · {percent}%",
   "downloads.emptyDescription": "Queue episodes from an anime's page or from a playlist. They appear here while they download.",
+  "downloads.episodeCount": {
+    "one": "{count} episode",
+    "other": "{count} episodes"
+  },
   "downloads.failed": "Failed",
   "downloads.failedCount": {
     "one": "{count} failed",
@@ -559,6 +565,7 @@
   "downloads.progressFor": "Download progress for {name}",
   "downloads.reading": "Reading…",
   "downloads.removeFor": "Remove download: {name}",
+  "downloads.removeSelectedTitle": "Remove the selected downloads?",
   "downloads.removeTitle": "Remove this download?",
   "downloads.removing": "Removing…",
   "downloads.rowName": "{title}, {episode}",
@@ -566,6 +573,24 @@
   "downloads.savedCount": {
     "one": "{count} saved",
     "other": "{count} saved"
+  },
+  "downloads.select": "Select",
+  "downloads.selectAll": "Select all",
+  "downloads.selectFor": "Select: {name}",
+  "downloads.selectSeries": "Select the whole series",
+  "downloads.selectSeriesFor": "Select the whole series: {title}",
+  "downloads.selectedCount": {
+    "one": "{count} selected",
+    "other": "{count} selected"
+  },
+  "downloads.selectedWillBeRemoved": {
+    "one": "{count} episode will be removed from this list.",
+    "other": "{count} episodes will be removed from this list."
+  },
+  "downloads.selectionActions": "Selected episodes",
+  "downloads.someNotRemoved": {
+    "one": "{count} download could not be removed.",
+    "other": "{count} downloads could not be removed."
   },
   "downloads.starting": "Starting…",
   "downloads.title": "Downloads",
@@ -2003,6 +2028,10 @@
   "tvMode.flagHint": "On for this start: Anix was started with --tv.",
   "tvMode.keywords": "tv television remote couch sofa big large screen arrows 10-foot",
   "tvMode.zoomHint": "TV mode sets the zoom to fit the window while it is on. This value applies when TV mode is off.",
+  "undo.removedDownloads": {
+    "one": "Removed {count} download",
+    "other": "Removed {count} downloads"
+  },
   "updateDialog.checkingInstalling": "Checking and installing…",
   "updateDialog.downloadingLabel": "Downloading the update",
   "updateDialog.downloadingPercent": "Downloading… {percent}%",

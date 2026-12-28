@@ -69,6 +69,10 @@ pub async fn open_download_folder(state: State<'_, AppState>, id: String) -> Res
 pub async fn get_all_downloads(
     state: State<'_, AppState>,
 ) -> Result<Vec<DownloadRecord>, String> {
+    // The sidebar asks at startup and the Downloads page on every visit.
+    if let Err(e) = downloads::prune_vanished(&state.pool).await {
+        tracing::warn!("Could not check for deleted downloads: {}", e);
+    }
     db::get_all_downloads(&state.pool)
         .await
         .map_err(|e| e.to_string())

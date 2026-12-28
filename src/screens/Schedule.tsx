@@ -21,6 +21,7 @@ import { Chip } from '../components/ui/Chip';
 import { mediaFormatLabel } from '../components/library/format';
 import { MonthCalendar, UpNextCard } from '../components/schedule/ScheduleSide';
 import { knownDubs } from '../components/schedule/dubKnown';
+import { Seasons } from '../components/schedule/Seasons';
 import {
   countPerDay,
   filterSchedule,
@@ -197,7 +198,7 @@ const ScheduleEntry: React.FC<{ entry: AiringEntry; now: number; variant: ViewMo
   );
 };
 
-export const Schedule: React.FC = () => {
+const WeekSchedule: React.FC = () => {
   // Day and filters live in the URL, so Back and a reload keep them.
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -510,6 +511,28 @@ export const Schedule: React.FC = () => {
           <UpNextCard entries={next} now={now} />
         </>
       )}
+    </div>
+  );
+};
+
+/** "This week", or what came out in a past season. */
+export const Schedule: React.FC = () => {
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'seasons' ? 'seasons' : 'week';
+  // Each view starts from its own filters, so switching drops the other's.
+  const setView = (next: string) => setParams(next === 'seasons' ? { view: next } : {}, { replace: true });
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <SegmentedControl
+        aria-label={t('schedule.view')}
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'week', label: t('schedule.thisWeek') },
+          { value: 'seasons', label: t('schedule.seasons') },
+        ]}
+      />
+      <div className="w-full">{view === 'seasons' ? <Seasons /> : <WeekSchedule />}</div>
     </div>
   );
 };

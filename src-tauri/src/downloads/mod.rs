@@ -2691,12 +2691,65 @@ pub fn notify_queue() {
     QUEUE_WAKE.notify_one();
 }
 
+/// Ids of the finished downloads whose video was deleted outside Anix. A row counts only while
+/// its download folder is really there and not empty: an unplugged disk or a bare mount point
+/// must never empty the list.
+pub fn vanished_downloads(records: &[DownloadRecord]) -> Vec<String> {
+    let mut there: HashMap<PathBuf, bool> = HashMap::new();
+    records
+        .iter()
+        .filter(|r| r.status.eq_ignore_ascii_case("COMPLETED"))
+        .filter_map(|r| {
+            let file = Path::new(r.file_path.as_deref()?);
+            let folder = file.parent().filter(|_| file.is_absolute())?;
+            // `<root>/<title>/Episode NN/<file>`, or flat in the root for older downloads.
+            let root = if folder.file_name() == Some(episode_dir_name(r.episode_num).as_ref()) {
+                folder.parent()?.parent()?
+            } else {
+                folder
+            };
+            let usable = *there.entry(root.to_path_buf()).or_insert_with(|| {
+                std::fs::read_dir(root).is_ok_and(|mut d| matches!(d.next(), Some(Ok(_))))
+            });
+            let gone = usable
+                && matches!(std::fs::symlink_metadata(file), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                // A link to a disk that is away looks like a deleted file.
+                && !folder.ancestors().take_while(|a| *a != root).any(|a| a.is_symlink() && !a.exists());
+            gone.then(|| r.id.clone())
+        })
+        .collect()
+}
+
+/// A network disk that stopped answering must not hang the Downloads page.
+const VANISHED_CHECK_LIMIT: Duration = Duration::from_secs(3);
+
+/// Removes the rows [`vanished_downloads`] names. Watch history and list entries stay.
+pub async fn prune_vanished(pool: &SqlitePool) -> Result<(), AppError> {
+    let rows = db::get_all_downloads(pool).await?;
+    let check = tokio::task::spawn_blocking(move || vanished_downloads(&rows));
+    let gone = tokio::time::timeout(VANISHED_CHECK_LIMIT, check)
+        .await
+        .map_err(|_| AppError::Other("Checking the downloaded files took too long".to_string()))?
+        .map_err(|e| AppError::Other(e.to_string()))?;
+    for id in &gone {
+        db::delete_download(pool, id).await?;
+    }
+    if !gone.is_empty() {
+        info!("Removed {} download(s) whose files were deleted", gone.len());
+    }
+    Ok(())
+}
+
 /// Cleans up after a previous run of the app: rows left `DOWNLOADING` go back to `QUEUED`
 /// and working files left in the download folder are deleted. Does its work once per
 /// process and must run before the first download starts; `spawn_queue_worker` calls it.
 pub async fn reconcile_on_startup(pool: &SqlitePool) -> Result<(), AppError> {
     if RECONCILED.swap(true, Ordering::SeqCst) {
         return Ok(());
+    }
+
+    if let Err(e) = prune_vanished(pool).await {
+        warn!("Could not check for deleted downloads: {}", e);
     }
 
     // A command-line run that died leaves its rows to the app; a live one keeps them.

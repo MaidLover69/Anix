@@ -18,6 +18,8 @@ pub mod mal;
 pub mod model;
 pub mod schedule;
 pub mod shikimori;
+pub mod suggest;
+pub mod tags;
 
 use crate::clients::anilist::{parse_media_hint, AniListClient, MediaHint, ANILIST_GRAPHQL_URL};
 use crate::clients::app_settings::{self, CatalogueSource};

@@ -41,10 +41,13 @@ pub enum Kind {
     /// A smart collection's last result, keyed by the collection's id. Never aged out: it is
     /// the collection's only copy while every catalogue is down.
     Collection,
+    /// AniList's tag list.
+    Tags,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Home, Kind::Details, Kind::Search, Kind::Schedule, Kind::Collection];
+    pub const ALL: [Kind; 6] =
+        [Kind::Home, Kind::Details, Kind::Search, Kind::Schedule, Kind::Collection, Kind::Tags];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -53,6 +56,7 @@ impl Kind {
             Kind::Search => "search",
             Kind::Schedule => "schedule",
             Kind::Collection => "collection",
+            Kind::Tags => "tags",
         }
     }
 
@@ -64,6 +68,7 @@ impl Kind {
             Kind::Search => 40,
             Kind::Schedule => 21,
             Kind::Collection => 500,
+            Kind::Tags => 1,
         }
     }
 }
@@ -210,7 +215,7 @@ pub async fn prune(pool: &SqlitePool, now: i64) -> Result<(), AppError> {
     for kind in Kind::ALL {
         prune_kind(&mut tx, kind, now).await?;
     }
-    sqlx::query("DELETE FROM anilist_cache WHERE kind NOT IN ('home', 'details', 'search', 'schedule', 'collection')")
+    sqlx::query("DELETE FROM anilist_cache WHERE kind NOT IN ('home', 'details', 'search', 'schedule', 'collection', 'tags')")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -275,6 +280,15 @@ pub fn query_key(q: &crate::catalogue::model::SearchQuery) -> String {
         if let Some(studio) = studio {
             key.push_str(&serde_json::json!([studio]).to_string());
         }
+    }
+    let lower = |list: &[String]| {
+        let mut list: Vec<String> = list.iter().map(|v| v.to_lowercase()).collect();
+        list.sort();
+        list
+    };
+    let ranges = [q.year_from, q.year_to, q.min_episodes, q.max_episodes, q.max_popularity];
+    if !q.formats.is_empty() || !q.tags.is_empty() || !q.exclude_tags.is_empty() || ranges.iter().any(Option::is_some) {
+        key.push_str(&serde_json::json!([lower(&q.formats), lower(&q.tags), lower(&q.exclude_tags), ranges]).to_string());
     }
     key
 }

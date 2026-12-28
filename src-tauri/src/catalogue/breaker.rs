@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long a failed catalogue is skipped.
+/// How long a failed catalogue is skipped; one that asked for a wait gets just that wait.
 pub const OPEN_FOR: Duration = Duration::from_secs(3 * 60);
 /// Upper bound for a server-requested wait.
 const MAX_OPEN_FOR: Duration = Duration::from_secs(15 * 60);
@@ -48,7 +48,7 @@ impl Breaker {
             Err(e) if trips(e) => {
                 let wait = match e {
                     AppError::RateLimited { retry_after_s } => {
-                        Duration::from_secs(*retry_after_s).clamp(OPEN_FOR, MAX_OPEN_FOR)
+                        Duration::from_secs((*retry_after_s).max(1)).min(MAX_OPEN_FOR)
                     }
                     _ => OPEN_FOR,
                 };

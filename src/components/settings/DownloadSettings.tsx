@@ -29,10 +29,12 @@ export const DownloadSettings: React.FC = () => {
   const custom = Boolean(settings?.download_dir?.trim());
   const busy = change.isPending || reset.isPending;
 
+  // Isolated left to right, so a path keeps its first "/" in Arabic.
+  const folder = `\u2066${directory.data}\u2069`;
   const hint = directory.data
     ? custom
-      ? directory.data
-      : t('downloadSettings.defaultFolder', { folder: directory.data })
+      ? folder
+      : t('downloadSettings.defaultFolder', { folder })
     : directory.isError
       ? t('downloadSettings.folderUnusable', { error: errorMessage(directory.error) })
       : t('downloadSettings.reading');

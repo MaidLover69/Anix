@@ -40,6 +40,8 @@ A simpler Library, a better search, past seasons in the Schedule, and downloads 
 **Fixes**
 - The offer to switch to the build for newer systems is only shown to AppImage users.
 - The Library no longer says a change is waiting to be sent when no tracker is connected.
+- After too many requests in a short time, AniList is used again as soon as it allows it, not three minutes later.
+- The download folder is shown correctly in Arabic.
 
 New texts are translated into the other languages by AI, so some wording may be imperfect.
 

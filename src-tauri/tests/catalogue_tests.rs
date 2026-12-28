@@ -356,6 +356,12 @@ fn breaker_pauses_failed_catalogues_for_a_while() {
     assert!(breaker.is_open_at("MyAnimeList", t0 + Duration::from_secs(590)));
     breaker.record_at("MyAnimeList", &Ok::<(), AppError>(()), t0);
     assert!(!breaker.is_open_at("MyAnimeList", t0 + Duration::from_secs(1)));
+
+    // A short one is not stretched: AniList asks for less than a minute.
+    let short: Result<(), AppError> = Err(AppError::RateLimited { retry_after_s: 18 });
+    breaker.record_at("AniList", &short, t0);
+    assert!(breaker.is_open_at("AniList", t0 + Duration::from_secs(17)));
+    assert!(!breaker.is_open_at("AniList", t0 + Duration::from_secs(19)));
 }
 
 #[test]

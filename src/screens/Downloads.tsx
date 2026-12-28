@@ -123,7 +123,7 @@ const DiskUsage: React.FC<{ savedBytes: number }> = ({ savedBytes }) => {
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-text-primary">{t('downloads.downloadFolder')}</p>
           <p className="mt-0.5 truncate text-xs text-text-muted select-text" title={storage?.dir}>
-            {storage?.dir ?? t('downloads.reading')}
+            <bdi>{storage?.dir ?? t('downloads.reading')}</bdi>
           </p>
         </div>
         <Button

@@ -309,6 +309,8 @@ export function usePlayerEngine({
         maxBufferLength: HLS_BUFFER_SECONDS,
         maxBufferSize: HLS_BUFFER_BYTES,
         maxMaxBufferLength: HLS_BUFFER_MAX_SECONDS,
+        // A playlist that states no bitrate would stop at HLS_BUFFER_SECONDS; the measured one counts too.
+        abrMaxWithRealBitrate: true,
         backBufferLength: 90,
         enableCEA708Captions: false,
         startPosition: start.verified && start.time > 0 ? start.time : -1,

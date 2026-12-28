@@ -13,7 +13,7 @@ import type { PictureAdjust } from '../lib/pictureAdjust';
 import { forgetChoices, withChoice } from '../lib/showChoices';
 import type { ChoiceCategory, ShowChoiceMap, ShowChoices } from '../lib/showChoices';
 
-import { DEFAULT_BACKGROUND_COLOR, DEFAULT_BACKGROUND_OPACITY, DEFAULT_SUBTITLE_COLOR, isHexColor, migrateLegacyBackground } from '../lib/subtitleStyle';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_BACKGROUND_OPACITY, DEFAULT_SUBTITLE_COLOR, isHexColor, migrateLegacyBackground, migrateOldLook } from '../lib/subtitleStyle';
 
 interface PlayerState {
   // Preferences, kept across launches.
@@ -126,7 +126,7 @@ export const usePlayerStore = create<PlayerState>()(
       subtitleFontSize: 20,
       subtitleRaise: 0,
       subtitleColor: DEFAULT_SUBTITLE_COLOR,
-      subtitleBackgroundOn: true,
+      subtitleBackgroundOn: false,
       subtitleBackgroundColor: DEFAULT_BACKGROUND_COLOR,
       subtitleBackgroundOpacity: DEFAULT_BACKGROUND_OPACITY,
       subtitleFont: '',
@@ -221,16 +221,17 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: 'anilili-player',
-      version: 2,
+      version: 3,
       // 1 -> 2: the background was one CSS string; the text colour could be any string.
+      // 2 -> 3: outlined text without a box is the default.
       migrate: (persisted) => {
         const old = (persisted ?? {}) as Record<string, unknown>;
         const { subtitleBackground, ...rest } = old;
-        return {
+        return migrateOldLook({
           ...rest,
           ...(migrateLegacyBackground(subtitleBackground) ?? {}),
           ...(isHexColor(old.subtitleColor) ? {} : { subtitleColor: DEFAULT_SUBTITLE_COLOR }),
-        } as never;
+        }) as never;
       },
       partialize: (state) => ({
         autoPlayNext: state.autoPlayNext,

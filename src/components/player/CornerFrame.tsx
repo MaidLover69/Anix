@@ -23,7 +23,7 @@ import { t } from '../../i18n';
  *  - The player inside reports `[data-player-root]`'s rect through `set_video_rect` (its existing
  *    ResizeObserver path) so mpv draws exactly in the box.
  *  - A modal over the corner sets `html[data-corner-covered]`: the hole closes and the page hides mpv.
- *  - Subtitles: pass `subtitleSizeFor(size, true)` (lib/corner.ts) to cueRule and to set_sub_scale.
+ *  - Subtitles: pass `subtitleSizeFor(size, true)` (lib/corner.ts) to cuePixels and to set_sub_scale.
  */
 
 interface CornerState { corner: Corner; setCorner: (corner: Corner) => void }

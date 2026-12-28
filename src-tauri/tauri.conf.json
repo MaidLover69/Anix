@@ -92,7 +92,8 @@
       }
     },
     "resources": [
-      "resources/anime4k/*"
+      "resources/anime4k/*",
+      "resources/fonts/*"
     ],
     "category": "Video",
     "shortDescription": "Anime catalogue, tracker, library and player"

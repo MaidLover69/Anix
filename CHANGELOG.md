@@ -40,6 +40,11 @@ A yearly recap, a simpler Library, a better search, past seasons in the Schedule
 - Tell Anix your country (Settings › Plugins; it stays on your computer) and each plugin shows whether it plays there, or which country's VPN it needs.
 - Verify windows also open on connections that block or cut off some sites, and a page that only says "blocked" is explained as such.
 
+**Subtitles**
+- New default look: larger white text with a black outline instead of a grey box, so subtitles look like part of the picture. They grow and shrink with the video, also in the corner player.
+- If you had changed the box, it stays as you set it. A text size you chose keeps its size in the default player. You can turn the box on in Settings or in the player.
+- Files that bring their own subtitle style still show that style.
+
 **Home and sidebar**
 - New: a TV mode button on Home.
 - The sidebar stays open or collapsed as you set it, at any window size.

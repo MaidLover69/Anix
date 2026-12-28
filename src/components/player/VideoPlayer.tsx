@@ -42,7 +42,7 @@ import type { PlayerMenuOption } from './PlayerSettingsPanel';
 import { PlayerStatus } from './PlayerStatus';
 import type { PlayerStatusAction } from './PlayerStatus';
 import { PlayerTopBar } from './PlayerTopBar';
-import { backgroundCss, cueRule, fontFamilyCss } from '../../lib/subtitleStyle';
+import { backgroundCss, cueBottom, cuePixels, cueRule, fontFamilyCss, FULL_SUBTITLE_SIZE, sizePercent, subtitleShadow } from '../../lib/subtitleStyle';
 import { SubtitleSettingsModal } from '../SubtitleSettingsModal';
 import { SubtitleTools } from './SubtitleTools';
 import { BookmarksSection } from './BookmarksSection';
@@ -524,6 +524,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     episodeNumber,
     notify,
   });
+  // Crop and Fill cover the whole element.
+  const picture = screenFit === 'fit' ? extras.pictureHeight : extras.boxHeight;
 
   const miniPlayer = useMiniPlayer();
   // The mini-player window and the corner show only the video and the bare minimum.
@@ -1042,7 +1044,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const player = usePlayerStore.getState();
     const next = nudge(player.subtitleFontSize, direction * 2, 12, 40);
     player.setSubtitleFontSize(next);
-    notify({ text: t('playerInput.subtitleSize', { value: next }) });
+    notify({ text: t('playerInput.subtitleSize', { value: sizePercent(next) }) });
   };
   const subtitleHeightBy = (direction: 1 | -1) => {
     const player = usePlayerStore.getState();
@@ -1290,15 +1292,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return () => mpvMedia.removeEventListener('subdelaychange', onDelay);
   }, [mpvMedia, notify]);
   useEffect(() => {
-    // The web player's default text size is 20 px.
-    if (isMpv) sendMpv({ action: 'set_sub_scale', value: subtitleSizeFor(subtitleFontSize, corner) / 20 });
+    if (isMpv) sendMpv({ action: 'set_sub_scale', value: subtitleSizeFor(subtitleFontSize, corner) / FULL_SUBTITLE_SIZE });
   }, [isMpv, subtitleFontSize, corner]);
   useEffect(() => {
     if (isMpv) sendMpv({ action: 'set_sub_color', color: subtitleColor });
   }, [isMpv, subtitleColor]);
   useEffect(() => {
     if (!isMpv) return;
-    sendMpv({ action: 'set_sub_back_color', color: subtitleBackgroundColor, opacity: subtitleBackgroundOpacity / 100 });
+    // Without a box this is the shadow's colour.
+    sendMpv({ action: 'set_sub_back_color', color: subtitleBackgroundOn ? subtitleBackgroundColor : '#000000', opacity: subtitleBackgroundOn ? subtitleBackgroundOpacity / 100 : 1 });
     sendMpv({ action: 'set_sub_border_style', boxed: subtitleBackgroundOn });
   }, [isMpv, subtitleBackgroundOn, subtitleBackgroundColor, subtitleBackgroundOpacity]);
   useEffect(() => {
@@ -1549,7 +1551,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           key={secondarySrc}
           videoRef={videoRef}
           src={secondarySrc}
-          fontSize={secondaryFontSize}
+          fontSize={cuePixels(secondaryFontSize, picture)}
+          fontFamily={fontFamilyCss(subtitleFont)}
+          textShadow={subtitleShadow(cuePixels(secondaryFontSize, picture), subtitleBackgroundOn)}
           color={subtitleColor}
           background={subtitleBackground}
           delayMs={subtitleDelayMs}
@@ -1568,17 +1572,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       <style>{`
-        ${cueRule({ fontSize: subtitleSizeFor(subtitleFontSize, corner), color: subtitleColor, background: subtitleBackground, fontFamily: fontFamilyCss(subtitleFont) })}
+        ${cueRule({ fontSize: cuePixels(subtitleSizeFor(subtitleFontSize, corner), picture), color: subtitleColor, background: subtitleBackground, fontFamily: fontFamilyCss(subtitleFont) })}
         /* Subtitles are laid out against the bottom of the cue area, so shortening it raises
            them: by the chosen height, and at least above the control bar while it shows. */
         .anilili-video::-webkit-media-text-track-container {
-          height: calc(100% - ${subtitleRaise}%) !important;
+          height: calc(100% - ${subtitleRaise}% - ${cueBottom(extras.boxHeight, picture)}px) !important;
           /* Undoes the picture's zoom, move and shape, so the cues keep their size and place. */
           transform-origin: 0 0;
           transform: ${extras.cueStyle};
         }
         .anilili-video.anilili-chrome-visible::-webkit-media-text-track-container {
-          height: calc(100% - max(${subtitleRaise}%, var(--chrome-cue-lift, 80px))) !important;
+          height: calc(100% - max(${subtitleRaise}% + ${cueBottom(extras.boxHeight, picture)}px, var(--chrome-cue-lift, 80px))) !important;
         }
       `}</style>
 

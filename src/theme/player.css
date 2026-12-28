@@ -1,3 +1,9 @@
+/* The default subtitle font (also given to embedded mpv from the same folder). */
+@font-face {
+  font-family: 'Anix Subtitles';
+  src: url('../../src-tauri/resources/fonts/FiraSans-Regular.ttf') format('truetype');
+}
+
 /**
  * Watch screen motion: the stuck-playback pill drops in from the top, the mini-player shrinks in
  * with a small spring, and a provider that is still being asked blinks its dot. None of it plays

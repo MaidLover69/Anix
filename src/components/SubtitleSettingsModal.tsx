@@ -9,7 +9,7 @@ import type { SubtitleOption } from '../hooks/useSubtitleTracks';
 import type { MediaTrackOption } from '../hooks/usePlayerEngine';
 import { usePlayerStore } from '../stores/playerStore';
 import { useSystemFonts } from '../hooks/useSystem';
-import { backgroundCss, fontFamilyCss } from '../lib/subtitleStyle';
+import { backgroundCss, fontFamilyCss, sizePercent, subtitleShadow } from '../lib/subtitleStyle';
 import { splitTracks, trackName } from '../lib/tracks';
 import { exactLanguage, normalizeLanguage } from '../lib/languages';
 import { useLanguagePrefs } from '../hooks/useLanguagePrefs';
@@ -275,7 +275,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
             <section className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <SectionLabel>{t('subtitleSettingsModal.textSize')}</SectionLabel>
-                <span className="text-xs tabular-nums text-text-secondary">{t('subtitleSettingsModal.px', { value: subtitleFontSize })}</span>
+                <span className="text-xs tabular-nums text-text-secondary">{t('subtitleSettingsModal.percent', { value: sizePercent(subtitleFontSize) })}</span>
               </div>
               <Slider
                 label={t('subtitleSettingsModal.subtitleTextSize')}
@@ -283,7 +283,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                 min={12}
                 max={40}
                 step={1}
-                valueText={t('subtitleSettingsModal.pixels', { value: subtitleFontSize })}
+                valueText={t('subtitleSettingsModal.percent', { value: sizePercent(subtitleFontSize) })}
                 onChange={setSubtitleFontSize}
               />
             </section>
@@ -313,7 +313,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
             <section className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <SectionLabel>{t('subtitleSettingsModal.secondSubtitleSize')}</SectionLabel>
-                <span className="text-xs tabular-nums text-text-secondary">{t('subtitleSettingsModal.px', { value: secondaryFontSize })}</span>
+                <span className="text-xs tabular-nums text-text-secondary">{t('subtitleSettingsModal.percent', { value: sizePercent(secondaryFontSize) })}</span>
               </div>
               <Slider
                 label={t('subtitleSettingsModal.secondSubtitleTextSize')}
@@ -321,7 +321,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                 min={12}
                 max={40}
                 step={1}
-                valueText={t('subtitleSettingsModal.pixels', { value: secondaryFontSize })}
+                valueText={t('subtitleSettingsModal.percent', { value: sizePercent(secondaryFontSize) })}
                 onChange={setSecondaryFontSize}
               />
             </section>
@@ -463,7 +463,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
               </div>
             </section>
 
-            <div className="flex min-h-[64px] items-center justify-center rounded-md bg-black p-4">
+            <div className="flex min-h-[64px] items-center justify-center rounded-md bg-gradient-to-br from-sky-300 via-amber-100 to-emerald-700 p-4">
               <span
                 style={{
                   fontSize: `${subtitleFontSize}px`,
@@ -471,7 +471,7 @@ export const SubtitleSettingsModal: React.FC<SubtitleSettingsModalProps> = ({
                   backgroundColor: subtitleBackground,
                   fontFamily: fontFamilyCss(subtitleFont),
                   padding: '2px 8px',
-                  textShadow: '0 0 4px #000, 0 0 8px #000',
+                  textShadow: subtitleShadow(subtitleFontSize, backgroundOn),
                 }}
                 className="text-center"
               >

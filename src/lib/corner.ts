@@ -16,8 +16,8 @@ export const CORNER_MARGIN = 16;
 /** Below this window width the box shrinks in step (0.75 at the 960 px minimum), never under that. */
 const FULL_SIZE_WINDOW = 1280;
 const MIN_SCALE = 0.75;
-/** mpv's sub-scale while in the corner, relative to the user's own size (subtitles shrink with the box). */
-export const CORNER_SUB_SCALE = 0.5;
+/** Subtitles shrink with the picture; in the corner they are a little larger than that, to stay readable. */
+export const CORNER_SUB_SCALE = 1.3;
 
 const ORDER: Corner[] = ['bottom-end', 'bottom-start', 'top-start', 'top-end'];
 
@@ -62,9 +62,9 @@ export function nextCorner(corner: Corner): Corner {
 }
 
 /**
- * The subtitle size to hand to both players while the video is in the corner: the web player's
- * `cueRule` fontSize and, divided by 20, mpv's `set_sub_scale`. Outside the corner it is unchanged.
+ * The subtitle size to hand to both players while the video is in the corner (`cuePixels`, and mpv's
+ * `set_sub_scale`). Outside the corner it is unchanged.
  */
 export function subtitleSizeFor(size: number, inCorner: boolean): number {
-  return inCorner ? Math.max(1, Math.round(size * CORNER_SUB_SCALE)) : size;
+  return inCorner ? Math.round(size * CORNER_SUB_SCALE) : size;
 }

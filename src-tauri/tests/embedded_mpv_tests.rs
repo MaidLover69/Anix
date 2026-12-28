@@ -1,4 +1,4 @@
-use anix_lib::embedded_mpv::{is_gpl_license, margins, plan, Action, AudioPreset, Fit, Op};
+use anix_lib::embedded_mpv::{default_sub_font, is_gpl_license, margins, plan, Action, AudioPreset, Fit, Op};
 
 const BASE: &str = "http://127.0.0.1:40000/token";
 
@@ -370,7 +370,7 @@ fn subtitle_style_maps_to_fixed_properties_and_refuses_bad_values() {
     assert_eq!(one(Action::SetSubBorderStyle { boxed: true }).unwrap(), vec![Op::Set("sub-border-style", "background-box".into())]);
     assert_eq!(one(Action::SetSubBorderStyle { boxed: false }).unwrap(), vec![Op::Set("sub-border-style", "outline-and-shadow".into())]);
     assert_eq!(one(Action::SetSubFont { name: Some("Noto Sans JP".into()) }).unwrap(), vec![Op::Set("sub-font", "Noto Sans JP".into())]);
-    assert_eq!(one(Action::SetSubFont { name: None }).unwrap(), vec![Op::Set("sub-font", "sans-serif".into())]);
+    assert_eq!(one(Action::SetSubFont { name: None }).unwrap(), vec![Op::Set("sub-font", default_sub_font().into())]);
     // Refused: not #RRGGBB, an extra mpv option smuggled in, control characters, empty or huge names, NaN.
     for bad in ["red", "#fff", "#GGGGGG", "#ffffff,sub-file=x", "ffffff", "#ffffff\n"] {
         assert!(one(Action::SetSubColor { color: bad.into() }).is_err(), "{bad:?}");

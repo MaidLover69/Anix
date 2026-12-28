@@ -36,6 +36,12 @@ Anix uses open-source components. Components under licences that ask for a notic
 - Used for: drawing styled (ASS) subtitles inside libmpv.
 - Licence: ISC, copyright the libass authors (full text in `usr/share/licenses/anix/libass-ISC.txt` in the AppImage). Used unmodified and dynamically linked. Source code: https://github.com/libass/libass (0.17.4).
 
+## Fira Sans
+
+- Used for: the default subtitle font (`resources/fonts/FiraSans-Regular.ttf`), when Trebuchet MS is not installed.
+- Licence: SIL Open Font License 1.1. The copyright notice and full licence text are in `resources/fonts/OFL.txt`.
+- The font file is included unmodified. Source: https://github.com/mozilla/Fira.
+
 ## Anime4K
 
 - Used for: the optional Anime4K upscaling presets of the embedded player (`resources/anime4k`).

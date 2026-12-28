@@ -61,7 +61,7 @@ for (const corner of ['bottom-end', 'bottom-start', 'top-end', 'top-start']) {
 }
 
 {
-  assert.equal(C.subtitleSizeFor(20, true), 10);
+  assert.equal(C.subtitleSizeFor(20, true), 26);
   assert.equal(C.subtitleSizeFor(20, false), 20);
 }
 

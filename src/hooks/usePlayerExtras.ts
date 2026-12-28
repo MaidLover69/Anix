@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
+import { pictureHeight } from '../lib/subtitleStyle';
 import { invoke } from '@tauri-apps/api/core';
 import { fetchMpvChapters, mpvAction, sendMpv } from './useEmbeddedMpv';
 import { useDialogueBoost } from './useDialogueBoost';
@@ -204,6 +205,8 @@ export function usePlayerExtras({ videoRef, elementRef, isMpv, episodeKey, title
     resetAdjust,
     videoStyle,
     cueStyle,
+    boxHeight: box[1],
+    pictureHeight: pictureHeight(box[0], box[1], ratio),
     frameStep,
     screenshot,
     savedAt,

@@ -172,6 +172,38 @@ fn hex_color(color: &str) -> Result<&str, String> {
 /// The longest font family name accepted.
 const MAX_FONT_NAME: usize = 100;
 
+/// The font Anix brings for subtitles (`resources/fonts`), close to Trebuchet MS.
+const BUNDLED_SUB_FONT: &str = "Fira Sans";
+
+/// The default subtitle look (same numbers as `src/lib/subtitleStyle.ts`), on 720 lines. Files that
+/// bring their own style keep it.
+const SUBTITLE_LOOK: [(&str, &str); 6] = [
+    ("sub-font-size", "48"),
+    ("sub-outline-size", "4"),
+    ("sub-shadow-offset", "2"),
+    ("sub-margin-y", "36"),
+    // Sized by the picture and kept inside it, whatever the window's shape.
+    ("sub-scale-with-window", "no"),
+    ("sub-use-margins", "no"),
+];
+
+/// Trebuchet MS where it is installed (its licence does not let Anix ship it), else the bundled font.
+pub fn default_sub_font() -> &'static str {
+    static FONT: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        const WANTED: &str = "Trebuchet MS";
+        let found = crate::commands::player::sanitized_command("fc-match")
+            .args(["--format", "%{family[0]}", WANTED])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+        match found {
+            Ok(out) if out.stdout == WANTED.as_bytes() => WANTED,
+            _ => BUNDLED_SUB_FONT,
+        }
+    })
+}
+
 fn font_name(name: &str) -> Result<&str, String> {
     if name.is_empty() || name.chars().count() > MAX_FONT_NAME || name.chars().any(char::is_control) {
         return Err("A font name must be 1 to 100 characters without control characters".to_string());
@@ -319,7 +351,7 @@ pub fn plan(action: &Action, proxy_base: &str) -> Result<Vec<Op>, String> {
             vec![Set("sub-border-style", if *boxed { "background-box" } else { "outline-and-shadow" }.to_string())]
         }
         Action::SetSubFont { name } => {
-            let name = name.as_deref().map_or(Ok("sans-serif"), font_name)?;
+            let name = name.as_deref().map_or(Ok(default_sub_font()), font_name)?;
             vec![Set("sub-font", name.to_string())]
         }
         Action::SetSubPos { value } => {
@@ -474,6 +506,7 @@ impl Player {
 static PLAYER: OnceCell<Player> = OnceCell::new();
 static APP: OnceCell<AppHandle> = OnceCell::new();
 static SHADER_DIR: OnceCell<PathBuf> = OnceCell::new();
+static FONT_DIR: OnceCell<PathBuf> = OnceCell::new();
 /// The engine decision of this run, made once before the window exists.
 static DECISION: OnceCell<Start> = OnceCell::new();
 /// `None` while the web engine is chosen; otherwise whether the embedded player started.
@@ -870,6 +903,7 @@ pub fn install(app: &AppHandle) {
     let _ = APP.set(app.clone());
     if let Ok(dir) = app.path().resource_dir() {
         let _ = SHADER_DIR.set(dir.join("resources/anime4k"));
+        let _ = FONT_DIR.set(dir.join("resources/fonts"));
     }
     if CRASH_SWITCH_NOTICE.swap(false, Ordering::SeqCst) {
         // The switch itself happened before logging started; this is its record in anix.log.
@@ -1039,6 +1073,13 @@ fn start(app: &AppHandle) -> Result<(), String> {
     }
     for (name, value) in policy::cache_options(&settings, &cache_dir().unwrap_or_default()) {
         player.set_option(name, &value)?;
+    }
+    // Looks only: an older libmpv without one of these options still plays.
+    for (name, value) in SUBTITLE_LOOK {
+        let _ = player.set_option(name, value);
+    }
+    if let Some(dir) = FONT_DIR.get().and_then(|d| d.to_str()) {
+        let _ = player.set_option("sub-fonts-dir", dir);
     }
     // Only builds with Lua have these (the LGPL build has none); off wherever they exist.
     for name in ["ytdl", "osc"] {

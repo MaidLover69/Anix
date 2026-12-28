@@ -5,7 +5,10 @@ interface SecondarySubtitleProps {
   videoRef: RefObject<HTMLVideoElement>;
   /** WebVTT URL of the second track. */
   src: string;
+  /** CSS pixels. */
   fontSize: number;
+  fontFamily: string;
+  textShadow: string;
   color: string;
   background: string;
   /** The same delay the main subtitles use. */
@@ -29,6 +32,8 @@ export const SecondarySubtitle: React.FC<SecondarySubtitleProps> = ({
   videoRef,
   src,
   fontSize,
+  fontFamily,
+  textShadow,
   color,
   background,
   delayMs,
@@ -120,7 +125,8 @@ export const SecondarySubtitle: React.FC<SecondarySubtitleProps> = ({
             color,
             backgroundColor: background,
             padding: '1px 8px',
-            textShadow: '0 0 4px #000, 0 0 8px #000',
+            fontFamily,
+            textShadow,
           }}
         >
           {line}

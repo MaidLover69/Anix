@@ -4,7 +4,7 @@
 import { isSoundOutputFailure } from '../src/lib/mediaError.ts';
 import { pauseMedia } from '../src/lib/pauseMedia.ts';
 import assert from 'node:assert/strict';
-import { backgroundCss, cueRule, fontFamilyCss, isHexColor, migrateLegacyBackground, rgbaCss } from '../src/lib/subtitleStyle.ts';
+import { backgroundCss, cueBottom, cuePixels, cueRule, DEFAULT_FONT_CSS, fontFamilyCss, isHexColor, migrateLegacyBackground, migrateOldLook, pictureHeight, rgbaCss, subtitleShadow } from '../src/lib/subtitleStyle.ts';
 import { MpvMedia } from '../src/components/player/mpvMedia.ts';
 import { END_STALL_MS, LOAD_STALL_MS, STALL_MS, watchStall } from '../src/lib/stall.ts';
 import { addedTrackId, duplicatesFileTrack, fileSubtitleTracks, providerIndex, subtitleAtLoad, subtitleCorrection } from '../src/lib/mpvSubtitles.ts';
@@ -332,12 +332,12 @@ console.log('stall watchdog: ok');
 }
 
 {
-  assert.equal(rgbaCss('#000000', 50), 'rgba(0, 0, 0, 0.5)', "today's look");
+  assert.equal(rgbaCss('#000000', 50), 'rgba(0, 0, 0, 0.5)');
   assert.equal(rgbaCss('#ff8000', 150), 'rgba(255, 128, 0, 1)', 'opacity is clamped');
   assert.equal(rgbaCss('red', 50), 'rgba(0, 0, 0, 0.5)', 'a bad colour falls back');
   assert.equal(backgroundCss(false, '#ffffff', 80), 'transparent');
   assert.ok(isHexColor('#AbCdEf') && !isHexColor('#fff') && !isHexColor('red; x') && !isHexColor(undefined));
-  assert.equal(fontFamilyCss(''), 'inherit');
+  assert.equal(fontFamilyCss(''), DEFAULT_FONT_CSS);
   // `inherit` is a whole-value keyword: in a list it makes the browser drop the declaration.
   assert.equal(fontFamilyCss('Noto Sans JP'), '"Noto Sans JP", sans-serif');
   const hostile = fontFamilyCss('A"; } </style><script>x\\\n{');
@@ -347,6 +347,23 @@ console.log('stall watchdog: ok');
   assert.equal(migrateLegacyBackground('rgba(0, 0, 0, 0.5)'), null);
   assert.equal(migrateLegacyBackground('transparent').subtitleBackgroundOn, false);
   assert.equal(migrateLegacyBackground('#000000').subtitleBackgroundOpacity, 100);
+  // The text grows with the picture, not with the window around it.
+  assert.equal(cuePixels(20, 1080), 60);
+  assert.equal(cuePixels(20, 540), 30);
+  assert.equal(cuePixels(20, 0), 10, 'never too small to read');
+  assert.equal(pictureHeight(1600, 1200, 16 / 9), 900, 'letterboxed');
+  assert.equal(pictureHeight(1600, 1200, Number.NaN), 1200, 'before the video is known');
+  assert.equal(cueBottom(1200, 900), 195, 'the black bar, then 5 % of the picture');
+  assert.equal(cueBottom(1080, 1080), 54);
+  assert.ok(subtitleShadow(60, false).includes('6px 0px 0 #000'), 'an outline of 4 on 720 lines is 6 on 1080');
+  assert.ok(!subtitleShadow(60, true).includes('6px'), 'a box needs no outline');
+  // Old settings: the untouched grey box goes, a changed one stays, a chosen size keeps its height.
+  const box = { subtitleBackgroundOn: true, subtitleBackgroundColor: '#000000', subtitleBackgroundOpacity: 50, subtitleColor: '#ffffff', subtitleFontSize: 20 };
+  assert.deepEqual(migrateOldLook(box), { ...box, subtitleBackgroundOn: false });
+  assert.equal(migrateOldLook({ ...box, subtitleBackgroundOpacity: 80 }).subtitleBackgroundOn, true);
+  assert.equal(migrateOldLook({ ...box, subtitleFontSize: 30 }).subtitleFontSize, 24);
+  assert.equal(migrateOldLook({ ...box, subtitleFontSize: 12 }).subtitleFontSize, 12);
+  assert.deepEqual(migrateOldLook({ showChoices: { b: { speed: 2 }, a: { subtitleSize: 30, speed: 1 } } }).showChoices, { b: { speed: 2 }, a: { subtitleSize: 24, speed: 1 } });
   console.log('subtitle style: ok');
 }
 

@@ -556,6 +556,7 @@
     "one": "{count} in the queue",
     "other": "{count} in the queue"
   },
+  "downloads.largestFirst": "Largest first",
   "downloads.loading": "Loading downloads",
   "downloads.newDownloadsGoHere": "New downloads go here",
   "downloads.noDownloadsYet": "No downloads yet",

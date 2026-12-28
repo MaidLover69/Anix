@@ -12,4 +12,8 @@ assert.equal(groups[0].cover, 'x.jpg');
 assert.equal(groups[1].title, 'S1');
 
 assert.deepEqual([...hiddenDownloads(['download:a', 'download:b,c', 'library:d'])], ['a', 'b', 'c']);
+const sized = (id, anilist_id, file_size) => ({ ...row(id, anilist_id, 1), file_size });
+const library = [sized('s', 1, 10), sized('b', 2, 30), sized('n', 3, null)];
+assert.deepEqual(groupBySeries(library, true).map((g) => [g.id, g.bytes]), [[2, 30], [1, 10], [3, 0]]);
+assert.deepEqual(groupBySeries(library).map((g) => g.id), [1, 2, 3]);
 console.log('download-groups-test: ok');

@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { CheckCircle2, ChevronDown, ListChecks, Trash2 } from 'lucide-react';
+import { ArrowDownWideNarrow, CheckCircle2, ChevronDown, ListChecks, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Button, hasOpenModal } from '../ui';
 import { CoverThumb } from '../library/CoverThumb';
@@ -21,7 +21,9 @@ export const SavedSection: React.FC<{
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
+  const [largestFirst, setLargestFirst] = useState(false);
   const selected = records.filter((r) => picked.has(r.id));
+  const total = formatBytes(records.reduce((sum, r) => sum + (r.file_size ?? 0), 0));
 
   const leave = () => {
     setSelecting(false);
@@ -54,7 +56,7 @@ export const SavedSection: React.FC<{
         >
           <CheckCircle2 aria-hidden="true" />
           <span>
-            {t('downloads.saved')} <span className="tabular-nums">({records.length})</span>
+            {t('downloads.saved')} <span className="tabular-nums">({records.length}{total ? ` · ${total}` : ''})</span>
           </span>
         </h2>
         {selecting ? (
@@ -77,18 +79,24 @@ export const SavedSection: React.FC<{
             </Button>
           </div>
         ) : (
-          <Button variant="secondary" size="sm" onClick={() => setSelecting(true)}>
-            <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
-            {t('downloads.select')}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant={largestFirst ? 'secondary' : 'ghost'} size="sm" aria-pressed={largestFirst} onClick={() => setLargestFirst(!largestFirst)}>
+              <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
+              {t('downloads.largestFirst')}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setSelecting(true)}>
+              <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
+              {t('downloads.select')}
+            </Button>
+          </div>
         )}
       </div>
 
-      {groupBySeries(records).map((group) => {
+      {groupBySeries(records, largestFirst).map((group) => {
         const ids = group.episodes.map((r) => r.id);
         const whole = ids.every((id) => picked.has(id));
         const open = !collapsed.has(group.id);
-        const size = formatBytes(group.episodes.reduce((sum, r) => sum + (r.file_size ?? 0), 0));
+        const size = formatBytes(group.bytes);
         return (
           <div key={group.id} className="flex flex-col gap-2">
             <div className="flex items-center gap-3">

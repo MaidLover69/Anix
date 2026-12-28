@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDownWideNarrow, CheckCircle2, ChevronDown, ListChecks, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Button, hasOpenModal } from '../ui';
@@ -24,6 +24,17 @@ export const SavedSection: React.FC<{
   const [largestFirst, setLargestFirst] = useState(false);
   const selected = records.filter((r) => picked.has(r.id));
   const total = formatBytes(records.reduce((sum, r) => sum + (r.file_size ?? 0), 0));
+
+  // Select and Cancel replace each other; the focus follows, unless it is somewhere else already.
+  const toolbar = useRef<HTMLDivElement>(null);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  const wasSelecting = useRef(selecting);
+  useEffect(() => {
+    if (wasSelecting.current === selecting) return;
+    wasSelecting.current = selecting;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (selecting ? toolbar.current : selectButton.current)?.focus();
+  }, [selecting]);
 
   const leave = () => {
     setSelecting(false);
@@ -60,7 +71,7 @@ export const SavedSection: React.FC<{
           </span>
         </h2>
         {selecting ? (
-          <div role="toolbar" aria-label={t('downloads.selectionActions')} className="flex flex-wrap items-center gap-2">
+          <div ref={toolbar} tabIndex={-1} role="toolbar" aria-label={t('downloads.selectionActions')} className="flex flex-wrap items-center gap-2">
             <span role="status" className="text-xs tabular-nums text-text-secondary">
               {t('downloads.selectedCount', { count: selected.length })}
             </span>
@@ -84,7 +95,7 @@ export const SavedSection: React.FC<{
               <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
               {t('downloads.largestFirst')}
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setSelecting(true)}>
+            <Button ref={selectButton} variant="secondary" size="sm" onClick={() => setSelecting(true)}>
               <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
               {t('downloads.select')}
             </Button>

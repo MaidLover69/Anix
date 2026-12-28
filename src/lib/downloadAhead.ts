@@ -13,6 +13,11 @@ export function episodesAhead(after: number, count: number, released: number | n
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
 }
 
+/** Whether downloads wait: an episode is being streamed and something still loads it. */
+export function holdsDownloads(player: { open: boolean; local: boolean; loaded: boolean; idle: number }): boolean {
+  return player.open && !player.local && !player.loaded && player.idle === 0;
+}
+
 /** Only series in the list; the check at app start only takes the ones being watched. */
 export function mayDownloadAhead(trigger: 'watching' | 'start', status: string | null): boolean {
   return trigger === 'start' ? status === 'CURRENT' : status !== null;

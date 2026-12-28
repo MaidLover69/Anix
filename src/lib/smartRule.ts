@@ -9,7 +9,7 @@
 const SINGLE_KEYS = ['q', 'status', 'season', 'year', 'yfrom', 'yto', 'epmin', 'epmax', 'maxpop', 'score', 'studio', 'sort'] as const;
 const LIST_KEYS = ['genre', 'xgenre', 'tag', 'xtag', 'format'] as const;
 const MAX_VALUE_CHARS = 80;
-const MAX_GENRES = 12;
+export const MAX_GENRES = 12;
 /** Upper case words with underscores (AniList enums such as TV_SHORT, SCORE_DESC). */
 const ENUM = /^[A-Z][A-Z0-9_]{0,30}$/;
 

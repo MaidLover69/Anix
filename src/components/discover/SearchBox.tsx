@@ -30,7 +30,9 @@ export const SearchBox: React.FC<SearchBoxProps> = ({ value, placeholder, sugges
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
-    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && suggestions.length > 0) {
+    // Closed, the arrows are the field's, except that Down opens the list again (TV mode moves on instead).
+    const reopen = e.key === 'ArrowDown' && !document.documentElement.hasAttribute('data-tv');
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && suggestions.length > 0 && (open || reopen)) {
       e.preventDefault();
       setDismissed(false);
       const step = e.key === 'ArrowDown' ? 1 : -1;

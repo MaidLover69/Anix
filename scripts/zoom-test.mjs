@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { maxZoomFor, maxZoomNow, stepZoom, effectiveZoom, parseZoom } from '../src/lib/zoom.ts';
 import { nextPollMs, pollBudgetMs } from '../src/lib/thumbPoll.ts';
 import { tvModeActive, tvZoomFor, pickSpatial } from '../src/lib/tvMode.ts';
-import { inputKeepsArrow, sliderKeepsArrow, backAction } from '../src/lib/tvKeys.ts';
+import { inputKeepsArrow, opensList, sliderKeepsArrow, backAction } from '../src/lib/tvKeys.ts';
 
 // The layout stays at least 960 CSS px wide.
 assert.equal(maxZoomFor(960), 100);
@@ -112,6 +112,11 @@ assert.equal(inputKeepsArrow('text', 'left', false), true, 'Left / Right still m
 assert.equal(inputKeepsArrow('text', 'down', true), true, 'a combobox picks with Down');
 assert.equal(inputKeepsArrow('number', 'up', false), true);
 assert.equal(inputKeepsArrow('checkbox', 'right', false), false);
+// A combobox suggests only while its list is open.
+assert.equal(opensList(false, 'combobox', 'true'), true);
+assert.equal(opensList(false, 'combobox', 'false'), false);
+assert.equal(opensList(true, null, null), true, 'a datalist');
+assert.equal(opensList(false, null, null), false);
 // Player sliders: the seek bar seeks with Left / Right, the bar's volume uses Up / Down, a side panel's slider Left / Right.
 assert.equal(sliderKeepsArrow('seek', 'left'), true);
 assert.equal(sliderKeepsArrow('seek', 'down'), false);

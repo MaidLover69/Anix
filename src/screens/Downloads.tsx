@@ -2,6 +2,7 @@ import React, { useId, useState } from 'react';
 import { BrowseAnimeButton } from '../components/library/BrowseAnimeButton';
 import { AlertTriangle, Clock, Download, FolderOpen, Pause, Play, RotateCw, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
+import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, EmptyState, ErrorState, Modal, Spinner, Switch, errorMessage } from '../components/ui';
 import {
@@ -312,6 +313,7 @@ export const Downloads: React.FC = () => {
   const query = useAllDownloads({ watch: true });
   const speeds = useDownloadSpeeds((query.data ?? []).some((d) => d.status.toUpperCase() === 'DOWNLOADING')).data ?? {};
   const deleteDownload = useDeleteDownload();
+  const queryClient = useQueryClient();
   const retryDownload = useRetryDownload();
   const { paused, setPaused } = useDownloadsPaused();
   const [pendingDelete, setPendingDelete] = useState<DownloadRecord | null>(null);
@@ -378,12 +380,14 @@ export const Downloads: React.FC = () => {
         let reason = '';
         for (const { id } of records) {
           try {
-            await deleteDownload.mutateAsync({ id, deleteFile: deleteFiles });
+            // Not the mutation: it would refetch after every row.
+            await invoke('delete_download', { id, deleteFile: deleteFiles });
           } catch (err) {
             failed += 1;
             reason = errorMessage(err);
           }
         }
+        await queryClient.invalidateQueries({ queryKey: ['allDownloads'] });
         if (failed > 0) throw new Error(`${t('downloads.someNotRemoved', { count: failed })} ${reason}`);
       },
     });

@@ -11,7 +11,7 @@ import { pickSpatial, type Box, type Direction } from './tvMode';
 import { lookupAction, TV_ACTIONS } from './shortcuts';
 import { goBack } from '../stores/tabsStore';
 import { prefersLessMotion } from './motion';
-import { backAction, BUTTON_INPUTS, inputKeepsArrow, sliderKeepsArrow } from './tvKeys';
+import { backAction, BUTTON_INPUTS, inputKeepsArrow, opensList, sliderKeepsArrow } from './tvKeys';
 
 const FOCUSABLE = [
   'a[href]',
@@ -43,7 +43,7 @@ const actionOf = (e: KeyboardEvent): string | undefined => {
 };
 
 function usesArrows(el: Element, direction: Direction): boolean {
-  if (el instanceof HTMLInputElement) return inputKeepsArrow(el.type, direction, el.list !== null || el.getAttribute('role') === 'combobox');
+  if (el instanceof HTMLInputElement) return inputKeepsArrow(el.type, direction, opensList(el.list !== null, el.getAttribute('role'), el.getAttribute('aria-expanded')));
   return el.closest(OWN_ARROWS) !== null;
 }
 
@@ -167,6 +167,12 @@ function afterOthers(e: KeyboardEvent): void {
     if (action === 'blur') (target as HTMLElement).blur();
     else goBack();
   } else if (id === 'tv.controls') {
+    // A remote has no Space: Enter ticks a checkbox.
+    if (target instanceof HTMLInputElement && target.type === 'checkbox') {
+      e.preventDefault();
+      if (!e.repeat) target.click();
+      return;
+    }
     // Enter on the video (no skip countdown took it): show the controls with the seek bar focused.
     if (target.closest(PLAYER_CONTROL)) return;
     const bar = seekBarFor(target);

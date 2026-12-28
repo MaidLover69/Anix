@@ -75,7 +75,8 @@ export const Seasons: React.FC = () => {
     initialPageParam: 1,
     getNextPageParam: (last, pages) => (last.length >= PER_PAGE || (fallback && last.length > 0) ? pages.length + 1 : undefined),
     // Kept while an anime is open, so Back finds the same list and scroll position.
-    staleTime: 10 * 60 * 1000,
+    // Never refetched while cached: that would read every loaded page again.
+    staleTime: Infinity,
   });
   const list = useMemo(() => [...new Map(data?.pages.flat().map((m) => [m.id, m])).values()], [data]);
 

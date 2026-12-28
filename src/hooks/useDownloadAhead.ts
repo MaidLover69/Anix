@@ -3,13 +3,13 @@
  * episode it streams is entirely loaded; until it is, every download waits (the backend pauses
  * them). Nothing here runs on a timer once the app is idle.
  */
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { create } from 'zustand';
-import { dueDeletions, episodesAhead, isEntirelyLoaded, mayDownloadAhead, watchedDownloads } from '../lib/downloadAhead';
+import { dueDeletions, episodesAhead, holdsDownloads, isEntirelyLoaded, mayDownloadAhead, watchedDownloads } from '../lib/downloadAhead';
 import { WATCHED_FRACTION, hasPlayedEnough, playedStep, releasedEpisodeCount } from './watchProgress';
 import { episodeDownloads } from './useDownloads';
 import { useUIStore } from '../stores/uiStore';
@@ -39,6 +39,8 @@ let client: QueryClient | null = null;
 let openEpisode: string | null = null;
 let openIsLocal = false;
 let loaded = false;
+/** How many say that nothing is loading: an error screen, a closed external player. */
+let idle = 0;
 /** The open episode once it has been watched. */
 let finished: Episode | null = null;
 
@@ -49,7 +51,7 @@ function report() {
   sendQueued = true;
   queueMicrotask(() => {
     sendQueued = false;
-    const loading = openEpisode !== null && !openIsLocal && !loaded;
+    const loading = holdsDownloads({ open: openEpisode !== null, local: openIsLocal, loaded, idle });
     if (loading === useStreamHold.getState().loading) return;
     useStreamHold.setState({ loading });
     invoke('set_stream_loading', { loading }).catch(() => undefined);
@@ -72,8 +74,14 @@ async function sweep() {
   const settings = await invoke<AppSettings>('get_settings');
   if (settings.delete_after_watching !== true) return writeMarks([]);
   for (const id of dueDeletions(readMarks(), openEpisode)) {
-    await invoke('delete_download', { id, deleteFile: true });
-    writeMarks(readMarks().filter((mark) => mark.id !== id));
+    // It may have been opened while an earlier delete ran.
+    if (!dueDeletions(readMarks(), openEpisode).includes(id)) continue;
+    try {
+      await invoke('delete_download', { id, deleteFile: true });
+      writeMarks(readMarks().filter((mark) => mark.id !== id));
+    } catch (err) {
+      console.warn('Delete after watching:', err);
+    }
   }
   client?.invalidateQueries({ queryKey: ['allDownloads'] });
   client?.invalidateQueries({ queryKey: ['localMedia'] });
@@ -165,33 +173,41 @@ export function useEpisodeSession(anilistId: number, episodeNumber: number, loca
   }, [anilistId, episodeNumber, local]);
 }
 
-/** Follows the video: whether it is entirely loaded, and whether it has been watched. */
+/** While `stopped`, nothing is loading the open episode, so downloads need not wait. */
+export function useStreamIdle(stopped: boolean) {
+  useEffect(() => {
+    if (!stopped) return;
+    idle += 1;
+    report();
+    return () => {
+      idle -= 1;
+      report();
+    };
+  }, [stopped]);
+}
+
+/** Follows the video: whether it is entirely loaded, and whether it has been watched.
+ * Returns what to call when it was watched to the end somewhere else (the external player). */
 export function useDownloadAhead(videoRef: RefObject<HTMLVideoElement>, target: Episode & { local: boolean }) {
   const targetRef = useRef(target);
   targetRef.current = target;
+  const finishRef = useRef(() => {});
 
   useEffect(() => {
     let queued = false;
     let watched = false;
     let played = 0;
     let last: number | null = null;
-    const tick = () => {
-      const video = videoRef.current;
-      if (!video) return;
-      const { anilistId, episodeNumber, category, local } = targetRef.current;
-      const { currentTime, duration } = video;
-      if (last !== null && !video.paused && !video.seeking) played += playedStep(last, currentTime);
-      last = currentTime;
-
-      loaded = local || video.ended || isEntirelyLoaded(video.buffered, currentTime, duration);
-      report();
-      if (loaded && !queued && (local || video.readyState > 0)) {
-        queued = true;
-        quietly(queueAhead(anilistId, episodeNumber, category, 'watching'));
-      }
-
-      if (watched || !hasPlayedEnough(played, duration) || currentTime / duration < WATCHED_FRACTION) return;
+    const queueNext = () => {
+      if (queued) return;
+      queued = true;
+      const { anilistId, episodeNumber, category } = targetRef.current;
+      quietly(queueAhead(anilistId, episodeNumber, category, 'watching'));
+    };
+    const markWatched = () => {
+      if (watched) return;
       watched = true;
+      const { anilistId, episodeNumber, category, local } = targetRef.current;
       finished = { anilistId, episodeNumber, category };
       quietly(invoke('drop_auto_download', { anilistId, episodeNum: episodeNumber, category }));
       quietly(
@@ -209,6 +225,24 @@ export function useDownloadAhead(videoRef: RefObject<HTMLVideoElement>, target: 
         })()
       );
     };
+    finishRef.current = () => {
+      queueNext();
+      markWatched();
+    };
+    const tick = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      const { local } = targetRef.current;
+      const { currentTime, duration } = video;
+      if (last !== null && !video.paused && !video.seeking) played += playedStep(last, currentTime);
+      last = currentTime;
+
+      loaded = local || video.ended || isEntirelyLoaded(video.buffered, currentTime, duration);
+      report();
+      if (loaded && (local || video.readyState > 0)) queueNext();
+
+      if (hasPlayedEnough(played, duration) && currentTime / duration >= WATCHED_FRACTION) markWatched();
+    };
     const interval = window.setInterval(tick, TICK_MS);
     return () => {
       window.clearInterval(interval);
@@ -217,4 +251,6 @@ export function useDownloadAhead(videoRef: RefObject<HTMLVideoElement>, target: 
       report();
     };
   }, [videoRef]);
+
+  return useCallback(() => finishRef.current(), []);
 }

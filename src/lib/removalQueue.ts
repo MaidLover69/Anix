@@ -13,18 +13,23 @@ interface Pending {
 export function createRemovalQueue(onChange: (keys: string[]) => void) {
   const pending = new Map<string, Pending>();
   let counter = 0;
-  const changed = () => onChange([...pending.keys()]);
+  // Keys whose commit is running: still listed, so nothing shows up again halfway through.
+  const committing: string[] = [];
+  const changed = () => onChange([...pending.keys(), ...committing]);
 
   // A token ties a toast to its own schedule: a stale toast never acts on a newer removal of the same item.
   const commitNow = async (key: string, token?: number): Promise<boolean> => {
     const item = pending.get(key);
     if (!item || (token !== undefined && item.token !== token)) return false;
     pending.delete(key);
-    changed();
+    committing.push(key);
     try {
       await item.commit();
     } catch (error) {
       item.onError?.(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      committing.splice(committing.indexOf(key), 1);
+      changed();
     }
     return true;
   };

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { hidesWatched, linkedSeries, surpriseDraw, surprisePool, visibleTitles, SURPRISE_SORTS } from '../src/lib/discoverFilters.ts';
 import {
-  activeChips, bucketOf, cycleValue, DEFAULT_SORT, isBrowsing, MAX_HIDDEN_PAGES, nextPage, removeChip, searchFromParams,
+  activeChips, bucketOf, chipToFocus, cycleValue, DEFAULT_SORT, isBrowsing, MAX_HIDDEN_PAGES, nextPage, removeChip, searchFromParams,
   setEpisodes, setYears,
 } from '../src/lib/discoverView.ts';
 import { ruleFromSearch, searchFromRule } from '../src/lib/smartRule.ts';
@@ -111,6 +111,17 @@ for (const want of ['tag=Isekai', 'xtag=Isekai', '']) {
   assert.equal(at.toString(), want);
 }
 
+// A full list stays as it is: the value is neither dropped from one side nor added to the other.
+const twelve = (key) => Array.from({ length: 12 }, (_, i) => `${key}=g${i}`).join('&');
+assert.equal(cycleValue(url(twelve('genre')), 'genre', 'xgenre', 'New').toString(), twelve('genre'));
+assert.equal(cycleValue(url(`genre=New&${twelve('xgenre')}`), 'genre', 'xgenre', 'New').toString(), `genre=New&${twelve('xgenre')}`);
+assert.equal(cycleValue(url(twelve('genre')), 'genre', 'xgenre', 'g0').getAll('xgenre').join(), 'g0');
+
+// After a chip is removed: the one now in its place, else the one before, else none (-1).
+assert.equal(chipToFocus(0, 2), 0);
+assert.equal(chipToFocus(2, 2), 1);
+assert.equal(chipToFocus(0, 0), -1);
+
 // Episode buckets.
 assert.equal(setEpisodes(url(''), 'short').toString(), 'epmin=1&epmax=6');
 assert.equal(setEpisodes(url('epmax=6'), 'long').toString(), 'epmin=27');
@@ -149,6 +160,11 @@ assert.equal(nextPage([full, full.slice(1)], plainPages), undefined);
 assert.equal(nextPage([[0]], { ...plainPages, loose: true }), 2, 'fallback and studio pages can be short');
 assert.equal(nextPage([[]], { ...plainPages, loose: true }), undefined);
 assert.equal(nextPage([[]], { ...plainPages, loose: true, emptyEnds: false }), 2);
+// Studio pages cut down after the catalogue answered: two empty ones in a row end it.
+const cut = { ...plainPages, loose: true, emptyEnds: false };
+assert.equal(nextPage([[], []], cut), undefined);
+assert.equal(nextPage([[0], []], cut), 3);
+assert.equal(nextPage([[], [0]], cut), 3);
 // Hidden titles never make it read more than the guard allows.
 assert.equal(nextPage(Array(MAX_HIDDEN_PAGES).fill(full), { ...plainPages, cap: MAX_HIDDEN_PAGES }), undefined);
 assert.equal(nextPage(Array(MAX_HIDDEN_PAGES - 1).fill(full), { ...plainPages, cap: MAX_HIDDEN_PAGES }), MAX_HIDDEN_PAGES);

@@ -85,8 +85,9 @@ export const Results: React.FC<ResultsProps> = ({ results, query, filtered, onCl
     if (more) {
       return (
         <>
-          {!isFetchNextPageError && loading}
+          {/* Before the skeletons, or it would start out of view and nothing more would be read. */}
           {more}
+          {!isFetchNextPageError && loading}
         </>
       );
     }

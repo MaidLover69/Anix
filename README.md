@@ -63,6 +63,7 @@
 - **AniList, MyAnimeList & Comick**: Seamless tracker authentication. Finished episodes update your watch progress automatically, and watchlist status is synchronized bidirectionally.
 - **Watch History & Resume**: Local per-episode watch history with timestamp resume and progress indicators.
 - **Stats Dashboard**: Library view with detailed anime watching statistics.
+- **Yearly Recap**: Your year in anime from 20 December to 15 January, in a friendly and a mean version, to keep or save as a picture.
 
 ### Local Media Library & Linking
 - **Local Episode Linking**: "Load your own episodes" on any anime's page to link local media folders or video files directly to that title.

@@ -2,9 +2,16 @@
 
 ## 1.5.2
 
-A simpler Library, a better search, past seasons in the Schedule, and downloads that stay out of the way of what you are watching.
+A yearly recap, a simpler Library, a better search, past seasons in the Schedule, and downloads that stay out of the way of what you are watching.
+
+> **Updating from 1.5.1 or older:** the "Install update" button in those versions gives up after 30 seconds, which is too short on many connections. If it fails, download the 1.5.2 file from the website once. Your list, history and settings stay as they are. From 1.5.2 on, updates install normally.
 
 ### What's new and changed
+
+**Your year in anime**
+- New: a recap of what you watched, from 20 December to 15 January. The blue pill is the friendly one. The red pill judges you.
+- Save it as a picture to share. It is made on your computer, and nothing is sent anywhere.
+- Find it on Home (with Playful touches on) or in Library › History. Episodes you only marked as watched by hand are not counted.
 
 **Library**
 - Four tabs instead of a long row: My List, Collections, History (with your stats) and My Files. Downloads have their own page in the sidebar.
@@ -38,6 +45,8 @@ A simpler Library, a better search, past seasons in the Schedule, and downloads 
 - The sidebar stays open or collapsed as you set it, at any window size.
 
 **Fixes**
+- Installing an update from inside the app works on slower connections. It used to stop after 30 seconds.
+- When Anix cannot update itself, it says why and what to do.
 - The offer to switch to the build for newer systems is only shown to AppImage users.
 - The Library no longer says a change is waiting to be sent when no tracker is connected.
 - After too many requests in a short time, AniList is used again as soon as it allows it, not three minutes later.
@@ -53,6 +62,8 @@ New texts are translated into the other languages by AI, so some wording may be 
 - **Site windows** use a local proxy with the app's DNS-over-HTTPS lookup and retry cut connections; private addresses are refused.
 - **Plugin manifests**: optional `testedIn`, the countries where playback was checked.
 - **Trackers**: scores are sent to AniList with one decimal and to MyAnimeList as whole numbers.
+- **Updater**: the download uses the client without a total time limit. An `APPIMAGE` variable inherited from another app no longer makes an installed package look like an AppImage.
+- **Recap**: counted from the dated watch events that exist since 1.3.0, plus AniList's own statistics for genres and finished series when connected.
 - **Testing**: new Node and Rust tests for the changes above.
 
 ## 1.5.1

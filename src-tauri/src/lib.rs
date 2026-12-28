@@ -290,6 +290,9 @@ pub fn run() {
             // Downloads
             commands::create_download,
             commands::start_episode_download,
+            commands::queue_auto_downloads,
+            commands::set_stream_loading,
+            commands::drop_auto_download,
             commands::retry_download,
             commands::get_all_downloads,
             commands::set_downloads_paused,

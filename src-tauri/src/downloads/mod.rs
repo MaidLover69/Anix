@@ -1,3 +1,4 @@
+pub mod auto;
 pub mod engine;
 
 use crate::commands::player::sanitized_command;
@@ -280,13 +281,20 @@ pub fn disk_is_low(dir: &Path) -> bool {
     disk_space(dir).is_some_and(|(free, _)| free < LOW_DISK_BYTES)
 }
 
-pub fn check_storage(quality: &str) -> Result<StorageCheck, AppError> {
-    let dir = get_download_dir()?;
-    let needed_bytes = match quality {
-        "1080p" => P1080_BYTES,
+/// About how large an episode of `quality` is; "best" and unknown labels count as the largest.
+fn estimated_bytes(quality: &str) -> i64 {
+    match quality {
         "720p" => P720_BYTES,
         "480p" => P480_BYTES,
         "360p" => P360_BYTES,
+        _ => P1080_BYTES,
+    }
+}
+
+pub fn check_storage(quality: &str) -> Result<StorageCheck, AppError> {
+    let dir = get_download_dir()?;
+    let needed_bytes = match quality {
+        "1080p" | "720p" | "480p" | "360p" => estimated_bytes(quality),
         _ => P720_BYTES,
     };
 
@@ -2420,7 +2428,7 @@ where
         }
         // A command-line run that is stopped keeps what it fetched, so `downloads retry` or Try again
         // can continue it. The app's next start-up clean-up deletes the files of FAILED rows.
-        None if KEEP_ON_CANCEL.load(Ordering::SeqCst) => work.remove_where(|path| !is_resume_file(path)).await,
+        None if KEEP_ON_CANCEL.load(Ordering::SeqCst) || auto::pausing(id) => work.remove_where(|path| !is_resume_file(path)).await,
         _ => work.remove_all().await,
     }
     work.prune_folders();
@@ -2454,6 +2462,13 @@ where
             }
             info!("Download {} completed: {}", id, path);
             DownloadOutcome::Completed { path: finished.path, size: finished.size }
+        }
+        // No plugin has it yet: no failed row, a later trigger asks again.
+        Some(Err(_)) if auto::is_auto(id) && attempt.is_some_and(Attempt::found_nothing) => {
+            if let Err(e) = db::delete_download(pool, id).await {
+                warn!("Could not remove the automatic download {}: {}", id, e);
+            }
+            DownloadOutcome::Cancelled
         }
         Some(Err(message)) => {
             if let Some((next_try, after)) = attempt.and_then(|a| a.plan_next(id, &message)) {
@@ -2821,6 +2836,12 @@ async fn queue_loop(app: tauri::AppHandle) {
         warn!("Could not reconcile downloads from the previous run: {}", e);
     }
 
+    let warn_to = app.clone();
+    auto::on_low_space(move || {
+        if let Err(e) = tauri::Emitter::emit(&warn_to, "download-ahead-low-space", ()) {
+            warn!("Could not report the low disk space: {}", e);
+        }
+    });
     let lookup: LookupFn = Arc::new(move |record, ask| {
         let app = app.clone();
         Box::pin(async move { ask_extensions(&app, &record, &ask).await })
@@ -2839,7 +2860,7 @@ async fn run_queue(pool: SqlitePool, lookup: LookupFn, place: Place, allowed: fn
     loop {
         // The semaphore only holds the most that may ever run at once.
         let allowed = tokio::task::spawn_blocking(allowed).await.unwrap_or(1);
-        if queue_paused() || MAX_QUEUE_DOWNLOADS - slots.available_permits() >= allowed {
+        if queue_paused() || auto::stream_loading() || MAX_QUEUE_DOWNLOADS - slots.available_permits() >= allowed {
             let _ = tokio::time::timeout(QUEUE_POLL_INTERVAL, QUEUE_WAKE.notified()).await;
             continue;
         }
@@ -2852,12 +2873,25 @@ async fn run_queue(pool: SqlitePool, lookup: LookupFn, place: Place, allowed: fn
             warn!("Could not check for downloads left by a command-line run: {}", e);
         }
         // Paused while the checks above ran: claim nothing.
-        if queue_paused() {
+        if queue_paused() || auto::stream_loading() {
             drop(permit);
             continue;
         }
-        match db::claim_next_queued_download(&pool).await {
-            Ok(Some(record)) => start_try(pool.clone(), record, &lookup, place.clone(), permit),
+        let folder = place.clone();
+        let include_auto = auto::may_start(&pool, move || match folder {
+            Place::Flat(dir) | Place::Under(dir) => Some(dir),
+            Place::Default => get_download_dir().ok(),
+        })
+        .await;
+        match db::claim_next_queued_download_where(&pool, include_auto).await {
+            Ok(Some(record)) => {
+                let id = record.id.clone();
+                start_try(pool.clone(), record, &lookup, place.clone(), permit);
+                // A stream may have started while the row was being claimed.
+                if auto::stream_loading() {
+                    auto::pause(&pool, &id).await;
+                }
+            }
             Ok(None) => {
                 drop(permit);
                 let _ = tokio::time::timeout(QUEUE_POLL_INTERVAL, QUEUE_WAKE.notified()).await;
@@ -3211,6 +3245,11 @@ impl Attempt {
     /// Whether `url` takes over from the stream an earlier try of the round downloaded from.
     fn switches_stream(&self, url: &str) -> bool {
         lock(&self.round).last_stream.as_ref().is_some_and(|last| *last != stream_key(url))
+    }
+
+    /// Whether no try of this round ever had a stream to download from.
+    fn found_nothing(&self) -> bool {
+        lock(&self.picked).is_none() && lock(&self.round).tries == 0
     }
 
     /// Notes that this try of row `id` failed with `error`. Returns the number of the next try

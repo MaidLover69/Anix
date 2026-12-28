@@ -98,6 +98,9 @@ pub async fn delete_download(
     let record = db::get_download_by_id(&state.pool, &id)
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(record) = &record {
+        downloads::auto::remember_deleted(record);
+    }
     if delete_file.unwrap_or(false) {
         if let Some(path) = record
             .as_ref()
@@ -176,6 +179,35 @@ pub async fn pick_download_directory(app: tauri::AppHandle) -> Result<Option<Str
         .await
         .map_err(|e| e.to_string())??;
     Ok(Some(dir.to_string_lossy().into_owned()))
+}
+
+/// Download ahead: queues those of `records` Anix does not have yet, while there is room.
+#[tauri::command]
+pub async fn queue_auto_downloads(state: State<'_, AppState>, records: Vec<DownloadRecord>) -> Result<usize, String> {
+    let dir = tokio::task::spawn_blocking(downloads::get_download_dir)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    downloads::auto::queue_auto(&state.pool, &dir, records).await.map_err(|e| e.to_string())
+}
+
+/// Whether an online episode is still loading in the player: automatic downloads wait for it.
+#[tauri::command]
+pub async fn set_stream_loading(state: State<'_, AppState>, loading: bool) -> Result<(), String> {
+    downloads::auto::set_stream_loading(&state.pool, loading).await;
+    Ok(())
+}
+
+/// The episode was watched: an automatic download of it that has not finished is not needed.
+#[tauri::command]
+pub async fn drop_auto_download(state: State<'_, AppState>, anilist_id: i64, episode_num: f64, category: String) -> Result<(), String> {
+    let dir = tokio::task::spawn_blocking(downloads::get_download_dir)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    downloads::auto::drop_auto(&state.pool, &dir, anilist_id, episode_num, &category)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Downloads a stream the player has already resolved. `headers` and `stream_type` are the

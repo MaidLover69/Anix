@@ -8,6 +8,7 @@ import { CustomSelect } from '../CustomSelect';
 import { Switch } from '../ui/Switch';
 import { useSaveSettings, useSettings } from '../../hooks/useSettings';
 import { DOWNLOAD_QUALITY_VALUES } from '../../lib/resolution';
+import { DOWNLOAD_AHEAD_CHOICES, KEEP_FREE_GB_CHOICES } from '../../lib/downloadAhead';
 import { useDownloadDirectory, useDownloadFolder } from '../../hooks/useDownloads';
 import { useUIStore } from '../../stores/uiStore';
 import { formatBytes } from '../library/format';
@@ -135,6 +136,43 @@ export const DownloadSettings: React.FC = () => {
             aria-describedby={hintId}
             checked={settings?.download_all_subtitles === true}
             onChange={(checked) => save.mutate({ download_all_subtitles: checked })}
+          />
+        )}
+      </Row>
+      <Row label={t('downloadSettings.ahead')} hint={t('downloadSettings.aheadHint')}>
+        {({ labelId, hintId }) => (
+          <CustomSelect
+            aria-labelledby={labelId}
+            aria-describedby={hintId}
+            className="w-36"
+            value={String(DOWNLOAD_AHEAD_CHOICES.includes(settings?.download_ahead ?? 0) ? settings?.download_ahead ?? 0 : 0)}
+            onChange={(value) => save.mutate({ download_ahead: Number(value) })}
+            options={DOWNLOAD_AHEAD_CHOICES.map((n) => ({
+              value: String(n),
+              label: n === 0 ? t('downloadSettings.aheadOff') : t('downloads.episodeCount', { count: n }),
+            }))}
+          />
+        )}
+      </Row>
+      <Row label={t('downloadSettings.keepFree')} hint={t('downloadSettings.keepFreeHint')}>
+        {({ labelId, hintId }) => (
+          <CustomSelect
+            aria-labelledby={labelId}
+            aria-describedby={hintId}
+            className="w-36"
+            value={String(KEEP_FREE_GB_CHOICES.includes(settings?.download_ahead_keep_free_gb ?? 10) ? settings?.download_ahead_keep_free_gb ?? 10 : 10)}
+            onChange={(value) => save.mutate({ download_ahead_keep_free_gb: Number(value) })}
+            options={KEEP_FREE_GB_CHOICES.map((gb) => ({ value: String(gb), label: formatBytes(gb * 1024 ** 3) }))}
+          />
+        )}
+      </Row>
+      <Row label={t('downloadSettings.deleteWatched')} hint={t('downloadSettings.deleteWatchedHint')}>
+        {({ labelId, hintId }) => (
+          <Switch
+            aria-labelledby={labelId}
+            aria-describedby={hintId}
+            checked={settings?.delete_after_watching === true}
+            onChange={(checked) => save.mutate({ delete_after_watching: checked })}
           />
         )}
       </Row>

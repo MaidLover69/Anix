@@ -22,6 +22,7 @@ import { noPluginsDetail, noPluginsTitle } from '../components/NoPluginsNotice';
 import { sameEpisode } from '../components/player/format';
 import { errorMessage, localizeError, rawErrorMessage } from '../components/ui/ErrorState';
 import { useAnimeDetails } from '../hooks/useAniList';
+import { useEpisodeSession } from '../hooks/useDownloadAhead';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { previousPath } from '../hooks/useNavHistory';
 import { playerContainerClass } from '../lib/playerContainer';
@@ -367,6 +368,8 @@ const WatchSession: React.FC<WatchSessionProps> = React.memo(function WatchSessi
       preferredProvider: settings.preferred_provider,
     });
   const localQuery = useLocalEpisodeSource(anilistId, episodeNumber, localRequested);
+  // While this episode streams, downloads wait.
+  useEpisodeSession(anilistId, episodeNumber, localMedia.isPending ? undefined : localRequested);
   // What the URL keeps when only the audio or the episode changes.
   const routeProvider = localChosen ? LOCAL_PROVIDER : explicitProvider;
 

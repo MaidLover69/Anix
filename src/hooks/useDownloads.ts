@@ -96,6 +96,24 @@ export function newQueuedDownload(fields: {
   };
 }
 
+/** The rows of a batch of episodes of one anime, as the download dialog and "Download ahead" make them. */
+export function episodeDownloads(
+  anime: { anilistId: number; title: string; cover: string | null },
+  episodes: number[],
+  choice: { provider: string; category: string; quality: string }
+): DownloadRecord[] {
+  return episodes.map((episode) =>
+    newQueuedDownload({
+      anilistId: anime.anilistId,
+      episodeNum: episode,
+      episodeTitle: `Episode ${episode}`, // i18n-ignore: stored with the download
+      seriesTitle: anime.title,
+      seriesCover: anime.cover,
+      ...choice,
+    })
+  );
+}
+
 export interface QueueDownloadsResult {
   queued: number;
   failures: { record: DownloadRecord; reason: string }[];

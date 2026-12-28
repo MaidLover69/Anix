@@ -55,6 +55,9 @@ const LocalizedApp: React.FC = () => {
   return <RouterProvider key={lang} router={router} useTransitions={false} />;
 };
 
+// Download ahead: its own chunk, started once.
+void import('./hooks/useDownloadAhead').then((m) => m.startDownloadAhead(queryClient));
+
 /** Mounts the setup dialog only while `needsSetup` holds; the dialog keeps its own other conditions. */
 const SetupGate: React.FC = () => {
   const settings = useSettings().data;

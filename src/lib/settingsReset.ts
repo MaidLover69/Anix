@@ -14,7 +14,7 @@ export const SECTION_RESET_KEYS: Readonly<Record<string, readonly string[]>> = {
     'preferred_provider', 'provider_order', 'hide_adult_content', 'preferred_sub_languages', 'preferred_dub_languages',
     'subtitle_variant_preference', 'only_preferred_languages', 'one_entry_per_series',
   ],
-  downloads: ['download_quality', 'max_parallel_downloads', 'download_speed_limit_kbps', 'download_all_subtitles'],
+  downloads: ['download_quality', 'max_parallel_downloads', 'download_speed_limit_kbps', 'download_all_subtitles', 'download_ahead', 'download_ahead_keep_free_gb', 'delete_after_watching'],
   system: ['minimize_to_tray', 'start_with_desktop', 'start_page', 'image_cache_mb'],
   network: ['doh_mode', 'doh_provider', 'catalogue_source'],
   notifications: ['release_notifications', 'release_check_hours', 'background_alerts'],

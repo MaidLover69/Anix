@@ -1658,14 +1658,23 @@ pub async fn update_download_progress(
 pub async fn claim_next_queued_download(
     pool: &SqlitePool,
 ) -> Result<Option<DownloadRecord>, AppError> {
+    claim_next_queued_download_where(pool, true).await
+}
+
+/// [`claim_next_queued_download`] that can leave automatic rows (`auto-` ids) waiting. The
+/// user's own rows always go first.
+pub async fn claim_next_queued_download_where(
+    pool: &SqlitePool,
+    include_auto: bool,
+) -> Result<Option<DownloadRecord>, AppError> {
     let sql = format!(
         r#"
         UPDATE downloads
         SET status = 'DOWNLOADING', progress = 0.0, error_msg = NULL, updated_at = ?1
         WHERE id = (
             SELECT id FROM downloads
-            WHERE status = 'QUEUED' AND owner IS NULL
-            ORDER BY created_at ASC, rowid ASC
+            WHERE status = 'QUEUED' AND owner IS NULL AND (?2 OR id NOT LIKE 'auto-%')
+            ORDER BY id LIKE 'auto-%', created_at ASC, rowid ASC
             LIMIT 1
         )
         RETURNING {}
@@ -1675,10 +1684,21 @@ pub async fn claim_next_queued_download(
 
     let row = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
         .bind(current_unix_millis())
+        .bind(include_auto)
         .fetch_optional(pool)
         .await?;
 
     Ok(row.map(map_download_row))
+}
+
+/// Puts a running row that was stopped to wait back in the queue, as a normal waiting row.
+pub async fn pause_download(pool: &SqlitePool, id: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE downloads SET status = 'QUEUED', progress = 0.0, error_msg = NULL, updated_at = ?1 WHERE id = ?2 AND status = 'DOWNLOADING'")
+        .bind(current_unix_millis())
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 /// For startup, before any download runs: rows still `DOWNLOADING` belong to a previous run

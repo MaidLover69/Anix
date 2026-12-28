@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.5.2
+
+A simpler Library, a better search, past seasons in the Schedule, and downloads that stay out of the way of what you are watching.
+
+### What's new and changed
+
+**Library**
+- Four tabs instead of a long row: My List, Collections, History (with your stats) and My Files. Downloads have their own page in the sidebar.
+- My List shows your own list and your connected trackers together. Filter by status, sort, search inside your list, see "Ep 5 of 12" and continue from the cover.
+- Going back from an anime page returns to the same tab, filter and place.
+- You can give a score while editing an entry. AniList and MyAnimeList receive it.
+
+**Discover**
+- Search suggests titles while you type, and "Did you mean…" helps with typos.
+- One panel for all filters: include or leave out genres and themes, pick several formats, a range of years, the number of episodes, a score and a studio. You can also leave out what is already in your list.
+- New rows to browse from, such as This season and Hidden gems. Results load as you scroll.
+
+**Schedule**
+- New: **Seasons** shows what came out in any past season and year.
+
+**Downloads**
+- New: **Download ahead** (Settings › Downloads, off by default). While Anix is open it downloads the next 1, 2, 3 or 5 episodes of a series in your list, and it stops before your disk has less free space than you chose.
+- What you are watching comes first: downloads wait until the episode you are streaming is fully loaded, then go on from where they were.
+- New: select several episodes, everything, or a whole series and delete them together.
+- New: **Delete after watching** (off by default).
+- See how much space each series takes, and sort by it.
+- The quality you choose now comes before the kind of subtitles, so choosing 1080p no longer ends in a 720p file.
+- Episodes you delete from your disk disappear from Anix.
+
+**Plugins**
+- Tell Anix your country (Settings › Plugins; it stays on your computer) and each plugin shows whether it plays there, or which country's VPN it needs.
+- Verify windows also open on connections that block or cut off some sites, and a page that only says "blocked" is explained as such.
+
+**Home and sidebar**
+- New: a TV mode button on Home.
+- The sidebar stays open or collapsed as you set it, at any window size.
+
+**Fixes**
+- The offer to switch to the build for newer systems is only shown to AppImage users.
+- The Library no longer says a change is waiting to be sent when no tracker is connected.
+
+New texts are translated into the other languages by AI, so some wording may be imperfect.
+
+### Technical changes
+
+- **Downloads**: one hold for the app's queue while an online stream is loading (partial files are kept, the user's own pause wins, command-line downloads are not affected). Automatic rows are marked by their id, so the database is unchanged. A row whose file is gone is removed only when its folder is known to be there.
+- **Web player**: reads up to 150 MB ahead, like the embedded player.
+- **Search**: `search_anime` takes excluded genres, tags, formats, year and episode ranges and a studio; new `suggest_title` and `anime_tags`. Saved collections and cached searches keep working.
+- **Site windows** use a local proxy with the app's DNS-over-HTTPS lookup and retry cut connections; private addresses are refused.
+- **Plugin manifests**: optional `testedIn`, the countries where playback was checked.
+- **Trackers**: scores are sent to AniList with one decimal and to MyAnimeList as whole numbers.
+- **Testing**: new Node and Rust tests for the changes above.
+
 ## 1.5.1
 
 TV mode, a calmer Home and Discover that skip what you have seen, whole-series completion, and many fixes.

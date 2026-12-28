@@ -52,6 +52,8 @@
 ### Catalogue & Discovery
 - **AniList Catalogue**: Comprehensive home, discover, and search views with detailed metadata, episode lists, character information, and recommendations.
 - **Theme Songs & Metadata**: Opening and ending theme listings and episode markers.
+- **Search & Filters**: Title suggestions while you type, help with typos, and filters for genres, themes, formats, years, episode count, score and studio, with genres and themes to include or leave out.
+- **Seasons**: Browse what came out in any past season and year from the Schedule.
 - **Quick Peek**: Instant hover previews for anime titles across catalogue grids.
 - **New Episodes Row**: With episode bells on, Home shows the followed shows that have episodes you have not watched yet.
 - **Surprise Me**: One-click random title discovery.
@@ -66,7 +68,7 @@
 - **Local Episode Linking**: "Load your own episodes" on any anime's page to link local media folders or video files directly to that title.
 - **Smart Folder Scanner**: Automatically scans local media directories (e.g. `~/Videos/Anime`), recognizes release filenames, maps series titles and episode numbers, fetches AniList posters, and tracks progress.
 - **Companion Subtitles**: Automatically detects and loads adjacent subtitle files for local episodes.
-- **Downloads**: Episodes download in several parts at once, resume after a restart, and a failed download tries another stream by itself. Files are sorted into a folder per title and per episode, with your preferred subtitle languages next to them.
+- **Downloads**: Episodes download in several parts at once, resume after a restart, and a failed download tries another stream by itself. Files are sorted into a folder per title and per episode, with your preferred subtitle languages next to them. Download ahead can fetch the next episodes while Anix is open, and downloads wait while an episode you are streaming is still loading.
 - **Playlists & Queues**: Create custom playlists, continuous playback, and export `.m3u` playlists for external players.
 
 ### Video Player & Audio Controls

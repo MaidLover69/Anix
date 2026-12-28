@@ -48,6 +48,7 @@ fn text_output_of_untrusted_names_and_errors_carries_no_control_sequences() {
         stale: false,
         paused: None,
         regions: None,
+        tested_in: vec![],
         subtitles: None,
     };
     let line = plugin_line("en", &plugin);

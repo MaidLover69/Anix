@@ -1690,8 +1690,6 @@
   "settings.pluginLangs": "Языки",
   "settings.pluginAll": "Все",
   "settings.pluginNoMatch": "Подходящих плагинов нет.",
-  "settings.pluginWorksIn": "Работает в стране",
-  "settings.pluginAny": "Любая",
   "settings.pluginOnlyIn": "Работает только в: {countries}",
   "settings.pluginExceptIn": "Не работает в: {countries}",
   "settings.pluginSubsBoth": "Оба вида субтитров",

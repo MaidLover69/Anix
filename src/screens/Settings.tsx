@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { Puzzle, RefreshCw, Settings2, Trash2 } from 'lucide-react';
+import { Puzzle, RefreshCw, Settings2, ShieldAlert, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CustomSelect } from '../components/CustomSelect';
 import { ThemePicker } from '../components/ThemePicker';
@@ -13,7 +13,19 @@ import { ReleaseCheckSettings } from '../components/settings/ReleaseCheckSetting
 import { LanguagePreferences } from '../components/settings/LanguagePreferences';
 import { AppLanguageRow } from '../components/setup/AppLanguage';
 import { audioOnlyLabel, languageLabel, pluginLanguageSummary } from '../lib/languages';
-import { countryOptions, groupBySubtitles, languageTabs, regionFromLocales, regionLine, servesLanguage, worksIn } from '../lib/pluginFilters';
+import {
+  COUNTRY_CODES,
+  countryList,
+  countryStatus,
+  groupBySubtitles,
+  languageTabs,
+  regionFromLocales,
+  regionLine,
+  regionName,
+  servesLanguage,
+  vpnLast,
+} from '../lib/pluginFilters';
+import { useStoredChoice } from '../hooks/useStoredChoice';
 import { SubtitleBadge, subtitleKindLabel } from '../components/settings/SubtitleBadge';
 import { Tabs } from '../components/ui/Tabs';
 import { usePlayerStore } from '../stores/playerStore';
@@ -87,8 +99,8 @@ const catalogueOptions = (): { value: CatalogueSource; label: string }[] => [
   { value: 'comick', label: 'Comick' },
 ];
 
-/** The "Works in" choice that shows every plugin; region codes are two capitals, so it never clashes. */
-const ANY_COUNTRY = 'any';
+/** "Your country": '' is "Not set". */
+const COUNTRY_CHOICES = ['', ...COUNTRY_CODES];
 
 function isOneOf<T extends string>(value: unknown, options: { value: T }[]): value is T {
   return options.some((o) => o.value === value);
@@ -187,14 +199,44 @@ const PluginVerifyButton: React.FC<{ provider: string; name: string; onVerified:
   );
 };
 
+/** One line about the plugin and the user's country; without a country, where it says it works. */
+const PluginCountryLine: React.FC<{ plugin: PluginInfo; country: string }> = ({ plugin, country }) => {
+  const appLocale = locale();
+  const line = 'mt-0.5 text-xs text-text-secondary select-text';
+  if (!country) {
+    const where = regionLine(plugin.regions, appLocale);
+    if (!where) return null;
+    const key = where.kind === 'only' ? 'settings.pluginOnlyIn' : 'settings.pluginExceptIn';
+    return <p className={line}>{t(key, { countries: where.countries })}</p>;
+  }
+  const status = countryStatus(plugin, country);
+  const name = regionName(country, appLocale);
+  if (status.kind === 'vpn') {
+    return (
+      <p className="mt-0.5 flex items-start gap-1.5 text-xs font-medium text-state-warning select-text">
+        <ShieldAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 flex-shrink-0" />
+        {status.from.length > 0
+          ? t('settings.pluginNeedsVpn', { country: name, countries: countryList(status.from, appLocale) })
+          : t('settings.pluginNeedsVpnUnknown', { country: name })}
+      </p>
+    );
+  }
+  return (
+    <p className={line}>
+      {t(status.kind === 'plays' ? 'settings.pluginPlaysFrom' : 'settings.pluginNotTested', { country: name })}
+    </p>
+  );
+};
+
 const PluginRow: React.FC<{
   plugin: PluginInfo;
+  country: string;
   onToggle: (plugin: PluginInfo, enabled: boolean) => void;
   health?: HealthState;
   update?: PluginUpdate;
   onTest?: (plugin: PluginInfo) => void;
   onConfigure?: (plugin: PluginInfo) => void;
-}> = ({ plugin, onToggle, health, update, onTest, onConfigure }) => {
+}> = ({ plugin, country, onToggle, health, update, onTest, onConfigure }) => {
   const nameId = useId();
   const name = plugin.name.trim() || plugin.id;
   const version = plugin.version.trim();
@@ -206,7 +248,6 @@ const PluginRow: React.FC<{
     .join(' · ');
   const languages = pluginLanguageSummary(plugin);
   const only = audioOnlyLabel(plugin);
-  const where = regionLine(plugin.regions, locale());
   const failed = plugin.status === 'error';
 
   return (
@@ -234,13 +275,7 @@ const PluginRow: React.FC<{
               {[languages, only].filter(Boolean).join(' · ')}
             </p>
           )}
-          {where && (
-            <p className="mt-0.5 text-xs text-text-secondary select-text">
-              {t(where.kind === 'only' ? 'settings.pluginOnlyIn' : 'settings.pluginExceptIn', {
-                countries: where.countries,
-              })}
-            </p>
-          )}
+          <PluginCountryLine plugin={plugin} country={country} />
         </div>
         {onTest && plugin.enabled && health && health !== 'testing' && health.status === 'verification' && (
           <PluginVerifyButton provider={plugin.id} name={name} onVerified={() => onTest(plugin)} />
@@ -339,7 +374,7 @@ const PluginsSection: React.FC = () => {
   const saveSettings = useSaveSettings();
   const panelId = useId();
   const [languageTab, setLanguageTab] = useState('all');
-  const [country, setCountry] = useState(ANY_COUNTRY);
+  const [country, setCountry] = useStoredChoice('plugin-country', COUNTRY_CHOICES, '');
 
   const handleAdd = (event: React.FormEvent) => {
     event.preventDefault();
@@ -429,7 +464,7 @@ const PluginsSection: React.FC = () => {
   const loading = reposQuery.isPending || pluginsQuery.isPending;
   const nothingAdded = repos.length === 0 && plugins.length === 0;
 
-  // Language tabs and the "Works in" country narrow every list below; the user's languages come first.
+  // Language tabs narrow every list below; the user's languages come first.
   const appLocale = locale();
   const tabLanguages = languageTabs(
     plugins,
@@ -438,21 +473,23 @@ const PluginsSection: React.FC = () => {
     appLocale
   );
   const tab = tabLanguages.includes(languageTab) ? languageTab : 'all';
-  const countries = countryOptions(
-    plugins,
-    regionFromLocales(typeof navigator === 'undefined' ? [] : navigator.languages ?? [navigator.language]),
-    appLocale
-  );
-  const place = countries.some((c) => c.code === country) ? country : ANY_COUNTRY;
-  const shown = (plugin: PluginInfo) =>
-    servesLanguage(plugin, tab === 'all' ? null : tab) && worksIn(plugin, place === ANY_COUNTRY ? null : place);
+  const shown = (plugin: PluginInfo) => servesLanguage(plugin, tab === 'all' ? null : tab);
+  // Only a suggestion: a language setting is not proof of where someone is.
+  const suggested = regionFromLocales(navigator.languages);
+  const countryOptions = [
+    { value: '', label: t('settings.pluginCountryNotSet') },
+    ...COUNTRY_CODES.map((code) => ({ value: code, label: regionName(code, appLocale) })).sort((a, b) =>
+      a.label.localeCompare(b.label, appLocale)
+    ),
+  ];
 
   const pluginRows = (list: PluginInfo[]) => (
     <ul className="mt-2 flex flex-col gap-2">
-      {list.map((plugin) => (
+      {vpnLast(list, country).map((plugin) => (
         <PluginRow
           key={plugin.id}
           plugin={plugin}
+          country={country}
           onToggle={handleToggle}
           health={pluginHealth.results[plugin.id]}
           update={updates.get(plugin.id)}
@@ -621,19 +658,24 @@ const PluginsSection: React.FC = () => {
             </div>
           )}
 
-          {countries.length > 0 && (
-            <Row label={t('settings.pluginWorksIn')}>
-              {({ labelId }) => (
-                <CustomSelect
-                  aria-labelledby={labelId}
-                  className="w-52"
-                  value={place}
-                  onChange={setCountry}
-                  options={[
-                    { value: ANY_COUNTRY, label: t('settings.pluginAny') },
-                    ...countries.map((c) => ({ value: c.code, label: c.name })),
-                  ]}
-                />
+          {plugins.length > 0 && (
+            <Row label={t('settings.pluginCountry')} hint={t('settings.pluginCountryHint')}>
+              {({ labelId, hintId }) => (
+                <div className="flex items-center gap-2">
+                  {!country && suggested && COUNTRY_CODES.includes(suggested) && (
+                    <Button variant="ghost" size="sm" onClick={() => setCountry(suggested)}>
+                      {t('settings.pluginCountryUse', { country: regionName(suggested, appLocale) })}
+                    </Button>
+                  )}
+                  <CustomSelect
+                    aria-labelledby={labelId}
+                    aria-describedby={hintId}
+                    className="w-52"
+                    value={country}
+                    onChange={setCountry}
+                    options={countryOptions}
+                  />
+                </div>
               )}
             </Row>
           )}

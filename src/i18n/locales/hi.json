@@ -1580,8 +1580,6 @@
   "settings.pluginLangs": "भाषाएँ",
   "settings.pluginAll": "सभी",
   "settings.pluginNoMatch": "कोई प्लगइन मेल नहीं खाता।",
-  "settings.pluginWorksIn": "इसमें चलता है",
-  "settings.pluginAny": "कोई भी",
   "settings.pluginOnlyIn": "सिर्फ़ इनमें चलता है: {countries}",
   "settings.pluginExceptIn": "इनमें नहीं चलता: {countries}",
   "settings.pluginSubsBoth": "दोनों तरह के सबटाइटल",

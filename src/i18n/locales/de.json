@@ -1580,8 +1580,6 @@
   "settings.pluginLangs": "Sprachen",
   "settings.pluginAll": "Alle",
   "settings.pluginNoMatch": "Keine passenden Plugins.",
-  "settings.pluginWorksIn": "Funktioniert in",
-  "settings.pluginAny": "Überall",
   "settings.pluginOnlyIn": "Funktioniert nur in: {countries}",
   "settings.pluginExceptIn": "Funktioniert nicht in: {countries}",
   "settings.pluginSubsBoth": "Beide Untertitelarten",

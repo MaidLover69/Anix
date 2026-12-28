@@ -1525,8 +1525,6 @@
   "settings.pluginLangs": "언어",
   "settings.pluginAll": "전체",
   "settings.pluginNoMatch": "맞는 플러그인이 없어요.",
-  "settings.pluginWorksIn": "사용 가능 국가",
-  "settings.pluginAny": "전체",
   "settings.pluginOnlyIn": "다음 국가에서만 작동: {countries}",
   "settings.pluginExceptIn": "다음 국가에서는 작동 안 함: {countries}",
   "settings.pluginSubsBoth": "두 가지 자막 모두",

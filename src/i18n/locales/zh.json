@@ -1525,8 +1525,6 @@
   "settings.pluginLangs": "语言",
   "settings.pluginAll": "全部",
   "settings.pluginNoMatch": "没有匹配的插件。",
-  "settings.pluginWorksIn": "可用地区",
-  "settings.pluginAny": "任意",
   "settings.pluginOnlyIn": "仅在以下地区可用：{countries}",
   "settings.pluginExceptIn": "在以下地区不可用：{countries}",
   "settings.pluginSubsBoth": "两种字幕",

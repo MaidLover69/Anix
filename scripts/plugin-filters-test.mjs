@@ -2,6 +2,7 @@
 // Tests for the Settings › Plugins filters (src/lib/pluginFilters.ts).
 //   node --experimental-strip-types scripts/plugin-filters-test.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as F from '../src/lib/pluginFilters.ts';
 
 const plugin = (id, sub = [], dub = [], regions = null, subtitles = null) => ({
@@ -30,24 +31,39 @@ const nameOf = (code) => english[code] ?? code;
   assert.ok(!F.servesLanguage(plugins[2], 'en'), 'a plugin with no languages is only under All');
 }
 
-// Country filter: unknown regions always shown; only / except decide otherwise; Any shows all.
+// Country list: the same codes the backend accepts, so they cannot drift.
 {
-  const only = plugin('o', [], [], { only: ['DE', 'AT'] });
-  const except = plugin('x', [], [], { except: ['IN'] });
-  const unknown = plugin('u');
-  for (const p of [only, except, unknown]) assert.ok(F.worksIn(p, null), `${p.id}: Any`);
-  assert.deepEqual([only, except, unknown].filter((p) => F.worksIn(p, 'DE')).map((p) => p.id), ['o', 'x', 'u']);
-  assert.deepEqual([only, except, unknown].filter((p) => F.worksIn(p, 'IN')).map((p) => p.id), ['u']);
-  assert.deepEqual([only, except, unknown].filter((p) => F.worksIn(p, 'FR')).map((p) => p.id), ['x', 'u']);
-  assert.ok(F.worksIn({}, 'DE'), 'a plugin from an older backend without the field');
+  const rust = readFileSync(new URL('../src-tauri/src/plugins/registry.rs', import.meta.url), 'utf8');
+  const list = rust.match(/const ISO_3166_ALPHA2: &str = "([^"]*)"/)[1].replace(/\\\n/g, '').split(/\s+/);
+  assert.equal(list.length, 249);
+  assert.deepEqual(F.COUNTRY_CODES, list);
+}
 
-  // Choices: countries named anywhere plus the user's own, once each, sorted by name in the locale.
-  const options = F.countryOptions([only, except, unknown, plugin('d', [], [], { only: ['DE'] })], 'FR', 'en');
-  assert.deepEqual(options.map((o) => o.code), ['AT', 'FR', 'DE', 'IN']);
-  assert.deepEqual(options.map((o) => o.name), ['Austria', 'France', 'Germany', 'India']);
-  assert.deepEqual(F.countryOptions([unknown], 'FR', 'en'), [], 'no plugin says where it works: no choices');
-  assert.deepEqual(F.countryOptions([only], null, 'de').map((o) => o.name), ['Deutschland', 'Österreich']);
-  assert.deepEqual(F.countryOptions([except], 'IN', 'en').map((o) => o.code), ['IN']);
+// Status line: VPN when regions excludes the country, else tested, else not tested.
+{
+  const make = (regions, tested_in) => ({ regions, tested_in });
+  const vpn = (from) => ({ kind: 'vpn', from });
+  assert.deepEqual(F.countryStatus(make({ only: ['DE', 'AT'] }, []), 'IN'), vpn(['DE', 'AT']), 'only: its list when nothing was tested');
+  assert.deepEqual(F.countryStatus(make({ only: ['DE', 'AT'] }, ['AT', 'FR']), 'IN'), vpn(['AT']), 'a tested country that regions blocks is left out');
+  assert.deepEqual(F.countryStatus(make({ except: ['IN'] }, ['NL', 'IN']), 'IN'), vpn(['NL']));
+  assert.deepEqual(F.countryStatus(make({ except: ['IN'] }, []), 'IN'), vpn([]), 'no working country known');
+  assert.deepEqual(F.countryStatus(make({ except: ['IN'] }, ['IN']), 'IN'), vpn([]), 'regions beats testedIn');
+  assert.deepEqual(F.countryStatus(make({ except: ['IN'] }, ['NL']), 'NL'), { kind: 'plays' });
+  assert.deepEqual(F.countryStatus(make(null, ['NL']), 'NL'), { kind: 'plays' });
+  assert.deepEqual(F.countryStatus(make({ only: ['DE'] }, []), 'DE'), { kind: 'untested' }, 'allowed is not tested');
+  assert.deepEqual(F.countryStatus(make(null, ['NL']), 'FR'), { kind: 'untested' });
+  assert.deepEqual(F.countryStatus({}, 'FR'), { kind: 'untested' }, 'a plugin from an older backend without the fields');
+
+  // Plugins that need a VPN go last; the order is otherwise kept, and unchanged with no country.
+  const list = [
+    { id: 'a', regions: { except: ['IN'] } },
+    { id: 'b', regions: null },
+    { id: 'c', regions: { only: ['DE'] } },
+    { id: 'd', tested_in: ['IN'] },
+  ];
+  assert.deepEqual(F.vpnLast(list, 'IN').map((p) => p.id), ['b', 'd', 'a', 'c']);
+  assert.deepEqual(F.vpnLast(list, '').map((p) => p.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(list.map((p) => p.id), ['a', 'b', 'c', 'd'], 'the input is not reordered');
 
   assert.equal(F.regionFromLocales(['en-IN', 'en-US']), 'IN');
   assert.equal(F.regionFromLocales(['de', 'pt_br.UTF-8']), 'BR');

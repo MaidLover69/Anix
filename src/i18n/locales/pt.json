@@ -1635,8 +1635,6 @@
   "settings.pluginLangs": "Idiomas",
   "settings.pluginAll": "Todos",
   "settings.pluginNoMatch": "Nenhum plugin corresponde.",
-  "settings.pluginWorksIn": "Funciona em",
-  "settings.pluginAny": "Qualquer",
   "settings.pluginOnlyIn": "Funciona só em: {countries}",
   "settings.pluginExceptIn": "Não funciona em: {countries}",
   "settings.pluginSubsBoth": "Os dois tipos de legenda",

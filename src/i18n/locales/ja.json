@@ -1525,8 +1525,6 @@
   "settings.pluginLangs": "言語",
   "settings.pluginAll": "すべて",
   "settings.pluginNoMatch": "一致するプラグインはありません。",
-  "settings.pluginWorksIn": "利用できる国",
-  "settings.pluginAny": "すべて",
   "settings.pluginOnlyIn": "利用できる国: {countries}",
   "settings.pluginExceptIn": "利用できない国: {countries}",
   "settings.pluginSubsBoth": "両方の字幕",

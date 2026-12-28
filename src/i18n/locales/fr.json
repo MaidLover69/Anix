@@ -1635,8 +1635,6 @@
   "settings.pluginLangs": "Langues",
   "settings.pluginAll": "Tous",
   "settings.pluginNoMatch": "Aucun plugin ne correspond.",
-  "settings.pluginWorksIn": "Fonctionne dans",
-  "settings.pluginAny": "Partout",
   "settings.pluginOnlyIn": "Fonctionne uniquement dans : {countries}",
   "settings.pluginExceptIn": "Ne fonctionne pas dans : {countries}",
   "settings.pluginSubsBoth": "Les deux types de sous-titres",

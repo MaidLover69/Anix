@@ -1800,8 +1800,6 @@
   "settings.pluginLangs": "اللغات",
   "settings.pluginAll": "الكل",
   "settings.pluginNoMatch": "لا توجد إضافات مطابقة.",
-  "settings.pluginWorksIn": "تعمل في",
-  "settings.pluginAny": "أي بلد",
   "settings.pluginOnlyIn": "تعمل فقط في: {countries}",
   "settings.pluginExceptIn": "لا تعمل في: {countries}",
   "settings.pluginSubsBoth": "كلا نوعي الترجمة",

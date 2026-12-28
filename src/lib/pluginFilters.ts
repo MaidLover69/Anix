@@ -1,7 +1,7 @@
 import type { PluginInfo, PluginRegions, PluginSubtitles } from '../types';
 
 /**
- * Settings › Plugins filters: language tabs, the "Works in" country, the per-card region line and
+ * Settings › Plugins filters: language tabs, "Your country", the per-card region line and
  * the subtitle-kind groups. Pure (only `Intl`), so `scripts/plugin-filters-test.mjs` can check it.
  */
 
@@ -30,11 +30,40 @@ export function servesLanguage(plugin: Languages, code: string | null): boolean 
   return code === null || (plugin.sub_languages ?? []).includes(code) || (plugin.dub_languages ?? []).includes(code);
 }
 
-/** Shown for `country` (null = any): regions not known, `only` names it, or `except` does not. */
-export function worksIn(plugin: { regions?: PluginRegions | null }, country: string | null): boolean {
-  const regions = plugin.regions;
-  if (!country || !regions) return true;
-  return 'only' in regions ? regions.only.includes(country) : !regions.except.includes(country);
+/** Every officially assigned ISO 3166-1 alpha-2 code; the test checks it against the backend's list. */
+export const COUNTRY_CODES: readonly string[] = (
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW ' +
+  'BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI ' +
+  'FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN ' +
+  'IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME ' +
+  'MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF ' +
+  'PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV ' +
+  'SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE ' +
+  'YT ZA ZM ZW '
+).trim().split(' ');
+
+type Where = { regions?: PluginRegions | null; tested_in?: string[] };
+
+/** What a card says for the user's country. `from`: countries it is known to play from, for a VPN. */
+export type CountryStatus = { kind: 'vpn'; from: string[] } | { kind: 'plays' } | { kind: 'untested' };
+
+function blocks(regions: PluginRegions | null | undefined, country: string): boolean {
+  if (!regions) return false;
+  return 'only' in regions ? !regions.only.includes(country) : regions.except.includes(country);
+}
+
+export function countryStatus({ regions, tested_in = [] }: Where, country: string): CountryStatus {
+  if (blocks(regions, country)) {
+    const only = regions && 'only' in regions ? regions.only : [];
+    return { kind: 'vpn', from: tested_in.length > 0 ? tested_in.filter((code) => !blocks(regions, code)) : only };
+  }
+  return { kind: tested_in.includes(country) ? 'plays' : 'untested' };
+}
+
+/** Plugins that need a VPN from `country` ('' = not set) after the others, order otherwise kept. */
+export function vpnLast<T extends Where>(plugins: T[], country: string): T[] {
+  const last = (p: T) => Number(country !== '' && countryStatus(p, country).kind === 'vpn');
+  return [...plugins].sort((a, b) => last(a) - last(b));
 }
 
 // The project's TS lib (ES2020) predates Intl.ListFormat, which WebKitGTK and Node both have.
@@ -67,17 +96,10 @@ export function regionFromLocales(tags: readonly string[]): string | null {
   return null;
 }
 
-/** The "Works in" choices: every country any plugin's regions name, plus `own`, sorted by name. */
-export function countryOptions(
-  plugins: { regions?: PluginRegions | null }[],
-  own: string | null,
-  locale: string
-): { code: string; name: string }[] {
-  const codes = new Set(plugins.flatMap((p) => (p.regions ? ('only' in p.regions ? p.regions.only : p.regions.except) : [])));
-  if (own && codes.size > 0) codes.add(own);
-  return [...codes]
-    .map((code) => ({ code, name: regionName(code, locale) }))
-    .sort((a, b) => a.name.localeCompare(b.name, locale));
+/** Country codes as one list of names in `locale`. */
+export function countryList(codes: string[], locale: string): string {
+  const names = codes.map((code) => regionName(code, locale));
+  return new ListFormat(locale, { type: 'unit', style: 'short' }).format(names);
 }
 
 /** What a card says about where the plugin works: the kind and the country names as one list; null when not known. */
@@ -89,8 +111,7 @@ export function regionLine(
   const kind = 'only' in regions ? 'only' : 'except';
   const codes = 'only' in regions ? regions.only : regions.except;
   if (codes.length === 0) return null;
-  const names = codes.map((code) => regionName(code, locale));
-  return { kind, countries: new ListFormat(locale, { type: 'unit', style: 'short' }).format(names) };
+  return { kind, countries: countryList(codes, locale) };
 }
 
 const SUBTITLE_ORDER: (PluginSubtitles | null)[] = ['hard', 'soft', 'both', null];

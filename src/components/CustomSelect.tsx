@@ -129,6 +129,18 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       return;
     }
 
+    // Type-ahead: a letter moves to the next option that starts with it.
+    if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      const letter = e.key.toLocaleLowerCase();
+      for (let step = 1; step <= count; step++) {
+        const index = (activeIndex + step) % count;
+        if (normalizedOptions[index].label.toLocaleLowerCase().startsWith(letter)) return setActiveIndex(index);
+      }
+      return;
+    }
+
     if (e.key === 'Tab') {
       setIsOpen(false);
       return;

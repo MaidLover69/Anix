@@ -7,7 +7,9 @@ use anix_lib::catalogue::ids::{self, AnimeKey, ExtIds, Site};
 use anix_lib::catalogue::model::{self, Found, SearchQuery};
 use anix_lib::catalogue::{comick, imdb, jikan, kitsu, mal, order, schedule, shikimori};
 use anix_lib::catalogue::{Catalogue, Endpoints, Source};
-use anix_lib::clients::anilist::{interpret_graphql_response, parse_media_hint};
+use anix_lib::catalogue::suggest::correction;
+use anix_lib::clients::anilist::{interpret_graphql_response, parse_media_hint, AniListClient};
+use anix_lib::commands::anilist::clean_filters;
 use anix_lib::clients::app_settings::CatalogueSource;
 use anix_lib::error::AppError;
 use anix_lib::{db, offline};
@@ -1536,4 +1538,182 @@ async fn a_season_without_anilist_comes_from_myanimelists_season_listing() {
     assert_eq!(titles(&catalogue, season("POPULARITY_DESC", None, 2, 1)).await, ["Alpha"]);
     assert_eq!(titles(&catalogue, season("POPULARITY_DESC", Some("MOVIE"), 1, 10)).await, ["Alpha"]);
     assert!(titles(&catalogue, season("POPULARITY_DESC", Some("OVA"), 1, 10)).await.is_empty());
+}
+
+// ------------------------------------------------------------------ Discover filters, suggestions, tags
+
+fn filtered() -> SearchQuery {
+    SearchQuery {
+        page: 1,
+        per_page: 10,
+        formats: vec!["TV".into(), "MOVIE".into()],
+        tags: vec!["Isekai".into()],
+        exclude_tags: vec!["Gore".into()],
+        year_from: Some(2020),
+        year_to: Some(2022),
+        min_episodes: Some(12),
+        max_episodes: Some(13),
+        max_popularity: Some(5000),
+        ..Default::default()
+    }
+}
+
+/// A server that answers every request with `answer` and keeps the request bodies.
+fn recording(answer: Value) -> (TestServer, Arc<Mutex<Vec<Value>>>) {
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let seen = bodies.clone();
+    let server = serve(move |_, _, body| {
+        seen.lock().unwrap().push(serde_json::from_str(body).unwrap_or(Value::Null));
+        (200, answer.to_string())
+    });
+    (server, bodies)
+}
+
+#[tokio::test]
+async fn anilist_is_sent_only_the_filters_that_are_set() {
+    let (server, bodies) = recording(json!({ "data": { "Page": { "media": [] } } }));
+    let client = AniListClient::with_base_url(reqwest::Client::new(), &server.base);
+    client.search(&filtered()).await.unwrap();
+    client.search(&SearchQuery { page: 1, per_page: 10, ..Default::default() }).await.unwrap();
+
+    let bodies = bodies.lock().unwrap();
+    let sent = &bodies[0]["variables"];
+    assert_eq!(sent["format_in"], json!(["TV", "MOVIE"]));
+    assert_eq!(sent["tag_in"], json!(["Isekai"]));
+    assert_eq!(sent["tag_not_in"], json!(["Gore"]));
+    // AniList's bounds are exclusive; ours include both ends.
+    assert_eq!(sent["startDate_greater"], json!(20199999));
+    assert_eq!(sent["startDate_lesser"], json!(20230000));
+    assert_eq!(sent["episodes_greater"], json!(11));
+    assert_eq!(sent["episodes_lesser"], json!(14));
+    assert_eq!(sent["popularity_lesser"], json!(5001));
+    let plain: Vec<&String> = bodies[1]["variables"].as_object().unwrap().keys().collect();
+    assert_eq!(plain, ["page", "perPage", "sort"]);
+}
+
+#[tokio::test]
+async fn a_studio_search_applies_the_new_filters_itself() {
+    let node = |id: i32, episodes: i32, tag: &str, rank: i32| {
+        json!({ "id": id, "title": { "romaji": "x" }, "format": "TV", "seasonYear": 2021, "episodes": episodes,
+                "popularity": 10, "tags": [{ "name": tag, "rank": rank }] })
+    };
+    let nodes = json!([node(1, 12, "Isekai", 90), node(2, 24, "Isekai", 90), node(3, 12, "School", 90), node(4, 12, "Isekai", 5)]);
+    let (server, _) = recording(json!({ "data": { "Studio": { "media": { "nodes": nodes } } } }));
+    let client = AniListClient::with_base_url(reqwest::Client::new(), &server.base);
+    let found = client.search(&SearchQuery { studio: Some("MAPPA".into()), ..filtered() }).await.unwrap();
+    assert_eq!(found.iter().map(|m| m.id).collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn keeps_applies_formats_years_episodes_and_popularity_when_known() {
+    use anix_lib::models::Media;
+    let media = Media { format: Some("TV".into()), season_year: Some(2021), episodes: Some(12), popularity: Some(5000), ..Default::default() };
+    // Tags are not part of `Media`, so a fallback's results ignore them.
+    assert!(filtered().keeps(&media));
+    for wrong in [
+        Media { format: Some("OVA".into()), ..media.clone() },
+        Media { season_year: Some(2019), ..media.clone() },
+        Media { season_year: Some(2023), ..media.clone() },
+        Media { episodes: Some(11), ..media.clone() },
+        Media { episodes: Some(14), ..media.clone() },
+        Media { popularity: Some(5001), ..media.clone() },
+    ] {
+        assert!(!filtered().keeps(&wrong), "{:?}", wrong);
+    }
+    assert!(filtered().keeps(&Media::default()), "unknown values are not filtered");
+}
+
+#[test]
+fn new_filters_are_part_of_the_cache_key() {
+    let plain = frieren();
+    let old = offline::search_key(Some("frieren"), &[], None, None, None, 1, 10, true);
+    assert_eq!(offline::query_key(&plain), old);
+    let keys: Vec<String> = [
+        SearchQuery { formats: vec!["TV".into()], ..plain.clone() },
+        SearchQuery { tags: vec!["Isekai".into()], ..plain.clone() },
+        SearchQuery { exclude_tags: vec!["Isekai".into()], ..plain.clone() },
+        SearchQuery { year_from: Some(2020), ..plain.clone() },
+        SearchQuery { year_to: Some(2020), ..plain.clone() },
+        SearchQuery { min_episodes: Some(12), ..plain.clone() },
+        SearchQuery { max_episodes: Some(12), ..plain.clone() },
+        SearchQuery { max_popularity: Some(12), ..plain.clone() },
+    ]
+    .iter()
+    .map(offline::query_key)
+    .collect();
+    let distinct: std::collections::HashSet<&String> = keys.iter().chain([&old]).collect();
+    assert_eq!(distinct.len(), 9);
+    let tags = |list: [&str; 2]| offline::query_key(&SearchQuery { tags: list.map(String::from).to_vec(), ..plain.clone() });
+    assert_eq!(tags(["Isekai", "School"]), tags(["school", "isekai"]), "order and case do not matter");
+}
+
+#[test]
+fn filter_arguments_from_the_page_are_bounded() {
+    let q = clean_filters(SearchQuery {
+        formats: vec!["TV".into(), "MANGA".into(), "TV".into()],
+        tags: std::iter::once("  ".to_string()).chain((0..40).map(|i| format!("tag{}", i))).collect(),
+        exclude_tags: vec!["x".repeat(61), " Gore ".into()],
+        year_from: Some(1),
+        year_to: Some(2020),
+        min_episodes: Some(0),
+        max_episodes: Some(i32::MAX),
+        max_popularity: Some(i32::MAX),
+        ..Default::default()
+    });
+    assert_eq!(q.formats, ["TV"]);
+    assert_eq!(q.tags.len(), 20);
+    assert_eq!(q.exclude_tags, ["Gore"]);
+    assert_eq!((q.year_from, q.year_to), (None, Some(2020)));
+    assert_eq!((q.min_episodes, q.max_episodes, q.max_popularity), (None, None, None));
+}
+
+#[test]
+fn only_a_plausible_correction_is_suggested() {
+    let titles = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let aot = titles(&["Shingeki no Kyojin", "Attack on Titan", "Attack on Titan Season 2"]);
+    assert_eq!(correction("atack on titan", &aot).as_deref(), Some("Attack on Titan"));
+    assert_eq!(correction("shingeki no kyojn", &aot).as_deref(), Some("Shingeki no Kyojin"));
+    assert_eq!(correction("naurto", &titles(&["Naruto"])).as_deref(), Some("Naruto"), "swapped letters");
+    assert_eq!(correction("frieran", &titles(&["Frieren: Beyond Journey's End"])).as_deref(), Some("Frieren"));
+    assert_eq!(correction("cooking with dog", &aot), None);
+    assert_eq!(correction("blue lock", &titles(&["Blue Exorcist"])), None);
+    assert_eq!(correction("Attack on Titan", &aot), None, "what was typed is no correction");
+    assert_eq!(correction("ab", &titles(&["ao"])), None, "too short to guess");
+}
+
+#[tokio::test]
+async fn a_typo_is_corrected_by_kitsu_then_myanimelist() {
+    let server = serve(|_, url, _| {
+        if url.starts_with("/kitsu") {
+            down(503)
+        } else if url.starts_with("/mal") {
+            (200, json!({ "data": [{ "node": { "id": 1, "title": "Sousou no Frieren", "alternative_titles": { "en": "Frieren" } } }] }).to_string())
+        } else {
+            down(500)
+        }
+    });
+    let catalogue = catalogue(&server, CatalogueSource::AniList).await;
+    assert_eq!(catalogue.suggest_title("freiren", true).await.as_deref(), Some("Frieren"));
+    assert_eq!((server.hits("/kitsu"), server.hits("/mal"), server.hits("/arm")), (1, 1, 0));
+    assert_eq!(catalogue.suggest_title("something else entirely", true).await, None);
+}
+
+#[tokio::test]
+async fn anime_tags_are_read_once_and_adult_ones_hidden() {
+    let tag = |name: &str, adult: bool, spoiler: bool| json!({ "name": name, "category": "Theme-Other", "isAdult": adult, "isGeneralSpoiler": spoiler });
+    let tags = json!([tag("Isekai", false, false), tag("Adult one", true, false), tag("Spoiler", false, true)]);
+    let (server, bodies) = recording(json!({ "data": { "MediaTagCollection": tags } }));
+    let catalogue = catalogue(&server, CatalogueSource::AniList).await;
+    let names = |list: Vec<anix_lib::catalogue::tags::AnimeTag>| list.into_iter().map(|t| t.name).collect::<Vec<_>>();
+    assert_eq!(names(catalogue.anime_tags(true).await), ["Isekai"]);
+    assert_eq!(names(catalogue.anime_tags(false).await), ["Isekai", "Adult one"]);
+    assert_eq!(bodies.lock().unwrap().len(), 1, "the second read came from the cache");
+}
+
+#[tokio::test]
+async fn anime_tags_have_a_built_in_list_when_anilist_was_never_read() {
+    let server = serve(|_, _, _| down(403));
+    let catalogue = catalogue(&server, CatalogueSource::AniList).await;
+    let tags = catalogue.anime_tags(true).await;
+    assert!(tags.len() >= 25 && tags.iter().any(|t| t.name == "Isekai"));
 }

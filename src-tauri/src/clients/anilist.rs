@@ -420,6 +420,20 @@ pub struct AniListClient {
     url: String,
 }
 
+/// The rank AniList's `tag_in` asks of a tag by default.
+const MIN_TAG_RANK: i64 = 18;
+
+/// The tag filters on a node that carries `tags { name rank }`: every wanted tag, no unwanted one.
+fn tags_fit(node: &Value, q: &crate::catalogue::model::SearchQuery) -> bool {
+    let has = |wanted: &String| {
+        node["tags"].as_array().into_iter().flatten().any(|t| {
+            t["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(wanted))
+                && t["rank"].as_i64().unwrap_or(0) >= MIN_TAG_RANK
+        })
+    };
+    q.tags.iter().all(has) && !q.exclude_tags.iter().any(has)
+}
+
 /// Whether a title (romaji, English, native) or a synonym of an AniList media node contains the
 /// text, ignoring case.
 fn title_has(node: &Value, text: &str) -> bool {
@@ -473,6 +487,7 @@ impl AniListClient {
                         nodes {{
                             {}
                             synonyms
+                            tags {{ name rank }}
                         }}
                     }}
                 }}
@@ -488,7 +503,7 @@ impl AniListClient {
         let nodes = data["Studio"]["media"]["nodes"].as_array().cloned().unwrap_or_default();
         Ok(nodes
             .iter()
-            .filter(|n| q.text().is_none_or(|t| title_has(n, t)))
+            .filter(|n| q.text().is_none_or(|t| title_has(n, t)) && tags_fit(n, q))
             .filter_map(|n| parse_media_json(n).ok())
             .filter(|m| q.keeps(m))
             .collect())
@@ -500,9 +515,9 @@ impl AniListClient {
         }
         let gql_query = format!(
             r#"
-            query ($page: Int, $perPage: Int, $search: String, $genre_in: [String], $genre_not_in: [String], $format: MediaFormat, $status: MediaStatus, $sort: [MediaSort], $isAdult: Boolean, $averageScore_greater: Int, $seasonYear: Int, $season: MediaSeason) {{
+            query ($page: Int, $perPage: Int, $search: String, $genre_in: [String], $genre_not_in: [String], $format: MediaFormat, $status: MediaStatus, $sort: [MediaSort], $isAdult: Boolean, $averageScore_greater: Int, $seasonYear: Int, $season: MediaSeason, $format_in: [MediaFormat], $tag_in: [String], $tag_not_in: [String], $startDate_greater: FuzzyDateInt, $startDate_lesser: FuzzyDateInt, $episodes_greater: Int, $episodes_lesser: Int, $popularity_lesser: Int) {{
                 Page(page: $page, perPage: $perPage) {{
-                    media(search: $search, genre_in: $genre_in, genre_not_in: $genre_not_in, format: $format, status: $status, sort: $sort, type: ANIME, isAdult: $isAdult, averageScore_greater: $averageScore_greater, seasonYear: $seasonYear, season: $season) {{
+                    media(search: $search, genre_in: $genre_in, genre_not_in: $genre_not_in, format: $format, status: $status, sort: $sort, type: ANIME, isAdult: $isAdult, averageScore_greater: $averageScore_greater, seasonYear: $seasonYear, season: $season, format_in: $format_in, tag_in: $tag_in, tag_not_in: $tag_not_in, startDate_greater: $startDate_greater, startDate_lesser: $startDate_lesser, episodes_greater: $episodes_greater, episodes_lesser: $episodes_lesser, popularity_lesser: $popularity_lesser) {{
                         {}
                     }}
                 }}
@@ -540,6 +555,23 @@ impl AniListClient {
         if let Some(season) = q.season.as_deref() {
             variables.insert("season".to_string(), json!(season));
         }
+        for (name, list) in [("format_in", &q.formats), ("tag_in", &q.tags), ("tag_not_in", &q.exclude_tags)] {
+            if !list.is_empty() {
+                variables.insert(name.to_string(), json!(list));
+            }
+        }
+        // All of AniList's bounds are exclusive; a date is YYYYMMDD with zeros for unknown parts.
+        for (name, value) in [
+            ("startDate_greater", q.year_from.map(|y| y * 10_000 - 1)),
+            ("startDate_lesser", q.year_to.map(|y| (y + 1) * 10_000)),
+            ("episodes_greater", q.min_episodes.map(|n| n - 1)),
+            ("episodes_lesser", q.max_episodes.map(|n| n + 1)),
+            ("popularity_lesser", q.max_popularity.map(|n| n + 1)),
+        ] {
+            if let Some(value) = value {
+                variables.insert(name.to_string(), json!(value));
+            }
+        }
         variables.insert("sort".to_string(), json!([q.sort()]));
         if q.hide_adult {
             variables.insert("isAdult".to_string(), json!(false));
@@ -562,6 +594,16 @@ impl AniListClient {
             }
         }
         Ok(list)
+    }
+
+    /// Every tag AniList knows, as it sends them (`name category isAdult isGeneralSpoiler`).
+    pub async fn tags(&self) -> Result<Value, AppError> {
+        let body = json!({ "query": "query { MediaTagCollection { name category isAdult isGeneralSpoiler } }" });
+        let mut data = self.graphql(&body, None).await?;
+        match data["MediaTagCollection"].take() {
+            list @ Value::Array(_) => Ok(list),
+            _ => Err(AppError::Parse("Invalid tag list response".to_string())),
+        }
     }
 
     pub async fn fetch_details(&self, id: i64) -> Result<serde_json::Value, AppError> {

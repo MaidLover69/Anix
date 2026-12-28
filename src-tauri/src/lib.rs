@@ -221,6 +221,8 @@ pub fn run() {
             // AniList
             commands::fetch_home_data,
             commands::search_anime,
+            commands::suggest_title,
+            commands::anime_tags,
             commands::fetch_anime_details,
             commands::saved_anime_details,
             commands::get_anilist_viewer,

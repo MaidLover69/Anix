@@ -1,4 +1,5 @@
 use crate::accounts;
+use crate::catalogue::tags::AnimeTag;
 use crate::catalogue::{SearchQuery, Served, Source};
 use crate::db;
 use crate::offline;
@@ -131,6 +132,45 @@ fn home_cache_key() -> String {
     }
 }
 
+/// Drops what the page sent for the list and range filters that is out of bounds, as the other
+/// arguments of `search_anime` are.
+pub fn clean_filters(mut q: SearchQuery) -> SearchQuery {
+    const FORMATS: [&str; 7] = ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC"];
+    let names = |list: Vec<String>| {
+        let mut out: Vec<String> = Vec::new();
+        for name in list.iter().map(|n| n.trim()).filter(|n| !n.is_empty() && n.chars().count() <= 60) {
+            if out.len() < 20 && !out.iter().any(|known| known == name) {
+                out.push(name.to_string());
+            }
+        }
+        out
+    };
+    q.formats = names(q.formats);
+    q.formats.retain(|f| FORMATS.contains(&f.as_str()));
+    q.tags = names(q.tags);
+    q.exclude_tags = names(q.exclude_tags);
+    q.year_from = q.year_from.filter(|y| (1900..=3000).contains(y));
+    q.year_to = q.year_to.filter(|y| (1900..=3000).contains(y));
+    q.min_episodes = q.min_episodes.filter(|n| (1..=10_000).contains(n));
+    q.max_episodes = q.max_episodes.filter(|n| (1..=10_000).contains(n));
+    q.max_popularity = q.max_popularity.filter(|n| (1..=10_000_000).contains(n));
+    q
+}
+
+/// A "did you mean" title for a search that found nothing.
+#[tauri::command]
+pub async fn suggest_title(state: State<'_, AppState>, query: String) -> Result<Option<String>, String> {
+    let hide_adult = crate::clients::app_settings::current().hide_adult_content;
+    Ok(state.catalogue.suggest_title(&query, hide_adult).await)
+}
+
+/// The tags Discover can filter by.
+#[tauri::command]
+pub async fn anime_tags(state: State<'_, AppState>) -> Result<Vec<AnimeTag>, String> {
+    let hide_adult = crate::clients::app_settings::current().hide_adult_content;
+    Ok(state.catalogue.anime_tags(hide_adult).await)
+}
+
 /// Anime search, from the first catalogue that answers. Results are saved for offline use;
 /// when no catalogue can be reached, the saved results of the same search are returned.
 #[tauri::command]
@@ -151,6 +191,14 @@ pub async fn search_anime(
     studio: Option<String>,
     collection_id: Option<String>,
     hide_adult: Option<bool>,
+    formats: Option<Vec<String>>,
+    tags: Option<Vec<String>>,
+    exclude_tags: Option<Vec<String>>,
+    year_from: Option<i32>,
+    year_to: Option<i32>,
+    min_episodes: Option<i32>,
+    max_episodes: Option<i32>,
+    max_popularity: Option<i32>,
 ) -> Result<Vec<Media>, String> {
     const SEASONS: [&str; 4] = ["WINTER", "SPRING", "SUMMER", "FALL"];
     let request = SearchQuery {
@@ -168,7 +216,16 @@ pub async fn search_anime(
         year: year.filter(|y| (1900..=3000).contains(y)),
         season: season.filter(|s| SEASONS.contains(&s.as_str())),
         studio: studio.map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s.chars().count() <= 80),
+        formats: formats.unwrap_or_default(),
+        tags: tags.unwrap_or_default(),
+        exclude_tags: exclude_tags.unwrap_or_default(),
+        year_from,
+        year_to,
+        min_episodes,
+        max_episodes,
+        max_popularity,
     };
+    let request = clean_filters(request);
     let key = offline::query_key(&request);
     let collection = collection_id.filter(|id| !id.trim().is_empty() && id.len() <= 100);
     match state.catalogue.search(&request).await {

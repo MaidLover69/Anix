@@ -46,6 +46,17 @@ pub struct SearchQuery {
     pub season: Option<String>,
     /// Studio name; only AniList and Shikimori can filter by it.
     pub studio: Option<String>,
+    /// Any of these formats.
+    pub formats: Vec<String>,
+    /// AniList tags a result must all have, or must not have; other catalogues ignore them.
+    pub tags: Vec<String>,
+    pub exclude_tags: Vec<String>,
+    /// Release year, episode count and popularity bounds; all include the value given.
+    pub year_from: Option<i32>,
+    pub year_to: Option<i32>,
+    pub min_episodes: Option<i32>,
+    pub max_episodes: Option<i32>,
+    pub max_popularity: Option<i32>,
 }
 
 impl SearchQuery {
@@ -87,7 +98,23 @@ impl SearchQuery {
         let score_ok = self.min_score.is_none_or(|min| media.average_score.is_some_and(|s| s >= min));
         let year_ok = self.year.is_none_or(|y| media.season_year == Some(y));
         let season_ok = self.season.as_deref().is_none_or(|s| media.season.as_deref() == Some(s));
-        genre_ok && format_ok && status_ok && score_ok && year_ok && season_ok && !(self.hide_adult && media.is_adult)
+        // A value the catalogue did not give passes these.
+        let formats_ok = self.formats.is_empty() || media.format.as_ref().is_none_or(|f| self.formats.contains(f));
+        let within = |value: Option<i32>, min: Option<i32>, max: Option<i32>| {
+            value.is_none_or(|v| min.is_none_or(|min| v >= min) && max.is_none_or(|max| v <= max))
+        };
+        let ranges_ok = within(media.season_year, self.year_from, self.year_to)
+            && within(media.episodes, self.min_episodes, self.max_episodes)
+            && within(media.popularity, None, self.max_popularity);
+        genre_ok
+            && format_ok
+            && formats_ok
+            && status_ok
+            && score_ok
+            && year_ok
+            && season_ok
+            && ranges_ok
+            && !(self.hide_adult && media.is_adult)
     }
 }
 

@@ -3,7 +3,7 @@
 
 use anix_lib::clients::app_settings::{DohMode, NetworkSettings};
 use anix_lib::clients::http::{doh_first, looks_blocked_answer, use_doh_answer};
-use anix_lib::plugins::net::{is_connection_reset, NetContext, WireRequest};
+use anix_lib::plugins::net::{is_connection_reset, NetContext, WireRequest, RESET_RETRY_PAUSES};
 use anix_lib::web_session::{app_session, SessionUse};
 use serde_json::json;
 use std::net::IpAddr;
@@ -97,10 +97,10 @@ async fn a_connection_the_network_cuts_off_is_tried_again() {
     assert_eq!(answer.meta.status, 200);
     assert_eq!(seen.load(Ordering::SeqCst), 3, "two cut-off connections, then the answer");
 
-    // Three retries at most: a site that never answers fails with the reset.
+    // The retries run out: a site that never answers fails with the reset.
     let (base, seen) = flaky_server(usize::MAX).await;
     let net = NetContext::new("flaky", app_session(), true);
     let error = net.perform(get(&format!("{}/search", base)), vec![], SessionUse::Existing).await.unwrap_err();
     assert!(is_connection_reset(&error), "{}", error);
-    assert_eq!(seen.load(Ordering::SeqCst), 4);
+    assert_eq!(seen.load(Ordering::SeqCst), RESET_RETRY_PAUSES.len() + 1);
 }

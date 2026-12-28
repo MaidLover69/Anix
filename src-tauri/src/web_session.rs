@@ -1254,6 +1254,8 @@ struct Blocked {
     at: Instant,
     /// Only the app's plain client met the check; the in-app browser was not asked yet.
     plain: bool,
+    /// Verify has already left the refused address for the site's front page.
+    on_front_page: bool,
 }
 
 struct SiteState {
@@ -1428,7 +1430,7 @@ fn build_window(app: &AppHandle, site: &'static SiteSpec, url: Url) -> tauri::Re
     // apart from the app's own page, and what is set up for these windows applies only to them
     // (on Linux a download handler belongs to everything sharing a data directory).
     let data_directory = app.path().app_local_data_dir()?.join(DATA_FOLDER);
-    let window = WebviewWindowBuilder::new(app, window_label(key), WebviewUrl::External(url))
+    let mut builder = WebviewWindowBuilder::new(app, window_label(key), WebviewUrl::External(url))
         .title(window_title(&display_label(site)))
         .inner_size(1000.0, 720.0)
         .center()
@@ -1440,8 +1442,14 @@ fn build_window(app: &AppHandle, site: &'static SiteSpec, url: Url) -> tauri::Re
             page_event(key, payload.url(), matches!(payload.event(), PageLoadEvent::Finished));
         })
         // Nothing a site offers is ever saved to disk from these windows.
-        .on_download(|_webview, event| !matches!(event, DownloadEvent::Requested { .. }))
-        .build()?;
+        .on_download(|_webview, event| !matches!(event, DownloadEvent::Requested { .. }));
+    // The app's own name lookups and retries, so a site the network interferes with still loads.
+    if let Some(proxy) = tauri::async_runtime::block_on(crate::clients::window_proxy::port())
+        .and_then(|port| Url::parse(&format!("http://127.0.0.1:{port}")).ok())
+    {
+        builder = builder.proxy_url(proxy);
+    }
+    let window = builder.build()?;
     crate::system::webview_privacy::apply(&window);
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
@@ -1503,12 +1511,25 @@ async fn accepts_connections(origin: String) -> bool {
     let (Some(host), Some(port)) = (url.host_str().map(String::from), url.port_or_known_default()) else {
         return true;
     };
-    // The system resolver, like the webview: a name it resolves to a dead address is found out
-    // here in a moment instead of costing a whole page-load timeout.
-    matches!(
-        tokio::time::timeout(REACH_TIMEOUT, tokio::net::TcpStream::connect((host.as_str(), port))).await,
-        Ok(Ok(_))
-    )
+    // Looked up the way the window will: a name that leads to a dead address is found out here
+    // in a moment instead of costing a whole page-load timeout.
+    let connect = async {
+        if crate::clients::window_proxy::port().await.is_none() {
+            return tokio::net::TcpStream::connect((host.as_str(), port)).await.is_ok();
+        }
+        match crate::clients::http::resolve_host(&host).await {
+            Ok(addrs) => {
+                let addrs: Vec<_> = addrs
+                    .into_iter()
+                    .filter(|ip| !crate::clients::net_guard::is_private_address(*ip))
+                    .map(|ip| std::net::SocketAddr::new(ip, port))
+                    .collect();
+                tokio::net::TcpStream::connect(addrs.as_slice()).await.is_ok()
+            }
+            Err(_) => false,
+        }
+    };
+    matches!(tokio::time::timeout(REACH_TIMEOUT, connect).await, Ok(true))
 }
 
 /// Works out the mirror order and starts the walk. The caller has set `busy`.
@@ -1822,6 +1843,7 @@ fn note_refused(site: &'static SiteSpec, origin: &str, asked: &WebRequest) -> Ap
             headers: asked.headers.clone(),
             at: Instant::now(),
             plain: false,
+            on_front_page: false,
         });
     });
     if let Some(known) = KNOWN_ORIGINS.get() {
@@ -1851,6 +1873,7 @@ pub fn note_plain_refusal(site: &'static SiteSpec, origin: &str, asked: &WebRequ
         // Old enough that `fetch` does not take it for a refusal of the session just now.
         at: Instant::now().checked_sub(BLOCK_MEMORY * 2).unwrap_or_else(Instant::now),
         plain: true,
+        on_front_page: false,
     });
 }
 
@@ -2071,7 +2094,21 @@ async fn still_refused(site_key: &'static str) -> Option<bool> {
         headers: blocked.headers.clone(),
         ..WebRequest::get(&blocked.path)
     };
-    let page = WindowPage(window);
+    let page = WindowPage(window.clone());
+    // A block page offers nothing to pass. Some sites block only their data addresses, so the
+    // user gets the front page, and the refused request is repeated from there.
+    if !blocked.on_front_page
+        && blocked.path != "/"
+        && matches!(page.document(&blocked.origin).await, DocumentState::Barrier(Barrier::Block))
+    {
+        with_site(site_key, |state| {
+            if let Some(blocked) = state.blocked.as_mut() {
+                blocked.on_front_page = true;
+            }
+        });
+        navigate(site_key, &window, &blocked.origin, "/");
+        return Some(true);
+    }
     verification_probe(&page, &blocked.origin, &probe, deadline).await
 }
 
@@ -2212,6 +2249,7 @@ pub async fn open_verification(site_key: &str) -> Result<(), AppError> {
                 }
             }
             let (origin, path) = match &state.blocked {
+                Some(blocked) if blocked.on_front_page => (blocked.origin.clone(), "/".to_string()),
                 Some(blocked) => (blocked.origin.clone(), blocked.path.clone()),
                 None => {
                     let origin = state

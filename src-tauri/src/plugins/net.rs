@@ -4,7 +4,7 @@
 
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{
-    check_proxied_target, check_resolved_public, env_proxy_configured, is_private_address, private_target, public_http_client, public_no_redirect_client,
+    check_proxied_target, check_resolved_public, env_proxy_configured, is_private_address, plugin_client, private_target,
 };
 use crate::error::AppError;
 use crate::providers::common::{
@@ -42,8 +42,14 @@ const MAX_DECODED_TEXT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_NOTES: usize = 64;
 const MAX_WAITS: usize = 64;
 /// A connection the network resets is tried this many more times, after these pauses.
-pub const RESET_RETRY_PAUSES: [Duration; 3] =
-    [Duration::from_millis(400), Duration::from_millis(900), Duration::from_millis(1800)];
+pub const RESET_RETRY_PAUSES: [Duration; 6] = [
+    Duration::from_millis(100),
+    Duration::from_millis(200),
+    Duration::from_millis(400),
+    Duration::from_millis(600),
+    Duration::from_millis(900),
+    Duration::from_millis(1200),
+];
 
 /// An error with every cause it wraps, for telling what happened underneath.
 fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
@@ -64,6 +70,11 @@ pub fn is_connection_reset(reason: &str) -> bool {
     ["connection reset", "reset by peer", "os error 104", "connection closed before message completed", "broken pipe"]
         .iter()
         .any(|sign| lower.contains(sign))
+}
+
+/// Cut off, or dropped without a word before a connection stood.
+fn was_cut(error: &reqwest::Error) -> bool {
+    is_connection_reset(&error_chain(error)) || (error.is_connect() && error.is_timeout())
 }
 
 /// Request headers the HTTP client sets itself.
@@ -314,8 +325,7 @@ impl NetContext {
         let client = match (redirect == "follow", self.allow_private) {
             (true, true) => http_client(),
             (false, true) => no_redirect_client(),
-            (true, false) => public_http_client(),
-            (false, false) => public_no_redirect_client(),
+            (follow, false) => plugin_client(follow),
         }
         .map_err(|e| e.reason())?;
         // A proxy resolves the name itself, so the resolver filter never sees it.
@@ -339,12 +349,12 @@ impl NetContext {
             // Every try shares the one time limit.
             match request.timeout(timeout.saturating_sub(started.elapsed())).send().await {
                 // A request that changes something is not sent twice.
-                Err(e) if method.is_idempotent() && is_connection_reset(&error_chain(&e)) => match pauses.next() {
-                    // Some networks reset about every other connection to a site; the next one
-                    // usually gets through.
+                Err(e) if method.is_idempotent() && was_cut(&e) => match pauses.next() {
+                    // Some networks reset or drop about every other connection to a site; the
+                    // next one usually gets through.
                     Some(pause) if started.elapsed() + *pause < timeout => {
-                        crate::clients::http::note_unreachable_host(url.host_str().unwrap_or_default(), "connection reset");
-                        tracing::info!("{}: connection reset, trying again", url.host_str().unwrap_or_default());
+                        crate::clients::http::note_unreachable_host(url.host_str().unwrap_or_default(), "connection cut");
+                        tracing::info!("{}: connection cut, trying again", url.host_str().unwrap_or_default());
                         tokio::time::sleep(*pause).await;
                     }
                     _ => break Err(e),
@@ -562,7 +572,7 @@ impl NetContext {
             SessionChoice::Ask => {}
         }
 
-        // The in-app browser resolves names itself; a name that has turned private since the plain
+        // The in-app browser connects on its own; a name that has turned private since the plain
         // request (DNS rebinding) must not be loaded in it.
         if !self.allow_private {
             check_resolved_public(&url).await?;

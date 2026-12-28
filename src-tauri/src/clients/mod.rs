@@ -19,3 +19,4 @@ pub use imdb::*;
 pub use jikan::*;
 pub use konoha::*;
 pub use mal::*;
+pub mod window_proxy;

@@ -164,7 +164,7 @@ pub async fn site_to_verify(registry: &crate::plugins::registry::PluginRegistry,
     }
     let _ = registry.providers();
     let runtime = registry.runtime(id).ok_or_else(|| refused("none"))?;
-    let options = serde_json::json!({ "media": health::test_media(), "query": "One Piece", "dub": false, "year": 1999 });
+    let options = health::test_search(registry, id);
     let started = std::time::Instant::now();
     let _ = runtime.call("search", &[options], health::TEST_TIMEOUT, SessionUse::Create).await;
     match runtime.running().and_then(|engine| engine.net().failure_since(started)) {

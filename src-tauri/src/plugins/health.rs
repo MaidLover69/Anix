@@ -215,6 +215,16 @@ pub fn start_background(registry: PluginRegistry, announce: std::sync::Arc<dyn F
     });
 }
 
+/// The options of the test search. An extension that only has dubs is asked for a dub: it finds
+/// nothing with subtitles.
+pub fn test_search(registry: &PluginRegistry, id: &str) -> Value {
+    let dub = registry
+        .list_plugins()
+        .iter()
+        .any(|p| p.id == id && p.sub_languages.is_empty() && !p.dub_languages.is_empty());
+    json!({ "media": test_media(), "query": "One Piece", "dub": dub, "year": 1999 })
+}
+
 /// Runs the test search through one installed plugin. Uses an existing in-app browser session
 /// but never opens a new one.
 pub async fn test_plugin(registry: &PluginRegistry, id: &str) -> PluginHealth {
@@ -240,7 +250,7 @@ pub async fn test_plugin(registry: &PluginRegistry, id: &str) -> PluginHealth {
             checked_at_ms: now_ms(),
         };
     };
-    let options = json!({ "media": test_media(), "query": "One Piece", "dub": false, "year": 1999 });
+    let options = test_search(registry, id);
     let started = Instant::now();
     let result = runtime
         .call("search", &[options], TEST_TIMEOUT, SessionUse::Existing)

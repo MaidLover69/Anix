@@ -93,8 +93,8 @@ pub fn check_public_url(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
-/// `check_public_url`, and then the host name is resolved by the system resolver, as a webview
-/// does, and refused when any answer is private. For callers that hand a URL to something that
+/// `check_public_url`, and then the host name is resolved the way the site windows do (the app's
+/// resolver through `window_proxy`, else the system's) and refused when any answer is private. For callers that hand a URL to something that
 /// resolves it itself (the in-app browser); the answer may still change before it connects, so
 /// this narrows DNS rebinding rather than closing it.
 pub async fn check_resolved_public(url: &Url) -> Result<(), String> {
@@ -103,10 +103,14 @@ pub async fn check_resolved_public(url: &Url) -> Result<(), String> {
         return Ok(());
     };
     // A failed lookup is left to the connection that follows.
-    if let Ok(addrs) = tokio::net::lookup_host((host.trim_matches(['[', ']']), port)).await {
-        if addrs.into_iter().any(|addr| is_private_address(addr.ip())) {
-            return Err(format!("private network access denied: {} resolves to a private address", host));
-        }
+    let host = host.trim_matches(['[', ']']);
+    let addrs: Vec<IpAddr> = if super::window_proxy::port().await.is_some() && host.parse::<IpAddr>().is_err() {
+        super::http::resolve_host(host).await.unwrap_or_default()
+    } else {
+        tokio::net::lookup_host((host, port)).await.map(|found| found.map(|addr| addr.ip()).collect()).unwrap_or_default()
+    };
+    if addrs.into_iter().any(is_private_address) {
+        return Err(format!("private network access denied: {} resolves to a private address", host));
     }
     Ok(())
 }
@@ -395,6 +399,26 @@ pub fn public_http_client() -> Result<Client, AppError> {
                 .map_err(build_error)
         })
         .cloned()
+}
+
+/// Some networks drop a connection's first bytes without a word. Given up on early, there is
+/// time for another try within an extension's request limit; long enough for a second nameserver.
+const PLUGIN_CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
+static PLUGIN_CLIENTS: OnceCell<[Client; 2]> = OnceCell::new();
+
+/// The client for an extension's own requests, which are tried again when a connection is dropped.
+pub fn plugin_client(follow_redirects: bool) -> Result<Client, AppError> {
+    let build = |redirects: Policy| {
+        public_builder()
+            .connect_timeout(PLUGIN_CONNECT_TIMEOUT)
+            .timeout(Duration::from_secs(30))
+            .redirect(redirects)
+            .build()
+            .map_err(build_error)
+    };
+    PLUGIN_CLIENTS
+        .get_or_try_init(|| Ok([build(Policy::none())?, build(public_redirects())?]))
+        .map(|clients| clients[usize::from(follow_redirects)].clone())
 }
 
 /// `try_download_client` that reaches public hosts only.

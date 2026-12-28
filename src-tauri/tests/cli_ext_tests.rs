@@ -38,16 +38,18 @@ fn plugin_source(search_body: &str) -> String {
     format!("class Provider {{ getSettings() {{ return {{ episodeServers: ['a'], supportsDub: false }}; }} async search(opts) {{ {} }} }}", search_body)
 }
 
-/// A local list with three extensions: one that finds a title, one that finds nothing, one that fails.
+/// A local list with four extensions: one that finds a title, one that finds nothing, one that
+/// fails, and one that only has dubs.
 fn local_list() -> (String, PathBuf) {
     let dir = scratch("list");
-    let entries = [("works", "return [{ id: '1', title: 'One Piece', url: 'x', subOrDub: 'sub', year: 1999 }];"), ("empty", "return [];"), ("broken", "throw new Error('the site changed');")];
+    let entries = [("works", "return [{ id: '1', title: 'One Piece', url: 'x', subOrDub: 'sub', year: 1999 }];"), ("empty", "return [];"), ("broken", "throw new Error('the site changed');"), ("dubs", "return opts.dub ? [{ id: '1', title: 'One Piece', url: 'x', subOrDub: 'dub', year: 1999 }] : [];")];
     let mut index = Vec::new();
     for (id, body) in entries {
         std::fs::create_dir_all(dir.join("src").join(id)).unwrap();
         std::fs::write(dir.join("src").join(id).join("provider.js"), plugin_source(body)).unwrap();
+        let languages = if id == "dubs" { serde_json::json!({ "dub": ["hi"] }) } else { serde_json::json!({ "sub": ["en"] }) };
         index.push(serde_json::json!({
-            "id": id, "name": format!("Site {}", id), "version": "1.0.0", "type": "onlinestream-provider",
+            "languages": languages, "id": id, "name": format!("Site {}", id), "version": "1.0.0", "type": "onlinestream-provider",
             "language": "javascript", "lang": "en", "payloadURI": "plugins/provider.js"
         }));
     }
@@ -77,7 +79,7 @@ async fn a_local_list_is_refused_without_the_dev_switch_and_managed_with_it() {
     assert_eq!(run_with(&registry, Ext::Add(link.clone()), JSON, &never).await, EXIT_OK);
     std::env::remove_var(DEV_REPOS_ENV);
     let ids: Vec<String> = registry.list_plugins().into_iter().map(|p| p.id).collect();
-    assert_eq!(ids, ["works", "empty", "broken"]);
+    assert_eq!(ids, ["works", "empty", "broken", "dubs"]);
     assert_eq!(run_with(&registry, Ext::Add(link.clone()), JSON, &never).await, EXIT_FAILED, "the same list twice is refused");
 
     // Off and on, and an unknown or unsafe id is a usage error.
@@ -109,13 +111,13 @@ async fn the_test_search_reports_each_extension_in_order_and_exits_by_whether_on
     std::env::remove_var(DEV_REPOS_ENV);
     registry.load_all().await;
 
-    let ids: Vec<String> = ["works", "empty", "broken"].iter().map(|s| s.to_string()).collect();
+    let ids: Vec<String> = ["works", "empty", "broken", "dubs"].iter().map(|s| s.to_string()).collect();
     let results = test_all(&registry, &ids, 2).await;
 
-    assert_eq!(results.iter().map(|h| (h.id.as_str(), h.status.as_str())).collect::<Vec<_>>(), [("works", "ok"), ("empty", "empty"), ("broken", "error")]);
+    assert_eq!(results.iter().map(|h| (h.id.as_str(), h.status.as_str())).collect::<Vec<_>>(), [("works", "ok"), ("empty", "empty"), ("broken", "error"), ("dubs", "ok")]);
     assert!(results[2].error.as_deref().unwrap_or_default().contains("the site changed"));
     assert_eq!(test_exit(&results), EXIT_OK);
-    assert_eq!(test_exit(&results[1..]), EXIT_FAILED);
+    assert_eq!(test_exit(&results[1..3]), EXIT_FAILED);
     assert_eq!(health_line("en", &results[1]), "empty: found nothing");
     assert!(health_line("en", &results[2]).starts_with("broken: error (") );
 

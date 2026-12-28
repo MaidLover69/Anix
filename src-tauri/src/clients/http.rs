@@ -348,7 +348,7 @@ async fn doh_resolve(
     }
 }
 
-async fn resolve_host(host: &str) -> Result<Vec<IpAddr>, Box<dyn std::error::Error + Send + Sync>> {
+pub(crate) async fn resolve_host(host: &str) -> Result<Vec<IpAddr>, Box<dyn std::error::Error + Send + Sync>> {
     let settings = app_settings::current();
     let usable = !is_local_name(host) && !doh_is_down();
     if usable && doh_first(settings.doh_mode, switched_to_doh(host)) {

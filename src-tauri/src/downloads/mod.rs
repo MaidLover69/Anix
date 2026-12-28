@@ -2726,6 +2726,13 @@ pub fn notify_queue() {
 /// its download folder is really there and not empty: an unplugged disk or a bare mount point
 /// must never empty the list.
 pub fn vanished_downloads(records: &[DownloadRecord]) -> Vec<String> {
+    vanished_downloads_in(records, db::app_dir_path().map(|dir| dir.join("downloads")).as_deref())
+}
+
+/// [`vanished_downloads`] with Anix's own download folder at `own`. That one is on the data
+/// disk, so an empty one means the files were deleted, not that a disk is away.
+#[doc(hidden)]
+pub fn vanished_downloads_in(records: &[DownloadRecord], own: Option<&Path>) -> Vec<String> {
     let mut there: HashMap<PathBuf, bool> = HashMap::new();
     records
         .iter()
@@ -2740,7 +2747,7 @@ pub fn vanished_downloads(records: &[DownloadRecord]) -> Vec<String> {
                 folder
             };
             let usable = *there.entry(root.to_path_buf()).or_insert_with(|| {
-                std::fs::read_dir(root).is_ok_and(|mut d| matches!(d.next(), Some(Ok(_))))
+                std::fs::read_dir(root).is_ok_and(|mut d| Some(root) == own || matches!(d.next(), Some(Ok(_))))
             });
             let gone = usable
                 && matches!(std::fs::symlink_metadata(file), Err(e) if e.kind() == std::io::ErrorKind::NotFound)

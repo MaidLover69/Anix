@@ -1676,7 +1676,7 @@ fn sent_scores(server: &FakeServer) -> (Vec<Value>, Vec<Option<String>>) {
 
 #[tokio::test]
 async fn test_account_save_entry_sends_the_score_to_both_lists() {
-    for (chosen, raw, mal) in [(Some(7.5), Some(75), Some("8")), (Some(7.34), Some(73), Some("7")), (Some(15.0), Some(100), Some("10")), (Some(-2.0), Some(0), Some("0")), (None, None, None)] {
+    for (chosen, raw, mal) in [(Some(7.5), Some(75), Some("8")), (Some(7.34), Some(73), Some("7")), (Some(15.0), Some(100), Some("10")), (Some(0.3), Some(3), Some("1")), (Some(-2.0), Some(0), Some("0")), (None, None, None)] {
         let (_remote, server, world) = all_connected(show()).await;
         sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), chosen).await.unwrap();
         let expected = raw.map_or(Value::Null, |raw: i32| json!(raw));

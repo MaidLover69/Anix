@@ -71,7 +71,7 @@ export function viewerType(r: Recap): ViewerType {
   if (r.weekendShare >= 65) return 'weekend';
   if (r.episodes / r.activeDays >= 5) return 'binger';
   if (r.series >= 8 && r.episodes / r.series <= 4) return 'explorer';
-  if (r.longestStreak >= 10) return 'steady';
+  if (r.longestStreak >= 21) return 'steady';
   return 'free';
 }
 

@@ -85,7 +85,8 @@ assert.equal(viewer({ nightShare: 40 }), 'owl');
 assert.equal(viewer({ weekendShare: 65 }), 'weekend');
 assert.equal(viewer({ activeDays: 20 }), 'binger');
 assert.equal(viewer({ series: 25 }), 'explorer');
-assert.equal(viewer({ longestStreak: 10 }), 'steady');
+assert.equal(viewer({ longestStreak: 21 }), 'steady');
+assert.equal(viewer({ longestStreak: 20 }), 'free');
 // The guess needs three named shows and one clear winner; the order is stable and keeps every show.
 const top = [[1, 9], [2, 5], [3, 4], [4, 1], [5, 1]].map(([id, count]) => ({ id, count, title: `Show ${id}`, cover: null }));
 assert.equal(L.canGuess({ top }), true);

@@ -118,10 +118,11 @@ export const Recap: React.FC = () => {
   const cards = cardsOf(recap);
   const count = cards.length;
 
-  // Only when the story starts: a card that turns by itself must not take the focus.
+  // Only when nothing has the focus (the story starts, or the button in use left with its card): a
+  // card that turns by itself must not take it.
   useEffect(() => {
-    if (pill && !waiting) primary.current?.focus();
-  }, [pill, waiting]);
+    if (pill && !waiting && document.activeElement === document.body) primary.current?.focus();
+  }, [pill, waiting, index]);
 
   useEffect(() => {
     if (!pill) return;
@@ -202,6 +203,15 @@ export const Recap: React.FC = () => {
     try {
       const style = getComputedStyle(element);
       const color = (selector: string) => getComputedStyle(element.querySelector(selector) ?? element).color;
+      // Read before the covers load: the card may be gone by then.
+      const colors = {
+        background: getComputedStyle(document.querySelector('.ui-app') ?? document.body).backgroundColor,
+        card: style.backgroundColor,
+        text: color('.text-text-primary'),
+        muted: color('.text-text-muted'),
+        pill: style.borderTopColor,
+      };
+      const font = getComputedStyle(document.body).fontFamily;
       const covers = await Promise.all(recap.top.map((s) => coverData(s.cover)));
       const pngBase64 = await drawRecapPicture({
         title: `Anix ${year} · ${t(`recap.type.${type}`)}`,
@@ -214,14 +224,8 @@ export const Recap: React.FC = () => {
         })),
         lines: [...extras, closing],
         rtl: document.documentElement.dir === 'rtl',
-        colors: {
-          background: getComputedStyle(document.querySelector('.ui-app') ?? document.body).backgroundColor,
-          card: style.backgroundColor,
-          text: color('.text-text-primary'),
-          muted: color('.text-text-muted'),
-          pill: style.borderTopColor,
-        },
-        font: getComputedStyle(document.body).fontFamily,
+        colors,
+        font,
       });
       if (await invoke<boolean>('save_recap_picture', { pngBase64, year })) {
         showToast({ type: 'success', title: t('recap.saved') });
@@ -237,7 +241,6 @@ export const Recap: React.FC = () => {
     setPill(chosen);
     setLastPill(chosen);
     setIndex(0);
-    setPicked(null);
     setPlaying(true);
     setWaitedEnough(false);
   };
@@ -250,7 +253,13 @@ export const Recap: React.FC = () => {
       </div>
 
       {!pill ? (
-        <PillChoice last={lastPill} onChoose={start} />
+        <PillChoice
+          last={lastPill}
+          onChoose={(chosen) => {
+            setPicked(null);
+            start(chosen);
+          }}
+        />
       ) : waiting ? (
         <div className="flex justify-center py-20">
           <Spinner size="lg" label={t('common.loading')} className="text-text-muted" />
@@ -272,8 +281,7 @@ export const Recap: React.FC = () => {
               );
             })}
           </div>
-          {/* Not read out while it turns by itself; the guess always is. */}
-          <div id="recap-card" aria-live={moving && playing && card && card.id !== 'guess' ? 'off' : 'polite'}>
+          <div id="recap-card" aria-live="polite">
             {card ? (
               <StoryCard
                 key={card.id}
@@ -328,12 +336,13 @@ export const Recap: React.FC = () => {
               {t('recap.back')}
             </Button>
             {!card ? (
-              <Button variant="ghost" onClick={() => start(pill === 'red' ? 'blue' : 'red')}>
+              <Button key="other" variant="ghost" onClick={() => start(pill === 'red' ? 'blue' : 'red')}>
                 {t('recap.otherPill')}
               </Button>
             ) : (
               moving && (
                 <Button
+                  key="pause"
                   icon
                   variant="ghost"
                   aria-label={t(playing ? 'common.pause' : 'common.play')}

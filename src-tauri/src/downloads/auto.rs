@@ -158,23 +158,32 @@ pub fn remember_deleted(record: &DownloadRecord) {
     lock(&DELETED).insert(episode_key(record));
 }
 
-/// Queues those of `records` that are not saved, queued, failed or deleted this run, while
-/// there is room in `dir`. Returns how many rows were added.
+/// Queues those of `records` that are not saved, queued or deleted this run, while there is room
+/// in `dir`. An automatic row that failed before gets another try, from what it already fetched.
+/// Returns how many rows were queued.
 pub async fn queue_auto(pool: &SqlitePool, dir: &Path, records: Vec<DownloadRecord>) -> Result<usize, AppError> {
     // Both triggers may ask at once.
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE.lock().await;
     let rows = db::get_all_downloads(pool).await?;
-    let mut known: HashSet<Episode> = rows.iter().map(episode_key).collect();
+    let failed_auto = |r: &&DownloadRecord| is_auto(&r.id) && r.status == db::STATUS_FAILED;
+    let mut known: HashSet<Episode> = rows.iter().filter(|r| !failed_auto(r)).map(episode_key).collect();
     let mut open = rows.iter().filter(|r| r.status == db::STATUS_QUEUED || r.status == db::STATUS_DOWNLOADING).count();
     let mut added = 0;
     for mut record in records {
         let key = episode_key(&record);
-        if lock(&DELETED).contains(&key) || !known.insert(key) {
+        if lock(&DELETED).contains(&key) || !known.insert(key.clone()) {
             continue;
         }
         if !has_room(dir, &record.quality, open + 1) {
             break;
+        }
+        if let Some(row) = rows.iter().filter(failed_auto).find(|r| episode_key(r) == key) {
+            if super::retry_download(pool, &row.id).await.map_err(AppError::Other)? {
+                open += 1;
+                added += 1;
+            }
+            continue;
         }
         if !is_auto(&record.id) {
             record.id = format!("{AUTO_ID_PREFIX}{}", record.id);

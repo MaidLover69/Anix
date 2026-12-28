@@ -351,6 +351,21 @@ async fn an_episode_is_queued_once() {
     assert_eq!(auto::queue_auto(&pool, &dir, wanted()).await.unwrap(), 0);
 }
 
+#[tokio::test]
+async fn a_failed_automatic_episode_is_tried_again_but_the_users_own_is_not() {
+    let (_guard, pool, dir) = start("again").await;
+    for (id, episode) in [("auto-old", 1.0), ("mine", 2.0)] {
+        db::create_download(&pool, &row(id, 9, episode)).await.unwrap();
+        db::update_download_status(&pool, id, "FAILED", None, None, None, None, Some("connection failed")).await.unwrap();
+    }
+
+    assert_eq!(auto::queue_auto(&pool, &dir, vec![row("a", 9, 1.0), row("b", 9, 2.0)]).await.unwrap(), 1);
+
+    assert_eq!(status(&pool, "auto-old").await.as_deref(), Some("QUEUED"));
+    assert_eq!(status(&pool, "mine").await.as_deref(), Some("FAILED"));
+    assert_eq!(db::get_all_downloads(&pool).await.unwrap().len(), 2, "no second row for the same episode");
+}
+
 /// Large enough to be fetched in two parts.
 const BIG: usize = 40 << 20;
 const HALF: usize = BIG / 2;

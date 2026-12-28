@@ -931,6 +931,63 @@ pub async fn get_watch_times(pool: &SqlitePool) -> Result<Vec<i64>, AppError> {
     Ok(rows.into_iter().map(|r| r.get::<i64, _>("at")).collect())
 }
 
+/// One watch event with what history knows about its episode, for the yearly recap.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RecapEvent {
+    pub anilist_id: i32,
+    pub episode_number: f64,
+    pub watched_at: i64,
+    /// Empty when history has no row for the episode.
+    pub title: String,
+    pub cover: Option<String>,
+    /// 0 or 1 when the length is not known.
+    pub duration_ms: i64,
+    pub category: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RecapData {
+    pub events: Vec<RecapEvent>,
+    /// The first watch event ever, so the recap can say from when it counted.
+    pub first_watched_at: Option<i64>,
+}
+
+/// The watch events from `from_ms` (included) to `to_ms` (not), oldest first. Hand-marked
+/// episodes write no event, so they are not here.
+pub async fn get_recap_events(pool: &SqlitePool, from_ms: i64, to_ms: i64) -> Result<RecapData, AppError> {
+    let rows = sqlx::query(
+        "SELECT e.anilist_id, e.episode_number, e.watched_at, COALESCE(h.title, '') AS title, h.cover, \
+         COALESCE(h.duration_ms, 0) AS duration_ms, h.category FROM watch_events AS e \
+         LEFT JOIN watch_history AS h ON h.anilist_id = e.anilist_id AND h.episode_number = e.episode_number \
+         WHERE e.watched_at >= ?1 AND e.watched_at < ?2 \
+         AND e.anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids) ORDER BY e.watched_at",
+    )
+    .bind(from_ms)
+    .bind(to_ms)
+    .fetch_all(pool)
+    .await?;
+    let first_watched_at = sqlx::query(
+        "SELECT MIN(watched_at) AS at FROM watch_events \
+         WHERE anilist_id NOT IN (SELECT stand_in FROM catalogue_merged_ids)",
+    )
+    .fetch_one(pool)
+    .await?
+    .get::<Option<i64>, _>("at");
+    let events = rows
+        .into_iter()
+        .map(|r| RecapEvent {
+            anilist_id: r.get::<i64, _>("anilist_id") as i32,
+            episode_number: r.get("episode_number"),
+            watched_at: r.get("watched_at"),
+            title: r.get("title"),
+            cover: r.get("cover"),
+            duration_ms: r.get("duration_ms"),
+            category: r.get("category"),
+        })
+        .collect();
+    Ok(RecapData { events, first_watched_at })
+}
+
 /// Marks `episodes` of one anime as watched, or takes the mark off, in one transaction.
 /// A marked episode is put at its end: its known length, or 1 ms of 1 ms when the length is
 /// not known, so the 85% rule counts it everywhere. A mark is not watching: it records no watch day,

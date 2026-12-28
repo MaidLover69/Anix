@@ -95,7 +95,7 @@ const move = (s: Tabs, step: -1 | 1): Tabs => {
 export const goBack = (s: Tabs): Tabs => move(s, -1);
 export const goForward = (s: Tabs): Tabs => move(s, 1);
 
-const SCREENS = ['/discover', '/library', '/schedule', '/settings', '/notifications', '/downloads'];
+const SCREENS = ['/discover', '/library', '/schedule', '/settings', '/notifications', '/downloads', '/recap'];
 
 /** A route the app has, as it is kept in a snapshot (a watch page becomes its anime's page unless `keepWatch`), or null. */
 export function knownPath(raw: unknown, keepWatch = false): string | null {

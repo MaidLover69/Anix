@@ -25,6 +25,9 @@ const CustomHomeRow = React.lazy(() => import('../components/CustomHomeRow').the
 
 const NewEpisodesRow = React.lazy(() => import('../components/home/NewEpisodesRow'));
 
+// The yearly recap's card: draws nothing outside its weeks.
+const RecapHomeCard = React.lazy(() => import('../components/home/RecapEntry').then((m) => ({ default: m.RecapHomeCard })));
+
 const CATALOG_ROWS: Record<'trending' | 'popular' | 'top_rated', { title: TKey; link: string; spot: MemeSpot }> = {
   trending: { title: 'home.trendingNow', link: '/discover?sort=TRENDING_DESC', spot: 'trendTitle' },
   popular: { title: 'home.allTimePopular', link: '/discover?sort=POPULARITY_DESC', spot: 'popTitle' },
@@ -187,6 +190,10 @@ export const Home: React.FC = () => {
           )}
         </p>
       )}
+
+      <Suspense fallback={null}>
+        <RecapHomeCard />
+      </Suspense>
 
       {/* Empty (renders nothing) unless a switched-on bell has an unwatched aired episode. */}
       <Suspense fallback={null}>

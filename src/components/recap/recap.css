@@ -1,0 +1,27 @@
+/* The two pills. Their blue and red are the idea itself, so they are the same in every theme. */
+[data-pill="blue"] {
+  --recap-pill: #2f7de1;
+}
+[data-pill="red"] {
+  --recap-pill: #d93a46;
+}
+
+.recap-pill {
+  width: 7rem;
+  height: 3rem;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.45), transparent 45%, rgb(0 0 0 / 0.25)),
+    var(--recap-pill);
+  transform: rotate(-20deg);
+  transition: transform 0.2s ease;
+}
+.recap-choice:hover .recap-pill,
+.recap-choice:focus-visible .recap-pill {
+  transform: rotate(0deg) scale(1.08);
+}
+
+/* Outranks the outlines Manga and Comic give every card. */
+:root [data-pill] .recap-card.ui-card {
+  border-top: 4px solid var(--recap-pill);
+}

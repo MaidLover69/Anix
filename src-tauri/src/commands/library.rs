@@ -244,6 +244,18 @@ pub async fn get_watch_times(state: State<'_, AppState>) -> Result<Vec<i64>, Str
     db::get_watch_times(&state.pool).await.map_err(|e| e.to_string())
 }
 
+/// The watch events of a time range (Unix milliseconds), for the yearly recap.
+#[tauri::command]
+pub async fn get_recap_events(
+    state: State<'_, AppState>,
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<db::RecapData, String> {
+    db::get_recap_events(&state.pool, from_ms, to_ms)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Chooses the list status of an anime (putting it on the watchlist when needed). It is sent
 /// to the connected AniList and MyAnimeList lists in the background, or later when they
 /// cannot be reached.

@@ -57,6 +57,7 @@ const CommandPalette = React.lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
 );
 const Downloads = React.lazy(() => import('./screens/Downloads').then((m) => ({ default: m.Downloads })));
+const Recap = React.lazy(() => import('./screens/Recap').then((m) => ({ default: m.Recap })));
 // The sign-in dialog loads when it is first opened (Modal renders nothing while closed anyway).
 const AuthDialog = React.lazy(() => import('./components/AuthDialog').then((m) => ({ default: m.AuthDialog })));
 const UpdateDialog = React.lazy(() => import('./components/UpdateDialog').then((m) => ({ default: m.UpdateDialog })));
@@ -386,6 +387,7 @@ export const router = createHashRouter([
       { path: 'settings', element: <Settings /> },
       { path: 'notifications', element: <Notifications /> },
       { path: 'downloads', element: <Downloads /> },
+      { path: 'recap', element: <Recap /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

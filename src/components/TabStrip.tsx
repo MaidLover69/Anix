@@ -15,6 +15,7 @@ const SCREEN_NAMES: Record<string, TKey> = {
   '/settings': 'common.settings',
   '/notifications': 'notifications.title',
   '/downloads': 'downloads.title',
+  '/recap': 'recap.title',
 };
 
 /** The anime of an `/detail/<id>` or `/watch/<id>/<n>` path, or null. */

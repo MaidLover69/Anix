@@ -6,6 +6,8 @@ use base64::Engine as _;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use tauri::AppHandle;
+use tauri_plugin_dialog::DialogExt;
 
 /// The biggest picture accepted from the page (a 4K PNG is a few MB).
 pub const MAX_PNG_BYTES: usize = 32 * 1024 * 1024;
@@ -90,6 +92,11 @@ pub fn save_png(dir: &Path, hint: &str, position_secs: f64, bytes: &[u8]) -> Res
 /// The web player's screenshot (the PNG as base64, drawn from the `<video>`).
 #[tauri::command]
 pub async fn save_screenshot(png_base64: String, name: String, position: f64) -> Result<(), String> {
+    save_png(&screenshot_dir()?, &name, position, &decode_png(&png_base64)?).map(drop)
+}
+
+/// The page's base64 as PNG bytes, refused when it is too big or not a PNG.
+pub fn decode_png(png_base64: &str) -> Result<Vec<u8>, String> {
     // 4 base64 characters carry 3 bytes; refuse before decoding something huge.
     if png_base64.len() > MAX_PNG_BYTES / 3 * 4 + 4 {
         return Err("The screenshot is too big".to_string());
@@ -97,7 +104,31 @@ pub async fn save_screenshot(png_base64: String, name: String, position: f64) ->
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(png_base64.as_bytes())
         .map_err(|_| "The screenshot is not valid".to_string())?;
-    save_png(&screenshot_dir()?, &name, position, &bytes).map(drop)
+    check_png(&bytes)?;
+    Ok(bytes)
+}
+
+/// The yearly recap's picture, written where the user says in the save dialog (which starts in
+/// the screenshot folder and asks before replacing a file). False when it was cancelled.
+#[tauri::command]
+pub async fn save_recap_picture(app: AppHandle, png_base64: String, year: i32) -> Result<bool, String> {
+    let bytes = decode_png(&png_base64)?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_file_name(format!("Anix {year}.png"))
+            .add_filter("PNG", &["png"]);
+        if let Ok(dir) = screenshot_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.blocking_save_file().and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| format!("The file picker failed: {}", e))?;
+    let Some(path) = picked else { return Ok(false) };
+    std::fs::write(&path, bytes).map_err(|e| format!("Could not save {}: {}", path.display(), e))?;
+    Ok(true)
 }
 
 /// Opens the screenshot folder (only that folder) in the file manager.

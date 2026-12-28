@@ -7,29 +7,19 @@ import clsx from 'clsx';
 import { Button, EmptyState, ErrorState, Spinner } from '../ui';
 import { useWatchedHistory } from '../../hooks/useLibrary';
 import { useAccountStatus } from '../../hooks/useAccounts';
+import { useAniListStats } from '../../hooks/useAniListStats';
+import { RecapLink } from '../home/RecapEntry';
 import { useFunMode, useMemeLevel, usePlayful } from '../../hooks/useSettings';
 import { FunLevelCard } from '../FunBits';
 import { Meme } from '../meme/Meme';
 import { useUIStore } from '../../stores/uiStore';
 import { ShimmerImage } from '../ShimmerImage';
 import { watchStreak } from './format';
-import type { AniListStats, AniListStatsEntry, WatchedEpisodeRow } from '../../types';
+import type { AniListStatsEntry, WatchedEpisodeRow } from '../../types';
 import { formatNumber, locale, t, tn, type TKey } from '../../i18n';
 
 /** Minutes assumed for an episode whose length nobody knows. */
 const FALLBACK_EPISODE_MINUTES = 24;
-
-/** The AniList half; one list request plus two voice-actor batches, cached for an hour. */
-function useAniListStats(connected: boolean) {
-  return useQuery<AniListStats>({
-    queryKey: ['aniListStats'],
-    queryFn: () => invoke<AniListStats>('fetch_anilist_stats'),
-    enabled: connected,
-    staleTime: 60 * 60 * 1000,
-    gcTime: 6 * 60 * 60 * 1000,
-    retry: 1,
-  });
-}
 
 function formatHours(minutes: number): string {
   const hours = minutes / 60;
@@ -319,6 +309,7 @@ export const StatsTab: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6">
+      <RecapLink />
       <div className={`grid grid-cols-2 gap-3 ${connected && statsQuery.data ? 'lg:grid-cols-6' : 'lg:grid-cols-4'}`}>
         {/* The streak is the hero tile; its flame flickers softly and stands still with reduced motion. */}
         <div

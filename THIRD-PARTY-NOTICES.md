@@ -53,7 +53,7 @@ Anix uses open-source components. Components under licences that ask for a notic
 
 ## Meme images (Meme mode › High)
 
-- Used for: the pictures shown only when Settings › Appearance › Meme mode is High. They ship as one pack, `assets/memes.zip`, unpacked into the app at build time.
+- Used for: the pictures shown when Settings › Appearance › Meme mode is High, and on the red pill cards of the yearly recap. They ship as one pack, `assets/memes.zip`, unpacked into the app at build time.
 - **Not covered by the MIT License.** The images belong to their rights holders:
 
 | Series | Characters | Rights holders |

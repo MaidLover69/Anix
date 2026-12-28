@@ -73,6 +73,7 @@ New texts are translated into the other languages by AI, so some wording may be 
 - **Trackers**: scores are sent to AniList with one decimal and to MyAnimeList as whole numbers.
 - **Updater**: the download uses the client without a total time limit. An `APPIMAGE` variable inherited from another app no longer makes an installed package look like an AppImage.
 - **Recap**: counted from the dated watch events that exist since 1.3.0, plus AniList's own statistics for genres and finished series when connected.
+- **Security**: zbus 5.19.1 (RUSTSEC-2026-0724). Another program on the same computer could cut off Anix's notifications and media keys.
 - **Testing**: new Node and Rust tests for the changes above.
 
 ## 1.5.1

@@ -23,7 +23,12 @@ use crate::plugins::engine::{PluginError, PluginRuntime};
 use crate::plugins::intern;
 use crate::providers::languages::Languages;
 use crate::providers::common::{fix_url, fmt_ep, is_hls_url, json_id, json_number, subtitle_format};
-use crate::providers::resolution::{current_hold_until, current_variant, current_wanted, order_streams, prefer_variant, variant_of, VariantPref};
+use crate::downloads::quality_height;
+use crate::providers::manager::fill_heights;
+use crate::providers::resolution::{
+    current_downloading, current_hold_until, current_variant, current_wanted, order_for_lookup, settles, stream_rank, variant_of,
+    VariantPref,
+};
 use crate::providers::manager::{summarize_failures, verify_streams_in_order};
 use crate::providers::matching::{pick_best, Candidate};
 use crate::providers::AnimeProvider;
@@ -46,6 +51,9 @@ const SERVER_CONCURRENCY: usize = 3;
 /// How long a verified server of the other subtitle kind waits for one of the preferred kind
 /// (Settings › Sources) before it is taken anyway.
 pub const VARIANT_GRACE: Duration = Duration::from_secs(3);
+/// For a download, how long the first verified server is held back while another may still
+/// bring the wanted height: speed matters less than when watching.
+const DOWNLOAD_GRACE: Duration = Duration::from_secs(10);
 /// Titles a search is repeated with before the anime counts as not found.
 const MAX_SEARCH_TITLES: usize = 4;
 /// The server name used when a plugin lists none.
@@ -762,6 +770,7 @@ impl AnimeProvider for PluginProvider {
         let wanted = current_wanted();
         let variant = current_variant();
         let hold_until = current_hold_until();
+        let download = current_downloading();
         let (events_tx, mut events) = mpsc::unbounded_channel::<ServerEvent>();
         let permits = Arc::new(Semaphore::new(SERVER_CONCURRENCY));
         let mut tasks = JoinSet::new();
@@ -773,14 +782,14 @@ impl AnimeProvider for PluginProvider {
                     let _permit = permits.acquire().await;
                     resolve_server(id, runtime, details, server, category, access).await
                 };
-                let streams = resolved.as_ref().ok().map(|sources| {
-                    let mut streams = sources.streams.clone();
-                    order_streams(&mut streams, wanted);
-                    prefer_variant(&mut streams, variant, |s| sources.subtitles.get(&s.url).is_some_and(|t| !t.is_empty()));
-                    streams
-                });
+                let found = resolved.as_ref().ok().map(|sources| (sources.streams.clone(), sources.subtitles.clone()));
                 let _ = events_tx.send(ServerEvent::Resolved(index, resolved));
-                if let Some(streams) = streams {
+                if let Some((mut streams, subtitles)) = found {
+                    if download {
+                        fill_heights(&mut streams, wanted, allow_private).await;
+                    }
+                    let has_tracks = |s: &StreamItem| subtitles.get(&s.url).is_some_and(|t| !t.is_empty());
+                    order_for_lookup(&mut streams, wanted, variant, has_tracks, download);
                     let _ = events_tx.send(ServerEvent::Verified(index, verify_streams_in_order(streams, allow_private).await));
                 }
             });
@@ -794,6 +803,12 @@ impl AnimeProvider for PluginProvider {
         // back for up to VARIANT_GRACE while a server that may still bring the preferred kind runs.
         let mut unfinished: HashSet<usize> = (0..servers.len()).collect();
         let mut held: Option<(usize, Vec<StreamItem>)> = None;
+        let grace_time = if download { DOWNLOAD_GRACE } else { VARIANT_GRACE };
+        // A download ranks a server by its first stream (height, then kind).
+        let rank_of = |ordered: &[StreamItem], sources: &ServerSources| {
+            ordered.first().map(|s| stream_rank(s, sources.subtitles.get(&s.url).is_some_and(|t| !t.is_empty()), wanted, variant))
+        };
+        let mut held_rank = None;
         let mut deadline: Option<tokio::time::Instant> = None;
         loop {
             let event = match deadline {
@@ -813,13 +828,19 @@ impl AnimeProvider for PluginProvider {
                     unfinished.remove(&index);
                     let kind = ordered.first().zip(resolved.get(&index)).map(|(s, sources)| kind_in(sources, s));
                     let other_kind = variant != VariantPref::None && kind.is_some_and(|k| k != variant && k != VariantPref::None);
-                    if !other_kind {
+                    let rank = resolved.get(&index).and_then(|sources| rank_of(&ordered, sources));
+                    let good = if download { rank.is_some_and(|r| settles(r, wanted)) } else { !other_kind };
+                    if good {
                         winner = Some((index, ordered));
                         break;
                     }
-                    if held.is_none() {
+                    if download && held.is_some() && rank < held_rank {
                         held = Some((index, ordered));
-                        let grace = tokio::time::Instant::now() + VARIANT_GRACE;
+                        held_rank = rank;
+                    } else if held.is_none() {
+                        held = Some((index, ordered));
+                        held_rank = rank;
+                        let grace = tokio::time::Instant::now() + grace_time;
                         deadline = Some(hold_until.map_or(grace, |at| grace.min(at)));
                     }
                 }
@@ -831,7 +852,13 @@ impl AnimeProvider for PluginProvider {
             }
             // Stop holding once no running server can still bring the preferred kind.
             let may_bring = |index: &usize| {
-                resolved.get(index).is_none_or(|sources| sources.streams.iter().any(|s| kind_in(sources, s) == variant))
+                resolved.get(index).is_none_or(|sources| {
+                    sources.streams.iter().any(|s| match download {
+                        // Its height may only be known once its playlist is read.
+                        true => s.quality.as_deref().and_then(quality_height).is_none() || Some(stream_rank(s, sources.subtitles.get(&s.url).is_some_and(|t| !t.is_empty()), wanted, variant)) < held_rank,
+                        false => kind_in(sources, s) == variant,
+                    })
+                })
             };
             if held.is_some() && !unfinished.iter().any(may_bring) {
                 break;

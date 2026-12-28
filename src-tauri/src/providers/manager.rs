@@ -2,8 +2,11 @@ use crate::cache::L1Cache;
 use crate::clients::anilist::MediaHint;
 use crate::clients::http::{http_client, no_redirect_client};
 use crate::clients::net_guard::{check_proxied_target, check_public_url, public_http_client, public_no_redirect_client};
+use crate::downloads::{hls_download_height, quality_height};
 use crate::error::AppError;
-use crate::providers::resolution::{order_streams, prefer_variant, variant_of, wanted_height, VariantPref, HOLD_UNTIL, VARIANT, WANTED};
+use crate::providers::resolution::{
+    order_for_lookup, settles, stream_rank, variant_of, wanted_height, VariantPref, DOWNLOADING, HOLD_UNTIL, VARIANT, WANTED,
+};
 use crate::models::{AnimeQuery, Category, EpisodeItem, ProviderData, SourcesResult, StreamItem};
 use crate::providers::common::{fmt_ep, is_hls_url, with_session_allowance, SESSION_LOOKUP_ALLOWANCE};
 use crate::providers::languages::{plan_tiers, prefer_subtitles, served_language, LanguagePrefs, Languages, Tier};
@@ -43,6 +46,9 @@ const VERIFY_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many of a provider's streams are checked (concurrently) before giving up.
 const MAX_VERIFIED_STREAMS: usize = 8;
 const MAX_PLAYLIST_BYTES: usize = 8 * 1024 * 1024;
+
+/// `None` for a lookup to watch; for a download, the height it wants (`None` for the best).
+type Download = Option<Option<u32>>;
 
 /// A fallback catalogue may need an id lookup before its answer.
 const HINT_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -326,6 +332,37 @@ async fn check_stream(stream: &StreamItem, allow_private: bool) -> Result<(), St
 /// True when the stream's playlist and first segment (or the file's first bytes) can be fetched
 /// with the headers the stream asks for. Streams come from extensions, so private and loopback
 /// hosts are refused unless `allow_private` is set (tests and the dev runner only).
+/// Writes into `quality` the height of the HLS streams that state none, read from their master
+/// playlist: what a download of that height would fetch. A playlist that cannot be read, or
+/// states no resolution, leaves the stream as it was.
+pub async fn fill_heights(streams: &mut [StreamItem], wanted: Option<u32>, allow_private: bool) {
+    let mut reads = JoinSet::new();
+    for (index, stream) in streams.iter().enumerate() {
+        let unrated = quality_height(stream.quality.as_deref().unwrap_or("")).is_none();
+        if !unrated || !(stream.stream_type.eq_ignore_ascii_case("hls") || is_hls_url(&stream.url)) {
+            continue;
+        }
+        if reads.len() == MAX_VERIFIED_STREAMS {
+            break;
+        }
+        let stream = stream.clone();
+        reads.spawn(async move {
+            let read = async {
+                let url = Url::parse(&stream.url).ok()?;
+                let client = if allow_private { http_client() } else { public_http_client() }.ok()?;
+                let (text, base) = fetch_playlist(&client, &url, &stream, allow_private).await.ok()?;
+                hls_download_height(&text, base.as_str(), wanted)
+            };
+            (index, timeout(VERIFY_REQUEST_TIMEOUT, read).await.ok().flatten())
+        });
+    }
+    while let Some(read) = reads.join_next().await {
+        if let Ok((index, Some(height))) = read {
+            streams[index].quality = Some(format!("{}p", height));
+        }
+    }
+}
+
 pub async fn verify_stream_segment(stream: &StreamItem, allow_private: bool) -> bool {
     check_stream(stream, allow_private).await.is_ok()
 }
@@ -929,6 +966,7 @@ impl Inner {
         number: f64,
         category: Category,
         access: SessionUse,
+        download: Download,
     ) -> Result<SourcesResult, AppError> {
         // The attempt's own limit (see `race`), less a moment to hand a held stream over.
         let hold_until = tokio::time::Instant::now() + SOURCES_TIMEOUT - Duration::from_secs(1);
@@ -949,9 +987,13 @@ impl Inner {
             }
         };
 
-        let wanted = self.resolution.as_ref().and_then(|source| wanted_height(&source()));
+        let wanted = match download {
+            Some(wanted) => wanted,
+            None => self.resolution.as_ref().and_then(|source| wanted_height(&source())),
+        };
         let variant = self.variant_for(&category);
         let lookup = provider.get_sources_with(&episode, asked.clone(), access);
+        let lookup = DOWNLOADING.scope(download.is_some(), lookup);
         let sources = WANTED.scope(wanted, VARIANT.scope(variant, HOLD_UNTIL.scope(hold_until, lookup))).await;
         self.note_outcome(provider.site(), &sources);
         let mut sources = sources?;
@@ -966,9 +1008,11 @@ impl Inner {
 
         // Order before the check: the check puts the first stream that passes ahead of the rest.
         if !provider.orders_by_resolution() {
-            order_streams(&mut sources.streams, wanted);
+            if download.is_some() {
+                fill_heights(&mut sources.streams, wanted, provider.allows_private_network()).await;
+            }
             let has_tracks = !sources.subtitles.is_empty();
-            prefer_variant(&mut sources.streams, variant, |_| has_tracks);
+            order_for_lookup(&mut sources.streams, wanted, variant, |_| has_tracks, download.is_some());
         }
         if !provider.verifies_streams() {
             sources.streams = verify_streams(sources.streams, provider.allows_private_network())
@@ -992,6 +1036,7 @@ impl Inner {
         category: &Category,
         access: SessionUse,
         failures: &mut Vec<ProviderFailure>,
+        download: Download,
     ) -> Option<SourcesResult> {
         let mut attempts = JoinSet::new();
         for &idx in wave {
@@ -1002,7 +1047,7 @@ impl Inner {
             attempts.spawn(async move {
                 let name = provider.name();
                 let attempt = AbortOnDrop(tokio::spawn(
-                    inner.clone().try_provider(provider.clone(), base, cell, number, category, access),
+                    inner.clone().try_provider(provider.clone(), base, cell, number, category, access, download),
                 ));
                 // Time spent starting an in-app browser session does not count against the
                 // provider; the other providers of the race are not held up by it.
@@ -1040,17 +1085,32 @@ impl Inner {
             VariantPref::None => ORDER_GRACE,
             _ => ORDER_GRACE + crate::plugins::provider::VARIANT_GRACE,
         };
-        let preferred = |sources: &SourcesResult| {
-            variant != VariantPref::None
-                && sources.streams.first().is_some_and(|s| variant_of(s, !sources.subtitles.is_empty()) == variant)
+        // How good an answer is, smaller first; only the first stream counts. Watching ranks the
+        // preferred subtitle kind alone, a download the height and then the kind.
+        let rank = |sources: &SourcesResult| {
+            let first = sources.streams.first();
+            let has_tracks = !sources.subtitles.is_empty();
+            match download {
+                Some(wanted) => first.map_or((3, 0, 0), |s| stream_rank(s, has_tracks, wanted, variant)),
+                None => {
+                    let preferred = variant != VariantPref::None
+                        && first.is_some_and(|s| variant_of(s, has_tracks) == variant);
+                    (0, 0, u8::from(!preferred))
+                }
+            }
+        };
+        // Whether a held answer may still be beaten by a later provider.
+        let improvable = |held: &SourcesResult| match download {
+            Some(wanted) => !settles(rank(held), wanted),
+            None => variant != VariantPref::None && rank(held).2 != 0,
         };
         let mut running: Vec<usize> = wave.to_vec();
         let mut pending: Option<(usize, SourcesResult)> = None;
         let mut grace_until: Option<tokio::time::Instant> = None;
         loop {
             if let Some((idx, held)) = &pending {
-                let waiting_for_kind = variant != VariantPref::None && !preferred(held) && !running.is_empty();
-                if !waiting_for_kind && !running.iter().any(|other| other < idx) {
+                let waiting_for_better = improvable(held) && !running.is_empty();
+                if !waiting_for_better && !running.iter().any(|other| other < idx) {
                     break;
                 }
             }
@@ -1072,11 +1132,7 @@ impl Inner {
                     report(base, number, category, lineup[idx].name(), "found");
                     let better = match &pending {
                         None => true,
-                        Some((held_idx, held)) => match (preferred(&sources), preferred(held)) {
-                            (true, false) => true,
-                            (false, true) => false,
-                            _ => idx < *held_idx,
-                        },
+                        Some((held_idx, held)) => (rank(&sources), idx) < (rank(held), *held_idx),
                     };
                     if better {
                         pending = Some((idx, sources));
@@ -1361,8 +1417,32 @@ impl ProviderManager {
         preferred_provider: Option<&str>,
         excluded: &[String],
     ) -> Result<SourcesResult, AppError> {
-        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, preferred_provider, excluded, false)
+        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, preferred_provider, excluded, false, None)
             .await
+    }
+
+    /// [`Self::get_sources_for_episode_excluding`] for a download of `quality` (`"1080p"`,
+    /// `"best"`): that height counts more than the preferred subtitle kind.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn get_sources_for_download(
+        &self,
+        anilist_id: i64,
+        mal_id: Option<i64>,
+        episode_number: f64,
+        category_str: &str,
+        title_romaji: Option<String>,
+        preferred_provider: Option<&str>,
+        excluded: &[String],
+        quality: &str,
+    ) -> Result<SourcesResult, AppError> {
+        let download = Some(quality_height(quality));
+        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, preferred_provider, excluded, false, download)
+            .await
+    }
+
+    /// The subtitle kind a download of this category prefers.
+    pub(crate) fn download_variant(&self, category: &str) -> VariantPref {
+        self.inner.variant_for(&Category::from(category))
     }
 
     /// "Try all servers again" in the player: every provider but those in `excluded` (the one
@@ -1377,7 +1457,7 @@ impl ProviderManager {
         title_romaji: Option<String>,
         excluded: &[String],
     ) -> Result<SourcesResult, AppError> {
-        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, None, excluded, true)
+        self.lookup_sources(anilist_id, mal_id, episode_number, category_str, title_romaji, None, excluded, true, None)
             .await
     }
 
@@ -1392,6 +1472,7 @@ impl ProviderManager {
         preferred_provider: Option<&str>,
         excluded: &[String],
         ignore_cooldowns: bool,
+        download: Download,
     ) -> Result<SourcesResult, AppError> {
         note_lookup();
         let inner = &self.inner;
@@ -1490,7 +1571,7 @@ impl ProviderManager {
                     continue;
                 }
                 if let Some(sources) = inner
-                    .race(&lineup, &wave, &base, &cell, episode_number, &category, access, &mut failures)
+                    .race(&lineup, &wave, &base, &cell, episode_number, &category, access, &mut failures, download)
                     .await
                 {
                     return Ok(finish(sources));
@@ -1509,7 +1590,7 @@ impl ProviderManager {
             failures.retain(|f| !held_back(f));
             let allowed = SessionUse::Create;
             if let Some(sources) = inner
-                .race(&lineup, &last_resort, &base, &cell, episode_number, &category, allowed, &mut failures)
+                .race(&lineup, &last_resort, &base, &cell, episode_number, &category, allowed, &mut failures, download)
                 .await
             {
                 return Ok(finish(sources));

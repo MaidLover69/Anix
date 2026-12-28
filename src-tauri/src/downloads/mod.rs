@@ -8,6 +8,7 @@ use crate::models::downloads::{
 };
 use crate::models::{DownloadRecord, SourcesResult, StreamItem, SubtitleItem};
 use crate::providers::manager::{ProviderManager, NO_OTHER_PROVIDER_MESSAGE, NO_PLUGIN_MESSAGE};
+use crate::providers::resolution::{download_rank, variant_of, VariantPref};
 use crate::state::AppState;
 use once_cell::sync::{Lazy, OnceCell};
 use serde::{Deserialize, Serialize};
@@ -759,11 +760,14 @@ pub fn pick_stream<'a>(streams: &'a [StreamItem], wanted_quality: &str) -> Optio
         return streams.first();
     }
 
-    let best = rated.iter().max_by_key(|(h, _)| *h).map(|(_, s)| *s);
+    // The first of equal heights wins (`max_by_key` takes the last): the lookup put the
+    // preferred subtitle kind first.
+    let best = rated.iter().rev().max_by_key(|(h, _)| *h).map(|(_, s)| *s);
     match quality_height(wanted_quality) {
         None => best,
         Some(wanted) => rated
             .iter()
+            .rev()
             .filter(|(h, _)| *h <= wanted)
             .max_by_key(|(h, _)| *h)
             .or_else(|| rated.iter().min_by_key(|(h, _)| *h))
@@ -1590,6 +1594,18 @@ pub fn best_hls_variant(text: &str, base: &str) -> Option<String> {
 /// `RESOLUTION` are only used when none has one, or when no height is wanted.
 pub fn hls_variant_for(text: &str, base: &str, wanted: Option<u32>) -> Option<String> {
     hls_variant_pick(text, base, wanted).map(|(url, _)| url)
+}
+
+/// The height a download of `wanted` gets from the master playlist `text`. With separate
+/// audio ffmpeg reads the master itself and takes the highest. `None` when none is stated.
+pub(crate) fn hls_download_height(text: &str, base: &str, wanted: Option<u32>) -> Option<u32> {
+    if let Some((_, height)) = hls_variant_pick(text, base, wanted) {
+        return Some(height).filter(|h| *h > 0);
+    }
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("#EXT-X-STREAM-INF:"))
+        .filter_map(|attrs| hls_attribute(attrs, "RESOLUTION")?.split_once('x')?.1.parse().ok())
+        .max()
 }
 
 /// `hls_variant_for` with the picked variant's height (0 when it states none).
@@ -3238,9 +3254,16 @@ pub struct Ask {
     pub excluded: Vec<String>,
 }
 
+/// The answer to one [`Ask`].
+pub struct Found {
+    pub sources: SourcesResult,
+    /// The subtitle kind the settings prefer for this row.
+    pub variant: VariantPref,
+}
+
 /// Asks the extensions for the streams of a row's episode.
 pub type LookupFn =
-    Arc<dyn Fn(DownloadRecord, Ask) -> Pin<Box<dyn Future<Output = Result<SourcesResult, String>> + Send>> + Send + Sync>;
+    Arc<dyn Fn(DownloadRecord, Ask) -> Pin<Box<dyn Future<Output = Result<Found, String>> + Send>> + Send + Sync>;
 
 /// Asks `manager` about the row's episode. A name it does not know (an extension removed since,
 /// a display name saved by an older version) asks every extension.
@@ -3250,13 +3273,14 @@ async fn ask_manager(
     mal_id: Option<i64>,
     title: Option<String>,
     ask: &Ask,
-) -> Result<SourcesResult, String> {
+) -> Result<Found, String> {
     let known = manager.provider_names();
     let only = ask.only.as_deref().and_then(|wanted| preferred_provider(wanted, &known));
-    manager
-        .get_sources_for_episode_excluding(record.anilist_id, mal_id, record.episode_num, &record.category, title, only, &ask.excluded)
+    let sources = manager
+        .get_sources_for_download(record.anilist_id, mal_id, record.episode_num, &record.category, title, only, &ask.excluded, &record.quality)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(Found { sources, variant: manager.download_variant(&record.category) })
 }
 
 /// A lookup over `manager` that searches by the row's title, for tests.
@@ -3272,7 +3296,7 @@ pub fn lookup_with(manager: Arc<ProviderManager>) -> LookupFn {
 }
 
 /// Asks the app's extensions about a row's episode, the way the player does.
-async fn ask_extensions(app: &tauri::AppHandle, record: &DownloadRecord, ask: &Ask) -> Result<SourcesResult, String> {
+async fn ask_extensions(app: &tauri::AppHandle, record: &DownloadRecord, ask: &Ask) -> Result<Found, String> {
     let state = app
         .try_state::<AppState>()
         .ok_or_else(|| "The app state is not available".to_string())?;
@@ -3301,42 +3325,110 @@ async fn untried_source(found: &SourcesResult, record: &DownloadRecord, round: &
     Ok(Some(source))
 }
 
+/// Extensions asked beyond the first whose stream is lower than wanted, and the time for them.
+const BETTER_HEIGHT_LOOKUPS: usize = 3;
+const BETTER_HEIGHT_TIME: Duration = Duration::from_secs(45);
+
+/// A stream lower than wanted, kept while other extensions are asked for a better height.
+struct Kept {
+    rank: (u8, u32, u8),
+    source: DownloadSource,
+    extension: Option<String>,
+}
+
 /// Finds a stream for a try of a row that its round has not tried: from the extension of the
 /// last try (or the one the user picked) first, then from the others in their usual order.
-/// Extensions with nothing left are added to `round`. Returns the source and its extension.
+/// A stream lower than the wanted height makes a few more extensions be asked (never past one
+/// the user picked); the best one seen is used. Extensions with nothing left are added to
+/// `round`. Returns the source and its extension.
 async fn find_source(
     lookup: &LookupFn,
     record: &DownloadRecord,
     round: &mut Round,
 ) -> Result<(DownloadSource, Option<String>), String> {
+    let wanted = quality_height(&record.quality);
+    let picked = picked_extension(record);
+    let mut kept: Option<Kept> = None;
+    // Not failed, only already asked in this search.
+    let mut seen: Vec<String> = Vec::new();
+    let mut extra = 0;
+    let mut deadline = None;
     let mut stay_error = None;
-    let stay = round.last_extension.clone().or_else(|| picked_extension(record));
-    if let Some(name) = stay.filter(|name| !round.failed_extensions.contains(name)) {
-        match lookup(record.clone(), Ask { only: Some(name.clone()), excluded: Vec::new() }).await {
-            Ok(found) => {
-                if let Some(source) = untried_source(&found, record, round).await? {
-                    return Ok((source, found.provider.or(Some(name))));
-                }
-            }
-            Err(e) => stay_error = Some(e),
-        }
-        round.failed_extensions.push(name);
-    }
+    let mut stay = round.last_extension.clone().or_else(|| picked.clone()).filter(|n| !round.failed_extensions.contains(n));
     loop {
-        let found = match lookup(record.clone(), Ask { only: None, excluded: round.failed_extensions.clone() }).await {
-            Ok(found) => found,
-            // Nothing left to ask: why the last extension failed says more.
-            Err(e) if e == NO_OTHER_PROVIDER_MESSAGE => return Err(stay_error.unwrap_or(e)),
-            Err(e) => return Err(e),
+        let only = stay.take();
+        let excluded = match &only {
+            Some(_) => Vec::new(),
+            None => round.failed_extensions.iter().chain(&seen).cloned().collect(),
         };
-        if let Some(source) = untried_source(&found, record, round).await? {
-            return Ok((source, found.provider));
+        let asked = lookup(record.clone(), Ask { only: only.clone(), excluded });
+        let answer = match deadline {
+            Some(at) => tokio::time::timeout_at(at, asked).await.unwrap_or_else(|_| Err("timed out".to_string())),
+            None => asked.await,
+        };
+        let found = match answer {
+            Ok(found) => found,
+            Err(e) => match only {
+                Some(name) => {
+                    stay_error = Some(e);
+                    round.failed_extensions.push(name);
+                    continue;
+                }
+                None => match kept {
+                    Some(kept) => return Ok((kept.source, kept.extension)),
+                    // Nothing left to ask: why the last extension failed says more.
+                    None if e == NO_OTHER_PROVIDER_MESSAGE => return Err(stay_error.unwrap_or(e)),
+                    None => return Err(e),
+                },
+            },
+        };
+        let Found { sources, variant } = found;
+        let extension = sources.provider.clone().or_else(|| only.clone());
+        let source = untried_source(&sources, record, round).await?;
+        let has_source = source.is_some();
+        // Another extension may not switch the language for the sake of the height.
+        let source = source.filter(|s| kept.as_ref().is_none_or(|k| k.source.language == s.language));
+        if let Some(source) = source {
+            let kind = sources
+                .streams
+                .iter()
+                .find(|s| s.url == source.url)
+                .map_or(VariantPref::None, |s| variant_of(s, !sources.subtitles.is_empty()));
+            let rank = download_rank(source.height, kind, wanted, variant);
+            let lower = wanted.zip(source.height).is_some_and(|(w, h)| h < w);
+            // The extension the user picked for the row is not left for a better height.
+            let stays = only.is_some()
+                && picked.as_ref().zip(extension.as_ref()).is_some_and(|(p, e)| p.eq_ignore_ascii_case(e));
+            if kept.as_ref().is_none_or(|k| rank < k.rank) {
+                kept = Some(Kept { rank, source, extension: extension.clone() });
+            }
+            if stays || !lower {
+                break;
+            }
         }
-        // Every new name narrows the next question, so this ends.
-        match found.provider {
-            Some(name) if !round.failed_extensions.contains(&name) => round.failed_extensions.push(name),
-            _ => return Err("No playable stream was found for this episode.".to_string()),
+        if !has_source {
+            // Every new name narrows the next question, so this ends.
+            match extension {
+                Some(name) if only.is_some() || !round.failed_extensions.contains(&name) => round.failed_extensions.push(name),
+                _ => break,
+            }
+        } else {
+            match extension {
+                Some(name) if !seen.contains(&name) => seen.push(name),
+                _ => break,
+            }
         }
+        if kept.is_some() {
+            if extra == BETTER_HEIGHT_LOOKUPS {
+                break;
+            }
+            extra += 1;
+            deadline.get_or_insert_with(|| tokio::time::Instant::now() + BETTER_HEIGHT_TIME);
+        }
+    }
+    match kept {
+        Some(kept) => Ok((kept.source, kept.extension)),
+        None => Err("No playable stream was found for this episode.".to_string()),
     }
 }
 

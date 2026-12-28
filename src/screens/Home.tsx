@@ -146,6 +146,8 @@ export const Home: React.FC = () => {
           size="sm"
           variant={tv.on ? 'secondary' : 'neutral'}
           aria-pressed={tv.on}
+          // Enter on the first focused control must not switch TV mode off by accident.
+          data-tv-not-first
           aria-label={t('tvMode.setting')}
           title={tv.fromFlag ? t('tvMode.flagHint') : t('tvMode.setting')}
           disabled={tv.fromFlag || !settings}

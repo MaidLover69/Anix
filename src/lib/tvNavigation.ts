@@ -88,7 +88,7 @@ function move(from: Element | null, direction: Direction, scope: Element | Docum
       const r = el.getBoundingClientRect();
       return r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
     };
-    const first = candidates.find((el) => inView(el) && (!main || main.contains(el))) ?? candidates.find(inView);
+    const first = candidates.find((el) => inView(el) && (!main || main.contains(el)) && !el.hasAttribute('data-tv-not-first')) ?? candidates.find(inView);
     if (!first) return false;
     focusOn(first);
     return true;

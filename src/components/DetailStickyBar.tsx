@@ -8,6 +8,7 @@ import { errorMessage } from './ui/ErrorState';
 import { CustomSelect } from './CustomSelect';
 import type { PosterMenuTarget } from './PosterContextMenu';
 import { LIST_STATUS_OPTIONS, useListStatus, useSetListStatus, useWatchlist } from '../hooks/useLibrary';
+import { anyTrackerConnected, useAccountStatus } from '../hooks/useAccounts';
 import { useUIStore } from '../stores/uiStore';
 import type { ListStatusValue } from '../types';
 import { t } from '../i18n';
@@ -125,11 +126,12 @@ export const ListStatusSelect: React.FC<{
   const { data: watchlist = [] } = useWatchlist();
   const { data: tracked } = useListStatus(target.id);
   const setStatus = useSetListStatus();
+  const trackerOn = anyTrackerConnected(useAccountStatus().data);
   const local = watchlist.find((entry) => entry.anilist_id === target.id);
   // The tracker wins, except over a change made here that is still waiting to be sent.
   const fromTracker = tracked !== undefined && tracked.source !== 'local' && local?.synced !== false;
   const status: ListStatusValue | null = fromTracker ? tracked.status : (local?.status ?? tracked?.status ?? null);
-  const waiting = local ? !local.synced : tracked?.synced === false;
+  const waiting = trackerOn && (local ? !local.synced : tracked?.synced === false);
 
   // Removing only clears the watchlist row, so it is not offered while the tracker has the anime.
   const options = [

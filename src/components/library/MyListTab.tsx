@@ -8,7 +8,7 @@ import { AnimeCard } from '../AnimeCard';
 import { CustomSelect } from '../CustomSelect';
 import { useKeptList } from '../../hooks/useKeptList';
 import { useMemeLevel, usePlayful } from '../../hooks/useSettings';
-import { useAccountStatus } from '../../hooks/useAccounts';
+import { anyTrackerConnected, useAccountStatus } from '../../hooks/useAccounts';
 import { useAniListLibrary } from '../../hooks/useAniList';
 import { LIST_STATUS_OPTIONS, useSyncListStatuses } from '../../hooks/useLibrary';
 import { useOpenExternal } from '../../hooks/useOpenExternal';
@@ -59,6 +59,7 @@ export const MyListTab: React.FC<MyListTabProps> = ({ query, history }) => {
   const accounts = accountsQuery.data;
   const anilistOn = Boolean(accounts?.anilist.connected);
   const comickOn = Boolean(accounts?.comick.connected);
+  const trackerOn = anyTrackerConnected(accounts);
   const anilistQuery = useAniListLibrary(anilistOn);
   const comickQuery = useQuery<ComickLibraryEntry[]>({
     queryKey: ['comickLibrary'],
@@ -202,7 +203,7 @@ export const MyListTab: React.FC<MyListTabProps> = ({ query, history }) => {
       ) : (
         <PosterGrid>
           {list.visible.map((entry) => (
-            <MyListCard key={entry.key} entry={entry} onEdit={setEditing} />
+            <MyListCard key={entry.key} entry={entry} waiting={trackerOn && !entry.synced} onEdit={setEditing} />
           ))}
         </PosterGrid>
       )}
@@ -214,7 +215,7 @@ export const MyListTab: React.FC<MyListTabProps> = ({ query, history }) => {
   );
 };
 
-const MyListCard: React.FC<{ entry: MyListEntry; onEdit: (entry: MediaListEntry) => void }> = ({ entry, onEdit }) => {
+const MyListCard: React.FC<{ entry: MyListEntry; waiting: boolean; onEdit: (entry: MediaListEntry) => void }> = ({ entry, waiting, onEdit }) => {
   const openExternal = useOpenExternal();
   const { id, title, progress, total, tracker } = entry;
   const detail = [
@@ -300,7 +301,7 @@ const MyListCard: React.FC<{ entry: MyListEntry; onEdit: (entry: MediaListEntry)
         )}
         {play}
       </div>
-      {!entry.synced && <span className="ps-0.5 text-[11px] text-state-warning">{t('detailStickyBar.notSentYet')}</span>}
+      {waiting && <span className="ps-0.5 text-[11px] text-state-warning">{t('detailStickyBar.notSentYet')}</span>}
     </div>
   );
 };

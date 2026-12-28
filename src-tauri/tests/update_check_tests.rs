@@ -442,11 +442,12 @@ fn a_system_with_a_new_enough_glibc_gets_the_newer_base_appimage() {
 #[test]
 fn a_classic_install_may_switch_builds_only_at_the_same_version() {
     let info = two_builds("1.4.0");
-    assert!(offers_build_switch(&info, "1.4.0", false, Some("2.39")));
-    assert!(!offers_build_switch(&info, "1.4.0", false, Some("2.35")), "glibc too old");
-    assert!(!offers_build_switch(&info, "1.4.0", true, Some("2.39")), "already the newer base");
-    assert!(!offers_build_switch(&info, "1.3.2", false, Some("2.39")), "a newer version is an ordinary update");
-    assert!(!offers_build_switch(&two_builds("1.3.0"), "1.4.0", false, Some("2.39")), "never an older version");
+    assert!(offers_build_switch(&info, "1.4.0", true, false, Some("2.39")));
+    assert!(!offers_build_switch(&info, "1.4.0", true, false, Some("2.35")), "glibc too old");
+    assert!(!offers_build_switch(&info, "1.4.0", true, true, Some("2.39")), "already the newer base");
+    assert!(!offers_build_switch(&info, "1.4.0", false, false, Some("2.39")), "a package has one build");
+    assert!(!offers_build_switch(&info, "1.3.2", true, false, Some("2.39")), "a newer version is an ordinary update");
+    assert!(!offers_build_switch(&two_builds("1.3.0"), "1.4.0", true, false, Some("2.39")), "never an older version");
     // A malformed min_glibc means the newer build is never picked for a classic install.
     let bad = parse_version_document(
         &json!({ "version": "1.4.0", "appimage_modern": { "url": "https://dl.example/m", "sha256": "bb".repeat(32), "min_glibc": "two" } }),
@@ -454,5 +455,5 @@ fn a_classic_install_may_switch_builds_only_at_the_same_version() {
     )
     .unwrap();
     assert_eq!(bad.appimage_modern.as_ref().unwrap().min_glibc, None);
-    assert!(!offers_build_switch(&bad, "1.4.0", false, Some("2.41")));
+    assert!(!offers_build_switch(&bad, "1.4.0", true, false, Some("2.41")));
 }

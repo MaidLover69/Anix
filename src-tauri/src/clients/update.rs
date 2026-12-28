@@ -153,11 +153,11 @@ pub fn pick_appimage<'a>(info: &'a UpdateInfo, running_modern: bool, glibc: Opti
     info.appimage_modern.as_ref().filter(fits).or(info.appimage.as_ref())
 }
 
-/// True when the site's release is `current` and a classic build may switch to the newer-base
-/// AppImage of the same version.
-pub fn offers_build_switch(info: &UpdateInfo, current: &str, running_modern: bool, glibc: Option<&str>) -> bool {
+/// True when the site's release is `current` and a classic AppImage may switch to the newer-base
+/// one of the same version. Packages and Flatpaks have one build, so they are never asked.
+pub fn offers_build_switch(info: &UpdateInfo, current: &str, is_appimage: bool, running_modern: bool, glibc: Option<&str>) -> bool {
     let same = !is_newer_version(&info.version, current) && !is_newer_version(current, &info.version);
-    !running_modern && same && info.appimage_modern.is_some() && pick_appimage(info, false, glibc) == info.appimage_modern.as_ref()
+    is_appimage && !running_modern && same && info.appimage_modern.is_some() && pick_appimage(info, false, glibc) == info.appimage_modern.as_ref()
 }
 
 fn tidy_site(site: &str) -> &str {

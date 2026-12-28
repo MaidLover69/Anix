@@ -12,7 +12,8 @@ pub async fn check_for_update(state: State<'_, AppState>) -> Result<Option<Updat
 
 fn for_this_install(mut info: UpdateInfo) -> UpdateInfo {
     let (modern, glibc) = (update::running_modern_build(), update::system_glibc());
-    info.switch_build = update::offers_build_switch(&info, env!("CARGO_PKG_VERSION"), modern, glibc.as_deref());
+    info.switch_build = 
+        update::offers_build_switch(&info, env!("CARGO_PKG_VERSION"), install_kind() == "appimage", modern, glibc.as_deref());
     info.appimage = update::pick_appimage(&info, modern, glibc.as_deref()).cloned();
     info.appimage_modern = None;
     info

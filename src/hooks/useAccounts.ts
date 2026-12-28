@@ -32,6 +32,10 @@ export function isAccountAvailable(service: AccountService, status: AccountsStat
 
 const ACCOUNT_STATUS_KEY = ['accountStatus'] as const;
 
+/** Whether there is any tracker a list change can be sent to. */
+export const anyTrackerConnected = (status: AccountsStatus | undefined): boolean =>
+  Boolean(status && (status.anilist.connected || status.mal.connected || status.comick.connected));
+
 /** Which accounts are connected, and as whom. Kept current by `useAccountEvents`. */
 export function useAccountStatus() {
   return useQuery<AccountsStatus>({

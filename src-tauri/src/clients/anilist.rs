@@ -596,9 +596,9 @@ impl AniListClient {
         Ok(list)
     }
 
-    /// Every tag AniList knows, as it sends them (`name category isAdult isGeneralSpoiler`).
+    /// Every tag AniList knows, as it sends them (`name category isAdult`).
     pub async fn tags(&self) -> Result<Value, AppError> {
-        let body = json!({ "query": "query { MediaTagCollection { name category isAdult isGeneralSpoiler } }" });
+        let body = json!({ "query": "query { MediaTagCollection { name category isAdult } }" });
         let mut data = self.graphql(&body, None).await?;
         match data["MediaTagCollection"].take() {
             list @ Value::Array(_) => Ok(list),

@@ -1700,8 +1700,8 @@ async fn a_typo_is_corrected_by_kitsu_then_myanimelist() {
 
 #[tokio::test]
 async fn anime_tags_are_read_once_and_adult_ones_hidden() {
-    let tag = |name: &str, adult: bool, spoiler: bool| json!({ "name": name, "category": "Theme-Other", "isAdult": adult, "isGeneralSpoiler": spoiler });
-    let tags = json!([tag("Isekai", false, false), tag("Adult one", true, false), tag("Spoiler", false, true)]);
+    let tag = |name: &str, adult: bool| json!({ "name": name, "category": "Theme-Other", "isAdult": adult });
+    let tags = json!([tag("Isekai", false), tag("Adult one", true)]);
     let (server, bodies) = recording(json!({ "data": { "MediaTagCollection": tags } }));
     let catalogue = catalogue(&server, CatalogueSource::AniList).await;
     let names = |list: Vec<anix_lib::catalogue::tags::AnimeTag>| list.into_iter().map(|t| t.name).collect::<Vec<_>>();
@@ -1715,5 +1715,5 @@ async fn anime_tags_have_a_built_in_list_when_anilist_was_never_read() {
     let server = serve(|_, _, _| down(403));
     let catalogue = catalogue(&server, CatalogueSource::AniList).await;
     let tags = catalogue.anime_tags(true).await;
-    assert!(tags.len() >= 25 && tags.iter().any(|t| t.name == "Isekai"));
+    assert!(tags.len() >= 25 && ["Isekai", "Time Manipulation"].iter().all(|name| tags.iter().any(|t| t.name == *name)));
 }

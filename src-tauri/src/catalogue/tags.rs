@@ -16,7 +16,7 @@ pub struct AnimeTag {
 }
 
 /// Well-known themes, for when AniList's list was never read.
-const BUILT_IN: [(&str, &str); 29] = [
+const BUILT_IN: [(&str, &str); 31] = [
     ("Anti-Hero", "Cast-Main Cast"),
     ("Female Protagonist", "Cast-Main Cast"),
     ("Male Protagonist", "Cast-Main Cast"),
@@ -37,6 +37,7 @@ const BUILT_IN: [(&str, &str); 29] = [
     ("Revenge", "Theme-Drama"),
     ("Isekai", "Theme-Fantasy"),
     ("Magic", "Theme-Fantasy"),
+    ("Reincarnation", "Theme-Other"),
     ("Super Power", "Theme-Fantasy"),
     ("Video Games", "Theme-Game"),
     ("Military", "Theme-Other-Organisations"),
@@ -44,16 +45,18 @@ const BUILT_IN: [(&str, &str); 29] = [
     ("Survival", "Theme-Other"),
     ("Love Triangle", "Theme-Romance"),
     ("Cyberpunk", "Theme-Sci-Fi"),
+    ("Time Manipulation", "Theme-Sci-Fi"),
     ("Cute Girls Doing Cute Things", "Theme-Slice of Life"),
     ("Iyashikei", "Theme-Slice of Life"),
 ];
 
-/// AniList's list without spoiler tags, and without adult ones when `hide_adult`.
+/// AniList's list, without adult tags when `hide_adult`. Themes AniList calls spoilers (Time
+/// Manipulation, Reincarnation) stay: the list names no title, so choosing one gives nothing away.
 fn parse(list: &Value, hide_adult: bool) -> Vec<AnimeTag> {
     list.as_array()
         .into_iter()
         .flatten()
-        .filter(|t| t["isGeneralSpoiler"] != true && !(hide_adult && t["isAdult"] == true))
+        .filter(|t| !(hide_adult && t["isAdult"] == true))
         .filter_map(|t| {
             Some(AnimeTag { name: t["name"].as_str()?.to_string(), category: t["category"].as_str()?.to_string() })
         })

@@ -101,7 +101,7 @@ pub async fn build_report(pool: &SqlitePool) -> String {
     line(format!("Desktop: {} · session {}", env("XDG_CURRENT_DESKTOP"), env("XDG_SESSION_TYPE")));
     line(format!(
         "Package: {}",
-        if std::env::var_os("APPIMAGE").is_some() { "AppImage" } else { "installed package or development build" }
+        if crate::system::own_appimage().is_some() { "AppImage" } else { "installed package or development build" }
     ));
     line(format!("{}: {}", crate::system::gnutls::PRIORITY_VAR, env(crate::system::gnutls::PRIORITY_VAR)));
     line(format!("WEBKIT_DISABLE_DMABUF_RENDERER: {}", env("WEBKIT_DISABLE_DMABUF_RENDERER")));

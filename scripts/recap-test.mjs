@@ -98,6 +98,9 @@ assert.equal(en[L.pickLine('red', 'episodes', 214, 0)], 'The grass outside has f
 assert.notEqual(L.pickLine('red', 'hours', 9, 0), L.pickLine('red', 'hours', 10, 0));
 assert.notEqual(L.pickLine('red', 'episodes', 29, 0), L.pickLine('red', 'episodes', 1000, 0));
 assert.notEqual(L.pickLine('blue', 'finished', 0, 0), L.pickLine('blue', 'finished', 1, 0));
+assert.equal(L.pickLine('blue', 'series', 1, 0), 'recap.blue.seriesFew');
+assert.equal(L.pickLine('blue', 'night', 9 * 60, 0), 'recap.blue.nightEarly', 'an afternoon is nothing to stay up for');
+assert.equal(L.pickLine('blue', 'night', 17 * 60, 0), 'recap.blue.night');
 const variants = new Set(Array.from({ length: 40 }, (_, user) => L.pickLine('red', 'episodes', 5, L.seedFor(user, 2026))));
 assert.equal(variants.size, 2, 'users differ where a bucket has two lines');
 // Every recap line in the catalog is reachable.

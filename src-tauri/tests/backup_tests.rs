@@ -143,9 +143,15 @@ async fn backup_round_trip_restores_the_same_counts_without_logins() {
     assert_eq!(settings["mal_access_token"], "kept");
     assert!(settings.get("anilist_token").is_none());
 
+    // The days of watching come back too (streak, yearly recap).
+    let events = db::get_recap_events(&source.pool, 0, i64::MAX).await.unwrap();
+    assert!(!events.events.is_empty());
+    assert_eq!(db::get_recap_events(&target.pool, 0, i64::MAX).await.unwrap(), events);
+
     // Restoring twice does not duplicate anything.
     backup::restore(&target.pool, &target.settings_path(), &parsed, None).await.unwrap();
     assert_eq!(count(&target.pool, "watch_history").await, 3);
+    assert_eq!(count(&target.pool, "watch_events").await, count(&source.pool, "watch_events").await);
     assert_eq!(count(&target.pool, "custom_playlist_items").await, 2);
 }
 

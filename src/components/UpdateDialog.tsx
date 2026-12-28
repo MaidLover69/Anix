@@ -20,11 +20,15 @@ type InstallState =
   | { step: 'installed' }
   | { step: 'failed'; message: string };
 
+// Long enough to notice the restart button while something else is on screen.
+const INSTALLED_TOAST_MS = 15_000;
+
 /** The update window; loaded when it first opens (`useUpdatePrompt` in `router.tsx` opens it by itself). */
 export const UpdateDialog: React.FC = () => {
   const updateDialogOpen = useUIStore((s) => s.updateDialogOpen);
   const setUpdateDialogOpen = useUIStore((s) => s.setUpdateDialogOpen);
   const { data: updateInfo } = useCheckUpdate();
+  const showToast = useUIStore((s) => s.showToast);
   const openExternal = useOpenExternal();
   const [install, setInstall] = useState<InstallState>({ step: 'idle' });
   // Install shows only for an AppImage Anix may replace; other packages use the download page.
@@ -61,17 +65,27 @@ export const UpdateDialog: React.FC = () => {
   const publishedLabel =
     published && !Number.isNaN(published.getTime()) ? published.toLocaleDateString(locale()) : null;
   const canInstall = Boolean(updateInfo.appimage && support?.appimage);
-  const close = () => {
-    if (!installing) setUpdateDialogOpen(false);
-  };
+  // The installation goes on when the window is closed; the result then comes as a toast.
+  const close = () => setUpdateDialogOpen(false);
+  const isClosed = () => !useUIStore.getState().updateDialogOpen;
 
   const runInstall = async () => {
     setInstall({ step: 'installing', fraction: null });
     try {
       await invoke<string>('install_update');
       setInstall({ step: 'installed' });
+      if (isClosed()) {
+        showToast({
+          type: 'success',
+          title: t('updateDialog.installed', { version: updateInfo.version }),
+          duration: INSTALLED_TOAST_MS,
+          action: { label: t('updateDialog.restartNow'), onSelect: () => void restart() },
+        });
+      }
     } catch (err) {
-      setInstall({ step: 'failed', message: errorMessage(err, t('updateDialog.installFailed')) });
+      const message = errorMessage(err, t('updateDialog.installFailed'));
+      setInstall({ step: 'failed', message });
+      if (isClosed()) showToast({ type: 'error', title: t('updateDialog.installFailed'), message });
     }
   };
 
@@ -127,8 +141,8 @@ export const UpdateDialog: React.FC = () => {
           </>
         ) : (
           <>
-            <Button variant="ghost" onClick={close} disabled={installing}>
-              {t('updateDialog.later')}
+            <Button variant="ghost" onClick={close}>
+              {installing ? t('common.close') : t('updateDialog.later')}
             </Button>
             {openPage}
             {canInstall && (

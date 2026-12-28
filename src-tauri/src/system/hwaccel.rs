@@ -587,7 +587,7 @@ pub async fn report() -> HardwareReport {
         gpu_vendor: render_node.as_deref().and_then(gpu),
         render_node: render_node.as_ref().map(|p| p.to_string_lossy().into_owned()),
         libva_driver_name: env("LIBVA_DRIVER_NAME"),
-        running_from_appimage: env("APPIMAGE").is_some(),
+        running_from_appimage: super::own_appimage().is_some(),
         vaapi: check_vaapi(render_node.as_deref()).await,
         gstreamer: tokio::task::spawn_blocking(gst_plugins).await.unwrap_or_default(),
         tips: Vec::new(),

@@ -470,7 +470,7 @@ fn an_appimage_that_only_started_anix_is_not_taken_for_anix() {
 /// Installs the live release over a dummy file, about 160 MB:
 /// `cargo test --test update_check_tests -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore]
+#[ignore = "needs network"]
 async fn the_live_update_installs() {
     let info = fetch_update_info(&client(), SITE_URL).await.unwrap().unwrap();
     let asset = info.appimage.unwrap();

@@ -19,12 +19,13 @@ export const LINES: Record<Pill, Record<CardId, Buckets>> = {
   blue: {
     episodes: any('recap.blue.episodes'),
     hours: any('recap.blue.hours'),
-    series: any('recap.blue.series'),
+    series: [[3, ['recap.blue.seriesFew']], [Infinity, ['recap.blue.series']]],
     finished: [[1, ['recap.blue.finishedNone']], [Infinity, ['recap.blue.finished']]],
     genre: any('recap.blue.genre'),
     streak: [[3, ['recap.blue.streakShort']], [Infinity, ['recap.blue.streak']]],
     busiest: any('recap.blue.busiest'),
-    night: any('recap.blue.night'),
+    // Minutes since 05:00: 22:00.
+    night: [[17 * 60, ['recap.blue.nightEarly']], [Infinity, ['recap.blue.night']]],
     summary: any('recap.blue.summary'),
   },
   red: {

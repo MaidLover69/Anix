@@ -46,7 +46,9 @@ A yearly recap, a simpler Library, a better search, past seasons in the Schedule
 
 **Fixes**
 - Installing an update from inside the app works on slower connections. It used to stop after 30 seconds.
+- You can close the update window while it installs. Anix tells you when it is done.
 - When Anix cannot update itself, it says why and what to do.
+- Backups now include the days you watched, so your streak and recap come back after a restore.
 - The offer to switch to the build for newer systems is only shown to AppImage users.
 - The Library no longer says a change is waiting to be sent when no tracker is connected.
 - After too many requests in a short time, AniList is used again as soon as it allows it, not three minutes later.

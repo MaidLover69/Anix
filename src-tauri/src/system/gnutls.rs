@@ -20,7 +20,7 @@ pub fn needs_priority(appimage: Option<&OsStr>, policy_file_exists: bool, curren
 /// `main` calls it before Tauri. Returns whether it was set.
 pub fn apply() -> bool {
     let needed = needs_priority(
-        std::env::var_os("APPIMAGE").as_deref(),
+        super::own_appimage().as_deref(),
         Path::new(CRYPTO_POLICY_FILE).exists(),
         std::env::var_os(PRIORITY_VAR).as_deref(),
     );

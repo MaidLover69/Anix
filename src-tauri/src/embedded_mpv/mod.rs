@@ -534,7 +534,7 @@ fn library_path() -> Result<(String, bool), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("The app folder is unknown")?;
     let bundled = dir.join("../lib/anix/libmpv.so.2");
-    let in_appimage = std::env::var_os("APPIMAGE").is_some();
+    let in_appimage = crate::system::own_appimage().is_some();
     let is_bundled = libmpv_is_bundled(in_appimage, bundled.exists());
     Ok(if bundled.exists() {
         (bundled.to_string_lossy().into_owned(), is_bundled)
@@ -591,7 +591,7 @@ fn engine_setting(settings: &Value, forced_web: bool) -> String {
         None => default_engine(
             forced_web,
             cfg!(debug_assertions),
-            std::env::var_os("APPIMAGE").is_some(),
+            crate::system::own_appimage().is_some(),
             crate::system::is_flatpak(),
             || load_lib().is_ok(),
         )

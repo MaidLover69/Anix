@@ -41,8 +41,14 @@ export async function drawRecapPicture(p: RecapPicture): Promise<string> {
   // Everything is placed from the reading start: mirrored right to left.
   const x = (start: number) => (p.rtl ? WIDTH - start : start);
   const box = (start: number, width: number) => (p.rtl ? WIDTH - start - width : start);
-  const text = (value: string, start: number, y: number, size: number, color: string, width: number, weight = 400) => {
-    context.font = `${weight} ${size}px ${p.font}`;
+  const text = (value: string, start: number, y: number, size: number, color: string, width: number, weight = 400, smallest = size) => {
+    let px = size;
+    const setFont = () => (context.font = `${weight} ${px}px ${p.font}`);
+    setFont();
+    while (px > smallest && context.measureText(value).width > width) {
+      px -= 1;
+      setFont();
+    }
     context.fillStyle = color;
     let shown = value;
     while (shown.length > 1 && context.measureText(shown).width > width) shown = `${shown.slice(0, -2).trimEnd()}…`;
@@ -80,7 +86,7 @@ export async function drawRecapPicture(p: RecapPicture): Promise<string> {
 
   p.lines.forEach((line, i) => {
     const last = i === p.lines.length - 1;
-    text(line, MARGIN, 1250 + (i - p.lines.length + 1) * 40, last ? 30 : 26, last ? p.colors.text : p.colors.muted, inner);
+    text(line, MARGIN, 1250 + (i - p.lines.length + 1) * 40, last ? 30 : 26, last ? p.colors.text : p.colors.muted, inner, 400, 20);
   });
   text('Anix', MARGIN, HEIGHT - 40, 34, p.colors.pill, inner, 700);
 

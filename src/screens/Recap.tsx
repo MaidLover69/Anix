@@ -18,7 +18,7 @@ import { ANIMATED } from '../lib/memeCatalogue';
 import { prefersLessMotion } from '../lib/motion';
 import { buildRecap, countedSince, MIN_EPISODES, recapYear, type Recap as Numbers } from '../lib/recap';
 import { drawRecapPicture } from '../lib/recapPicture';
-import { rememberImage, savedImage } from '../lib/savedImages';
+import { savedImage } from '../lib/savedImages';
 import { useUIStore } from '../stores/uiStore';
 import { formatNumber, locale, t } from '../i18n';
 
@@ -89,10 +89,12 @@ const Art: React.FC<{ card: CardId }> = ({ card }) => {
 /** The top series' cover as a data address the canvas may draw; null when it cannot be had. */
 async function coverData(url: string | null): Promise<string | null> {
   if (!url) return null;
-  rememberImage(url);
   await invoke('save_image', { url }).catch(() => undefined);
   return savedImage(url);
 }
+
+// How long the first card waits for AniList's genres and finished series.
+const ANILIST_WAIT_MS = 6000;
 
 export const Recap: React.FC = () => {
   const year = recapYear(new Date());
@@ -108,17 +110,29 @@ export const Recap: React.FC = () => {
   const [lastPill, setLastPill] = useState<Pill | null>(null);
   const [index, setIndex] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [waitedEnough, setWaitedEnough] = useState(false);
+  const lastIndex = useRef(0);
   const primary = useRef<HTMLButtonElement>(null);
   const summary = useRef<HTMLDivElement>(null);
 
-  const list = connected ? stats.data?.entries : undefined;
+  // AniList only adds two cards: the pills never wait for it, the first card a few seconds. Later
+  // answers are left out, so no card slips in between the ones on screen.
+  const waiting = pill !== null && stats.isLoading && !waitedEnough;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setWaitedEnough(true), ANILIST_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  const list = connected && !waitedEnough ? stats.data?.entries : undefined;
   const recap = useMemo(() => buildRecap(events.data?.events ?? [], year, list), [events.data, year, list]);
   const cards = cardsOf(recap);
   const count = cards.length;
 
+  // Going back leaves the focus on Back.
   useEffect(() => {
-    if (pill) primary.current?.focus();
-  }, [pill, index]);
+    if (pill && index >= lastIndex.current) primary.current?.focus();
+    lastIndex.current = pill ? index : 0;
+  }, [pill, index, waiting]);
 
   useEffect(() => {
     if (!pill) return;
@@ -137,7 +151,7 @@ export const Recap: React.FC = () => {
     return () => document.removeEventListener('keydown', onKey);
   }, [pill, count, tv.on]);
 
-  if (events.isLoading || accounts.isLoading || stats.isLoading) {
+  if (events.isLoading || accounts.isLoading) {
     return (
       <div className="flex justify-center py-20">
         <Spinner size="lg" label={t('common.loading')} className="text-text-muted" />
@@ -239,11 +253,16 @@ export const Recap: React.FC = () => {
             setPill(chosen);
             setLastPill(chosen);
             setIndex(0);
+            setWaitedEnough(false);
           }}
         />
+      ) : waiting ? (
+        <div className="flex justify-center py-20">
+          <Spinner size="lg" label={t('common.loading')} className="text-text-muted" />
+        </div>
       ) : (
         <div role="group" aria-label={t('recap.cardsLabel')} data-pill={pill} className="flex flex-col gap-4">
-          <div aria-live="polite">
+          <div id="recap-card" aria-live="polite">
             {card ? (
               <div key={card.id} className="recap-card flex min-h-72 flex-col items-center justify-center gap-3 rounded-2xl ui-card bg-bg-card p-6 text-center animate-fade-in">
                 {pill === 'red' && <Art card={card.id} />}
@@ -295,11 +314,11 @@ export const Recap: React.FC = () => {
             </Button>
             <span className="text-xs tabular-nums text-text-muted">{t('recap.progress', { number: at + 1, total: count + 1 })}</span>
             {card ? (
-              <Button ref={primary} variant="primary" onClick={() => setIndex(at + 1)}>
+              <Button ref={primary} aria-describedby="recap-card" variant="primary" onClick={() => setIndex(at + 1)}>
                 {t('recap.next')}
               </Button>
             ) : (
-              <Button ref={primary} variant="primary" disabled={saving} onClick={() => void save()}>
+              <Button ref={primary} aria-describedby="recap-card" variant="primary" disabled={saving} onClick={() => void save()}>
                 {t('recap.savePicture')}
               </Button>
             )}

@@ -26,7 +26,7 @@ pub const FORMAT: &str = "anix-backup";
 pub const VERSION: u32 = 1;
 
 /// Restored in this order (playlist items need their playlist).
-pub const TABLES: [&str; 5] = ["watchlist", "watch_history", "custom_playlists", "custom_playlist_items", "episode_bookmarks"];
+pub const TABLES: [&str; 6] = ["watchlist", "watch_history", "watch_events", "custom_playlists", "custom_playlist_items", "episode_bookmarks"];
 
 const PBKDF2_ROUNDS: u32 = 210_000;
 
@@ -258,13 +258,15 @@ pub async fn restore(
                 _ => format!("{q} = excluded.{q}", q = quoted(c)),
             })
             .collect();
-        let action = if sets.is_empty() { "NOTHING".to_string() } else { format!("UPDATE SET {}", sets.join(", ")) };
+        // `watch_events` has only a unique rule: an event that is already there stays.
+        let target = if keys.is_empty() { String::new() } else { format!("({})", keys.join(", ")) };
+        let action = if sets.is_empty() || keys.is_empty() { "NOTHING".to_string() } else { format!("UPDATE SET {}", sets.join(", ")) };
         let sql = format!(
-            "INSERT INTO {} ({}) SELECT {} FROM json_each(?1) WHERE true ON CONFLICT({}) DO {}",
+            "INSERT INTO {} ({}) SELECT {} FROM json_each(?1) WHERE true ON CONFLICT {} DO {}",
             table,
             names.join(", "),
             values.join(", "),
-            keys.join(", "),
+            target,
             action
         );
         sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(rows.to_string()).execute(&mut *tx).await?;

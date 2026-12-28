@@ -23,7 +23,7 @@ pkgbase = anix-bin
 	options = !debug
 	source = https://github.com/MaidLover69/Anix/releases/download/v1.5.2/Anix_1.5.2_amd64.deb
 	source = LICENSE-1.5.2::https://raw.githubusercontent.com/MaidLover69/Anix/v1.5.2/LICENSE
-	sha256sums = 3a4022c5fbc639732856e42f2016a01e2f45d1f90170d7cf33c7eebf47fae754
+	sha256sums = f23f3359d3230b33564eadb2fd3ee8ebedefc6f99b2de3e41dd02de7e8c7070c
 	sha256sums = 18b58b87a6862f3651243d210089290c8c329583702b76710d5685c2545edde2
 
 pkgname = anix-bin

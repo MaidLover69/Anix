@@ -79,9 +79,14 @@ const MAX_NETWORK_RECOVERIES = 2;
 /** Seconds of video (at 1x) to have ahead before playback continues after a stall. */
 const REBUFFER_SECONDS = 4;
 const REBUFFER_MAX_SECONDS = 20;
-/** How far hls.js reads ahead at 1x; scaled up with the playback speed. */
+/**
+ * How far hls.js reads ahead at 1x; scaled up with the playback speed. The bytes are the real limit,
+ * as in embedded mpv (`DEFAULT_BUFFER_MB`): downloads wait until the episode is entirely loaded, so
+ * an ordinary episode must fit well before its end.
+ */
 const HLS_BUFFER_SECONDS = 30;
-const HLS_BUFFER_BYTES = 60 * 1024 * 1024;
+const HLS_BUFFER_BYTES = 150 * 1024 * 1024;
+const HLS_BUFFER_MAX_SECONDS = 3600;
 const MAX_MEDIA_RECOVERIES = 2;
 /** A saved position this close to the end means the episode was finished. */
 const RESUME_END_FRACTION = 0.95;
@@ -303,6 +308,7 @@ export function usePlayerEngine({
         lowLatencyMode: false,
         maxBufferLength: HLS_BUFFER_SECONDS,
         maxBufferSize: HLS_BUFFER_BYTES,
+        maxMaxBufferLength: HLS_BUFFER_MAX_SECONDS,
         backBufferLength: 90,
         enableCEA708Captions: false,
         startPosition: start.verified && start.time > 0 ? start.time : -1,

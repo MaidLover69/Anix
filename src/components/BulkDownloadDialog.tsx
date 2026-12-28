@@ -8,8 +8,8 @@ import { useWatchedEpisodes } from '../hooks/useLibrary';
 import { useStreamingProviders } from '../hooks/usePlugins';
 import { NoPluginsNotice } from './NoPluginsNotice';
 import {
+  episodeDownloads,
   isDownloadActive,
-  newQueuedDownload,
   useAllDownloads,
   useCheckStorage,
   useDownloadFolder,
@@ -232,18 +232,7 @@ const BulkDownloadForm: React.FC<BulkDownloadFormProps> = ({ media, onClose }) =
     setSubmitError(null);
 
     const seriesCover = media.cover_image.extra_large || media.cover_image.large || null;
-    const records = batch.map((episode) =>
-      newQueuedDownload({
-        anilistId: media.id,
-        episodeNum: episode,
-        episodeTitle: `Episode ${episode}`, // i18n-ignore: stored with the download
-        seriesTitle: title,
-        seriesCover,
-        provider,
-        category,
-        quality,
-      })
-    );
+    const records = episodeDownloads({ anilistId: media.id, title, cover: seriesCover }, batch, { provider, category, quality });
 
     try {
       const result = await queueDownloads.mutateAsync(records);

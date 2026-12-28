@@ -97,3 +97,16 @@ fn unfinished_rows_are_never_touched() {
     let rows: Vec<_> = ["QUEUED", "DOWNLOADING", "FAILED"].iter().map(|s| row(s, s, &a)).collect();
     assert!(vanished_downloads(&rows).is_empty());
 }
+
+#[test]
+fn an_empty_folder_of_anix_itself_means_the_files_were_deleted() {
+    let root = scratch("own");
+    let a = saved(&root, "A");
+    fs::remove_dir_all(root.join("A")).unwrap();
+    let rows = [row("a", "COMPLETED", &a)];
+    assert_eq!(anix_lib::downloads::vanished_downloads_in(&rows, Some(&root)), ["a"]);
+    // A folder the user chose may be an unmounted disk, and a missing one always keeps its rows.
+    assert!(anix_lib::downloads::vanished_downloads_in(&rows, None).is_empty());
+    fs::remove_dir_all(&root).unwrap();
+    assert!(anix_lib::downloads::vanished_downloads_in(&rows, Some(&root)).is_empty());
+}

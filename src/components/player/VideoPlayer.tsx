@@ -86,6 +86,7 @@ import { SleepChip, useSleepDue } from './SleepChip';
 import { sleepDue } from '../../lib/sleepTimer';
 import { defaultSubtitleIndex, SUBTITLES_OFF, useSubtitleTracks } from '../../hooks/useSubtitleTracks';
 import { useWatchProgress } from '../../hooks/useWatchProgress';
+import { useDownloadAhead } from '../../hooks/useDownloadAhead';
 import { useWatchParty } from '../../hooks/useWatchParty';
 import { usePlayerStore } from '../../stores/playerStore';
 import { t, type TKey } from '../../i18n';
@@ -562,6 +563,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     provider,
     category,
   });
+
+  useDownloadAhead(videoRef, { anilistId, episodeNumber, category, local: provider === 'local' });
 
   const [subtitleSettingsOpen, setSubtitleSettingsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);

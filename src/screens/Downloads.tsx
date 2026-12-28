@@ -25,6 +25,7 @@ import { t, tn } from '../i18n';
 import { SavedSection } from '../components/downloads/SavedSection';
 import { BatchDeleteDialog } from '../components/downloads/BatchDeleteDialog';
 import { hiddenDownloads } from '../components/downloads/groups';
+import { useStreamHold } from '../hooks/useDownloadAhead';
 import { removeWithUndo, usePendingRemovals } from '../hooks/useRemovalUndo';
 
 const fractionOf = (record: DownloadRecord) =>
@@ -58,8 +59,16 @@ const qualityLabel = (quality: string) => {
   return word === 'best' ? t('bulkDownloadDialog.best') : word === 'auto' ? t('common.auto') : quality;
 };
 
+/** Rows Anix queued by itself carry an `auto-` id. */
+const isAuto = (record: DownloadRecord) => record.id.startsWith('auto-');
+
 const details = (record: DownloadRecord) =>
-  [episodeLabel(record.episode_num), qualityLabel(record.quality), downloadLanguageLabel(record)].join(' · ');
+  [
+    episodeLabel(record.episode_num),
+    qualityLabel(record.quality),
+    downloadLanguageLabel(record),
+    ...(isAuto(record) ? [t('downloads.downloadedAhead')] : []),
+  ].join(' · ');
 
 /** A poster with a progress ring over it while the episode is queued or downloading. */
 const PosterWithRing: React.FC<{ record: DownloadRecord; size?: 'sm' | 'lg' }> = ({ record, size = 'sm' }) => {
@@ -254,6 +263,7 @@ const Row: React.FC<{
 }) => {
   const status = record.status.toUpperCase();
   const size = formatBytes(record.file_size);
+  const held = useStreamHold((s) => s.loading);
   return (
     <li
       className={clsx(
@@ -274,7 +284,7 @@ const Row: React.FC<{
           <span className="text-xs text-state-success">{t('downloads.saved')}{size ? <span className="text-text-muted"> · {size}</span> : null}</span>
         ) : status === 'QUEUED' || record.error_msg ? (
           // A queued or waiting row with a message is between two tries ("Trying another stream").
-          <span className="text-xs text-text-muted">{record.error_msg || t('downloads.waiting')}</span>
+          <span className="text-xs text-text-muted">{record.error_msg || (held ? t('downloads.waitingForStream') : t('downloads.waiting'))}</span>
         ) : (
           <>
             <span aria-hidden="true" className="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-ink/10">

@@ -497,6 +497,12 @@ export interface AppSettings {
   download_dir: string;
   /** Downloads save every subtitle language the source offers, not only the preferred ones. */
   download_all_subtitles: boolean;
+  /** Episodes Anix downloads by itself after the one being watched; 0 is off. */
+  download_ahead: number;
+  /** Automatic downloads leave this much of the disk free, in GB. */
+  download_ahead_keep_free_gb: number;
+  /** A finished download is deleted once its episode was watched and left. */
+  delete_after_watching: boolean;
   /** Episodes that download at once (1 to 3). */
   max_parallel_downloads: number;
   /** Combined speed limit of all downloads in KiB/s (1024 bytes, despite the key's name); 0 is off. */

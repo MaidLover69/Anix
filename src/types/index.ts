@@ -810,6 +810,8 @@ export interface PluginInfo {
   dub_languages: string[];
   /** The countries it works in (ISO 3166-1 alpha-2), as its repository tested them; null when not known. */
   regions: PluginRegions | null;
+  /** Countries where playback was really checked (ISO 3166-1 alpha-2); empty when none. */
+  tested_in: string[];
   /** How its subtitles come: `hard` = burned into the video; null when not known. */
   subtitles: PluginSubtitles | null;
   servers: string[];

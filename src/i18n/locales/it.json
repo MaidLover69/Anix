@@ -1635,8 +1635,6 @@
   "settings.pluginLangs": "Lingue",
   "settings.pluginAll": "Tutte",
   "settings.pluginNoMatch": "Nessuna estensione corrisponde.",
-  "settings.pluginWorksIn": "Funziona in",
-  "settings.pluginAny": "Ovunque",
   "settings.pluginOnlyIn": "Funziona solo in: {countries}",
   "settings.pluginExceptIn": "Non funziona in: {countries}",
   "settings.pluginSubsBoth": "Entrambi i tipi di sottotitoli",

@@ -6,7 +6,7 @@ use anix_lib::error::AppError;
 use anix_lib::models::Category;
 use anix_lib::plugins::provider::servers_for;
 use anix_lib::plugins::registry::{
-    index_candidates, known_region_count, regions_from_manifest, subtitles_from_manifest, valid_plugin_id, DriveEndpoints,
+    index_candidates, known_region_count, regions_from_manifest, subtitles_from_manifest, tested_in_from_manifest, valid_plugin_id, DriveEndpoints,
     PluginRegistry, Regions, RegistryOptions, MAX_REGION_CODES,
 };
 use anix_lib::providers::manager::{ProviderManager, NO_PLUGIN_MESSAGE};
@@ -1252,6 +1252,13 @@ fn manifest_regions_and_subtitles_are_normalised_and_anything_else_is_not_known(
     // It reaches the page in the manifest's own shape.
     assert_eq!(serde_json::to_value(Regions::Except(codes(&["IN"]))).unwrap(), json!({ "except": ["IN"] }));
 
+    let tested = |value: serde_json::Value| tested_in_from_manifest(&json!({ "testedIn": value }));
+    assert_eq!(tested(json!([" nl", "DE", "XX", 7, "NL"])), codes(&["NL", "DE"]));
+    for unknown in [json!([]), json!("NL"), json!(null), json!(vec!["NL"; MAX_REGION_CODES + 1])] {
+        assert_eq!(tested(unknown.clone()), codes(&[]), "{}", unknown);
+    }
+    assert_eq!(tested_in_from_manifest(&json!({ "id": "old" })), codes(&[]));
+
     let subtitles = |value: serde_json::Value| subtitles_from_manifest(&json!({ "subtitles": value }));
     assert_eq!(subtitles(json!("hard")).as_deref(), Some("hard"));
     assert_eq!(subtitles(json!(" Soft ")).as_deref(), Some("soft"));
@@ -1271,6 +1278,7 @@ async fn where_a_plugin_works_and_its_subtitles_reach_the_page_and_never_stop_an
                 let mut tagged = tiny_entry("tagged");
                 tagged["regions"] = json!({ "only": ["de", "AT"] });
                 tagged["subtitles"] = json!("hard");
+                tagged["testedIn"] = json!(["at"]);
                 let mut junk = tiny_entry("junk");
                 junk["regions"] = json!({ "only": ["DE"], "except": ["IN"] });
                 junk["subtitles"] = json!(7);
@@ -1281,12 +1289,12 @@ async fn where_a_plugin_works_and_its_subtitles_reach_the_page_and_never_stop_an
                     // A community reference: its repository says where it works, not its manifest.
                     { "id": "community", "name": "Community", "type": "onlinestream-provider",
                       "manifestURI": format!("{}/community/manifest.json", base),
-                      "regions": { "except": ["in"] }, "subtitles": "soft" }
+                      "regions": { "except": ["in"] }, "subtitles": "soft", "testedIn": ["nl"] }
                 ]))
             }
             "/community/manifest.json" => Resp::json(json!({
                 "id": "community", "name": "Community", "version": "1.0.0", "type": "onlinestream-provider",
-                "language": "javascript", "payload": TINY_PLUGIN, "subtitles": "hard"
+                "language": "javascript", "payload": TINY_PLUGIN, "subtitles": "hard", "testedIn": ["FR"]
             })),
             _ => Resp::status(404),
         }
@@ -1298,6 +1306,9 @@ async fn where_a_plugin_works_and_its_subtitles_reach_the_page_and_never_stop_an
     let plugin = |id: &str| registry.list_plugins().into_iter().find(|p| p.id == id).unwrap();
     let codes = |list: &[&str]| list.iter().map(|code| code.to_string()).collect::<Vec<_>>();
 
+    assert_eq!(plugin("tagged").tested_in, codes(&["AT"]));
+    assert_eq!(plugin("community").tested_in, codes(&["NL"]));
+    assert_eq!(plugin("old").tested_in, codes(&[]));
     let tagged = plugin("tagged");
     assert_eq!((tagged.regions, tagged.subtitles.as_deref()), (Some(Regions::Only(codes(&["DE", "AT"]))), Some("hard")));
     for id in ["junk", "old"] {

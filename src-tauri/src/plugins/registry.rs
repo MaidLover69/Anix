@@ -196,6 +196,8 @@ pub struct PluginInfo {
     pub dub_languages: Vec<String>,
     /// The countries it works in, as its repository tested them; `None` when not known.
     pub regions: Option<Regions>,
+    /// The countries where playback was really checked; empty when none.
+    pub tested_in: Vec<String>,
     /// `hard` (burned into the video), `soft` or `both`; `None` when not known.
     pub subtitles: Option<String>,
     pub servers: Vec<String>,
@@ -265,6 +267,9 @@ struct StoredPlugin {
     /// The manifest's `regions`, normalised (`regions_from_manifest`).
     #[serde(default)]
     regions: Option<Regions>,
+    /// The manifest's `testedIn`, normalised (`tested_in_from_manifest`).
+    #[serde(default)]
+    tested_in: Vec<String>,
     /// The manifest's `subtitles`, normalised (`subtitles_from_manifest`).
     #[serde(default)]
     subtitles: Option<String>,
@@ -342,7 +347,20 @@ pub fn regions_from_manifest(manifest: &Value) -> Option<Regions> {
         (None, Some(codes)) => (codes, Regions::Except),
         _ => return None,
     };
-    let codes = codes.as_array().filter(|codes| codes.len() <= MAX_REGION_CODES)?;
+    let valid = country_codes(codes);
+    (!valid.is_empty()).then(|| kind(valid))
+}
+
+/// The manifest's `testedIn`, cleaned like a `regions` list; anything else is empty.
+pub fn tested_in_from_manifest(manifest: &Value) -> Vec<String> {
+    manifest.get("testedIn").map(country_codes).unwrap_or_default()
+}
+
+/// Known country codes of a list of at most `MAX_REGION_CODES` entries: trimmed, upper case, once each.
+fn country_codes(codes: &Value) -> Vec<String> {
+    let Some(codes) = codes.as_array().filter(|codes| codes.len() <= MAX_REGION_CODES) else {
+        return Vec::new();
+    };
     let mut valid: Vec<String> = Vec::new();
     for code in codes.iter().filter_map(Value::as_str) {
         let code = code.trim().to_ascii_uppercase();
@@ -350,7 +368,7 @@ pub fn regions_from_manifest(manifest: &Value) -> Option<Regions> {
             valid.push(code);
         }
     }
-    (!valid.is_empty()).then(|| kind(valid))
+    valid
 }
 
 /// The manifest's `subtitles`: `hard`, `soft` or `both` (any case); anything else is `None`.
@@ -711,6 +729,7 @@ impl PluginRegistry {
                 sub_languages: plugin.effective_languages().sub,
                 dub_languages: plugin.effective_languages().dub,
                 regions: plugin.regions.clone(),
+                tested_in: plugin.tested_in.clone(),
                 subtitles: plugin.subtitles.clone(),
                 servers: plugin.servers.clone(),
                 configurable: plugin.user_config.as_ref().is_some_and(|config| !config.fields.is_empty()),
@@ -1161,7 +1180,7 @@ impl PluginRegistry {
                     // A community plugin's own manifest does not say where it works or how its
                     // subtitles come; the repository that lists it does, in its index entry.
                     if let Some(object) = manifest.as_object_mut() {
-                        for key in ["regions", "subtitles"] {
+                        for key in ["regions", "subtitles", "testedIn"] {
                             match entry.get(key) {
                                 Some(value) => object.insert(key.to_string(), value.clone()),
                                 None => object.remove(key),
@@ -1219,6 +1238,7 @@ impl PluginRegistry {
         stored.lang = text_field(manifest, "lang");
         stored.languages = Languages::from_manifest(manifest);
         stored.regions = regions_from_manifest(manifest);
+        stored.tested_in = tested_in_from_manifest(manifest);
         stored.subtitles = subtitles_from_manifest(manifest);
         stored.icon = manifest
             .get("icon")

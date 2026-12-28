@@ -153,7 +153,7 @@ const AccountRow: React.FC<{
   );
 };
 
-/** The accounts dialog, opened from the AniList tab. Settings → Account shows the same rows. */
+/** The accounts dialog, opened from Library › My List. Settings → Account shows the same rows. */
 export const AuthDialog: React.FC = () => {
   const authDialogOpen = useUIStore((s) => s.authDialogOpen);
   const setAuthDialogOpen = useUIStore((s) => s.setAuthDialogOpen);

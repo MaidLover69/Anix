@@ -256,7 +256,7 @@ export const LIST_STATUS_OPTIONS: { value: ListStatusValue; label: string }[] = 
 ];
 
 /**
- * The AniList tab's lists: the watchlist's statuses plus Rewatching (REPEATING), which AniList
+ * The statuses of an AniList entry: the watchlist's statuses plus Rewatching (REPEATING), which AniList
  * filters separately from Watching. The watchlist keeps five; a rewatch is "Watching" there.
  */
 export const ANILIST_STATUS_OPTIONS: { value: string; label: string }[] = [

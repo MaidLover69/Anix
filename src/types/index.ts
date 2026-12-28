@@ -704,12 +704,12 @@ export interface AccountSyncedEvent {
   anilist_id: number;
 }
 
-/** What happened to the MyAnimeList copy of an entry saved from the AniList tab. */
+/** What happened to the MyAnimeList copy of an entry saved from the list editor. */
 export type MalMirror =
   | { state: 'not_connected' | 'no_mal_id' | 'saved' }
   | { state: 'failed'; message: string };
 
-/** What happened to the Comick copy of an entry saved from the AniList tab. */
+/** What happened to the Comick copy of an entry saved from the list editor. */
 export type ComickMirror =
   | { state: 'not_connected' | 'no_write_access' | 'no_title' | 'nothing_to_send' | 'saved' }
   | { state: 'failed'; message: string };

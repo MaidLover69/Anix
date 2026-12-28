@@ -124,12 +124,12 @@ export function useAniListLibrary(connected: boolean, status?: string) {
   });
 }
 
-/** Saves the status and progress of one list entry to AniList and, when connected, MyAnimeList. */
+/** Saves the status, progress and score (0-10) of one list entry to AniList and, when connected, MyAnimeList. */
 export function useSaveAniListEntry() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ mediaId, status, progress }: { mediaId: number; status: string; progress: number }) =>
-      invoke<SavedListEntry>('save_anilist_entry', { mediaId, status, progress }),
+    mutationFn: (entry: { mediaId: number; status: string; progress: number; score?: number }) =>
+      invoke<SavedListEntry>('save_anilist_entry', entry),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['aniListLibrary'] });
       queryClient.invalidateQueries({ queryKey: ['aniListViewer'] });

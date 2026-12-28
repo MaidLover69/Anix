@@ -895,7 +895,7 @@ async fn test_account_save_entry_writes_what_was_chosen_to_both_lists() {
     sync::queue_watched_episode(&world.pool, 100, 9.0).await.unwrap();
 
     // Unlike a watched episode, an edit may lower the progress.
-    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await.unwrap();
     assert_eq!(saved.entry.id, 100);
     assert_eq!(saved.entry.progress, 4);
     assert_eq!(saved.entry.status.as_deref(), Some("PAUSED"));
@@ -906,20 +906,20 @@ async fn test_account_save_entry_writes_what_was_chosen_to_both_lists() {
     assert!(queued(&world, Service::Mal).await.is_empty());
 
     // Progress is clamped to the episode count.
-    let saved = sync::save_entry(&world.ctx(), 100, Some("COMPLETED".to_string()), Some(40)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("COMPLETED".to_string()), Some(40), None).await.unwrap();
     assert_eq!(saved.entry.progress, 12);
     assert_eq!(mal_entry(&remote, 100), some("completed", 12));
-    let saved = sync::save_entry(&world.ctx(), 100, None, Some(-3)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, None, Some(-3), None).await.unwrap();
     assert_eq!(saved.entry.progress, 0);
 
     // No MAL id: AniList only.
-    let saved = sync::save_entry(&world.ctx(), 200, Some("DROPPED".to_string()), Some(2)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 200, Some("DROPPED".to_string()), Some(2), None).await.unwrap();
     assert_eq!(saved.mal, MalMirror::NoMalId);
     assert_eq!(anilist_entry(&remote, 200), some("DROPPED", 2));
 
-    let result = sync::save_entry(&world.ctx(), 100, Some("WATCHING".to_string()), Some(1)).await;
+    let result = sync::save_entry(&world.ctx(), 100, Some("WATCHING".to_string()), Some(1), None).await;
     assert!(matches!(result, Err(AppError::Other(_))), "{:?}", result);
-    let result = sync::save_entry(&world.ctx(), 999, Some("CURRENT".to_string()), Some(1)).await;
+    let result = sync::save_entry(&world.ctx(), 999, Some("CURRENT".to_string()), Some(1), None).await;
     assert!(matches!(result, Err(AppError::Other(_))), "{:?}", result);
 
     assert_eq!(
@@ -938,13 +938,13 @@ async fn test_account_save_entry_without_mal_or_anilist() {
     let world = World::new(&server.base).await;
 
     // AniList not connected: nothing is sent.
-    let result = sync::save_entry(&world.ctx(), 100, Some("CURRENT".to_string()), Some(3)).await;
+    let result = sync::save_entry(&world.ctx(), 100, Some("CURRENT".to_string()), Some(3), None).await;
     assert!(matches!(result, Err(AppError::AuthRequired)));
     assert!(server.requests().is_empty());
 
     // MAL not connected: AniList only.
     connect_anilist(&world);
-    let saved = sync::save_entry(&world.ctx(), 100, Some("CURRENT".to_string()), Some(3)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("CURRENT".to_string()), Some(3), None).await.unwrap();
     assert_eq!(saved.mal, MalMirror::NotConnected);
     assert_eq!(anilist_entry(&remote, 100), some("CURRENT", 3));
     assert_eq!(mal_entry(&remote, 100), some("watching", 2));
@@ -960,7 +960,7 @@ async fn test_account_save_entry_reports_a_failed_mal_copy() {
     remote.lock().unwrap().mal_broken = Some(503);
 
     // AniList is saved; the failure of the copy is reported, not returned as an error.
-    let saved = sync::save_entry(&world.ctx(), 100, Some("CURRENT".to_string()), Some(5)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("CURRENT".to_string()), Some(5), None).await.unwrap();
     assert_eq!(anilist_entry(&remote, 100), some("CURRENT", 5));
     assert_eq!(mal_entry(&remote, 100), some("watching", 2));
     match saved.mal {
@@ -980,7 +980,7 @@ async fn test_account_save_entry_mirrors_status_and_progress_to_comick() {
     let world = World::new(&server.base).await;
     connect_anilist(&world);
 
-    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await.unwrap();
     assert_eq!(saved.comick, ComickMirror::NotConnected);
     assert!(comick_puts(&remote).is_empty());
 
@@ -989,7 +989,7 @@ async fn test_account_save_entry_mirrors_status_and_progress_to_comick() {
     sync::remember_comick_hid(&world.pool, 100, Some("show-hid")).await.unwrap();
     sync::remember_comick_hid(&world.pool, 300, None).await.unwrap();
     // A lowered progress goes through too: the edit is exactly what was asked for.
-    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await.unwrap();
     assert_eq!(saved.comick, ComickMirror::Saved);
     assert_eq!(
         comick_puts(&remote),
@@ -997,7 +997,7 @@ async fn test_account_save_entry_mirrors_status_and_progress_to_comick() {
     );
 
     // Comick has no title for this anime: reported, nothing written.
-    let saved = sync::save_entry(&world.ctx(), 300, Some("CURRENT".to_string()), Some(1)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 300, Some("CURRENT".to_string()), Some(1), None).await.unwrap();
     assert_eq!(saved.comick, ComickMirror::NoTitle);
     assert_eq!(comick_puts(&remote).len(), 1);
 }
@@ -1029,13 +1029,13 @@ async fn test_account_comick_edit_without_status_sends_the_saved_one_and_never_a
     connect_comick(&world);
     sync::remember_comick_hid(&world.pool, 100, Some("show-hid")).await.unwrap();
 
-    sync::save_entry(&world.ctx(), 100, None, Some(3)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, None, Some(3), None).await.unwrap();
     assert_eq!(
         comick_puts(&remote),
         vec![("/comick/v1/me/library/show-hid".to_string(), json!({ "status": 1, "progress": { "number": "3" } }))]
     );
     // Nothing to change: nothing is sent.
-    let saved = sync::save_entry(&world.ctx(), 100, None, None).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, None, None, None).await.unwrap();
     assert_eq!(saved.comick, ComickMirror::NothingToSend);
     assert_eq!(comick_puts(&remote).len(), 1);
 }
@@ -1051,7 +1051,7 @@ async fn test_account_comick_failure_keeps_the_save_and_a_save_clears_queued_com
     assert_eq!(queued(&world, Service::Comick).await.len(), 1);
 
     remote.lock().unwrap().comick_broken = Some(503);
-    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await.unwrap();
     assert_eq!(anilist_entry(&remote, 100), some("PAUSED", 4));
     match saved.comick {
         ComickMirror::Failed { message } => assert!(message.contains("503"), "{}", message),
@@ -1061,7 +1061,7 @@ async fn test_account_comick_failure_keeps_the_save_and_a_save_clears_queued_com
     assert_eq!(queued(&world, Service::Comick).await.len(), 1);
 
     remote.lock().unwrap().comick_broken = None;
-    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    let saved = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await.unwrap();
     assert_eq!(saved.comick, ComickMirror::Saved);
     assert!(queued(&world, Service::Comick).await.is_empty());
 }
@@ -1075,7 +1075,7 @@ async fn test_account_explicit_edit_replaces_a_status_waiting_to_be_sent() {
     db::add_to_watchlist(&world.pool, 100, "Show", None, None, None).await.unwrap();
     sync::set_status(&world.pool, 100, "Show", None, None, None, "PAUSED").await.unwrap();
 
-    sync::save_entry(&world.ctx(), 100, Some("COMPLETED".to_string()), Some(12)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, Some("COMPLETED".to_string()), Some(12), None).await.unwrap();
     assert_eq!(local_status(&world, 100).await, Some(("COMPLETED".to_string(), true)));
     sync::drain(&world.ctx()).await;
     assert_eq!(anilist_entry(&remote, 100), some("COMPLETED", 12));
@@ -1126,7 +1126,7 @@ async fn test_account_edit_with_a_failed_mal_copy_stays_unsynced_until_a_drain_s
     let (remote, _server, world) = all_connected(show()).await;
     remote.lock().unwrap().mal_broken = Some(503);
 
-    sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await.unwrap();
     assert_eq!(local_status(&world, 100).await, Some(("PAUSED".to_string(), false)));
     assert_eq!(mal_entry(&remote, 100), some("watching", 2));
 
@@ -1141,7 +1141,7 @@ async fn test_account_edit_with_a_failed_comick_copy_stays_unsynced_until_a_drai
     let (remote, _server, world) = all_connected(show()).await;
     remote.lock().unwrap().comick_broken = Some(503);
 
-    sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await.unwrap();
     assert_eq!(local_status(&world, 100).await, Some(("PAUSED".to_string(), false)));
 
     remote.lock().unwrap().comick_broken = None;
@@ -1155,7 +1155,7 @@ async fn test_account_progress_only_edit_leaves_the_status_row_alone() {
     let (_remote, _server, world) = all_connected(show()).await;
     sync::set_status(&world.pool, 100, "Show", None, None, None, "DROPPED").await.unwrap();
 
-    sync::save_entry(&world.ctx(), 100, None, Some(3)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, None, Some(3), None).await.unwrap();
     assert_eq!(local_status(&world, 100).await, Some(("DROPPED".to_string(), false)));
 }
 
@@ -1222,7 +1222,7 @@ async fn test_account_lowering_the_count_replaces_a_higher_queued_one_and_reache
         remote.comick_broken = Some(503);
     }
 
-    sync::save_entry(&world.ctx(), 100, None, Some(5)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, None, Some(5), None).await.unwrap();
     assert_eq!(anilist_entry(&remote, 100), some("CURRENT", 5));
     assert_eq!(queued(&world, Service::Mal).await.first().map(|q| q.2), Some(5));
 
@@ -1245,7 +1245,7 @@ async fn test_account_a_watched_episode_clears_the_explicit_flag_and_never_lower
     let anime = Anime::new(Some(5100), Some(12), "FINISHED").on_anilist("CURRENT", 10).on_mal("watching", 10);
     let (remote, _server, world) = all_connected(anime).await;
     remote.lock().unwrap().mal_broken = Some(503);
-    sync::save_entry(&world.ctx(), 100, None, Some(5)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, None, Some(5), None).await.unwrap();
     assert!(sync::pending(&world.pool, Service::Mal).await.unwrap()[0].explicit);
 
     sync::enqueue(&world.pool, Service::Mal, 100, PendingKind::Progress, 9).await.unwrap();
@@ -1418,7 +1418,7 @@ async fn test_account_an_edit_during_a_running_drain_is_refused_not_saved_withou
     tokio::time::pause();
     let guard = sync::lock_drain().await;
 
-    let result = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4)).await;
+    let result = sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), None).await;
     assert!(matches!(&result, Err(AppError::Other(m)) if m == sync::SYNC_BUSY), "{:?}", result);
     assert_eq!(anilist_entry(&remote, 100), some("CURRENT", 2));
     drop(guard);
@@ -1526,7 +1526,7 @@ async fn test_account_failed_copy_keeps_the_episode_count_queued() {
     remote.lock().unwrap().mal_broken = Some(503);
     remote.lock().unwrap().comick_broken = Some(503);
 
-    sync::save_entry(&world.ctx(), 100, None, Some(6)).await.unwrap();
+    sync::save_entry(&world.ctx(), 100, None, Some(6), None).await.unwrap();
     assert_eq!(queued(&world, Service::Mal).await.first().map(|q| q.2), Some(6));
     assert_eq!(queued(&world, Service::Comick).await.first().map(|q| q.2), Some(6));
 }
@@ -1663,4 +1663,51 @@ async fn test_account_stand_in_with_mal_id_syncs_to_mal_only() {
         assert!(!sync::queue_watched_episode(&world.pool, no_mal, 1.0).await.unwrap());
         assert!(!sync::queue_watchlist_addition(&world.ctx(), no_mal).await.unwrap());
     }
+}
+
+// ---- Scores -------------------------------------------------------------------------------
+
+fn sent_scores(server: &FakeServer) -> (Vec<Value>, Vec<Option<String>>) {
+    let anilist = mutations(server).iter().map(|sent| sent["scoreRaw"].clone()).collect();
+    assert!(mutations(server).iter().all(|sent| sent.get("score").is_none()), "format-dependent `score` sent");
+    let mal = mal_updates(server).iter().filter(|r| r.url.starts_with("/v2/")).map(|r| r.form("score")).collect();
+    (anilist, mal)
+}
+
+#[tokio::test]
+async fn test_account_save_entry_sends_the_score_to_both_lists() {
+    for (chosen, raw, mal) in [(Some(7.5), Some(75), Some("8")), (Some(7.34), Some(73), Some("7")), (Some(15.0), Some(100), Some("10")), (Some(-2.0), Some(0), Some("0")), (None, None, None)] {
+        let (_remote, server, world) = all_connected(show()).await;
+        sync::save_entry(&world.ctx(), 100, Some("PAUSED".to_string()), Some(4), chosen).await.unwrap();
+        let expected = raw.map_or(Value::Null, |raw: i32| json!(raw));
+        assert_eq!(sent_scores(&server), (vec![expected], vec![mal.map(String::from)]), "{:?}", chosen);
+        // Comick has no field for a score.
+        assert!(mal_updates(&server).iter().filter(|r| r.url.starts_with("/comick")).all(|r| !r.body.contains("rating")));
+    }
+
+    let (_remote, server, world) = all_connected(show()).await;
+    let result = sync::save_entry(&world.ctx(), 100, None, Some(4), Some(f64::NAN)).await;
+    assert!(matches!(result, Err(AppError::Other(_))), "{:?}", result);
+    assert!(mutations(&server).is_empty() && mal_updates(&server).is_empty());
+}
+
+#[tokio::test]
+async fn test_account_watched_episode_sync_sends_no_score() {
+    let (_remote, server, world) = all_connected(show()).await;
+    sync::queue_watched_episode(&world.pool, 100, 10.0).await.unwrap();
+    sync::set_status(&world.pool, 100, "Show", None, None, None, "COMPLETED").await.unwrap();
+    sync::drain(&world.ctx()).await;
+    let (anilist, mal) = sent_scores(&server);
+    assert!(!anilist.is_empty() && !mal.is_empty());
+    assert!(anilist.iter().all(Value::is_null) && mal.iter().all(Option::is_none));
+}
+
+#[tokio::test]
+async fn test_account_library_scores_are_asked_for_out_of_ten() {
+    let (_remote, server, world) = all_connected(show()).await;
+    sync::pull_statuses(&world.ctx()).await.unwrap();
+    let asked = server.requests_to("/graphql").iter().map(Recorded::json).any(|body| {
+        body["query"].as_str().is_some_and(|q| q.contains("MediaListCollection") && q.contains("score(format: POINT_10_DECIMAL)"))
+    });
+    assert!(asked);
 }

@@ -183,6 +183,7 @@ impl MalClient {
         mal_id: i32,
         progress: Option<i32>,
         status: Option<&str>,
+        score: Option<u8>,
     ) -> Result<MalListStatus, AppError> {
         let mut form: Vec<(&str, String)> = Vec::new();
         if let Some(progress) = progress {
@@ -190,6 +191,9 @@ impl MalClient {
         }
         if let Some(status) = status {
             form.push(("status", status.to_string()));
+        }
+        if let Some(score) = score {
+            form.push(("score", score.to_string()));
         }
 
         let response = self

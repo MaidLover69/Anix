@@ -1,61 +1,51 @@
 import React from 'react';
-import { useSearchParams } from 'react-router';
+import { Navigate, useSearchParams } from 'react-router';
+import { ArrowLeft, BarChart3 } from 'lucide-react';
 import { useWatchlist, useWatchHistory } from '../hooks/useLibrary';
-import { useAllDownloads } from '../hooks/useDownloads';
 import { usePlaylists } from '../hooks/usePlaylists';
 import { useLocalScan } from '../hooks/useLocalScan';
-import { Tabs } from '../components/ui';
+import { Button, Tabs } from '../components/ui';
 import type { TabItem } from '../components/ui';
 import { PlaylistsTab } from '../components/PlaylistsTab';
-import { WatchlistTab } from '../components/library/WatchlistTab';
+import { MyListTab } from '../components/library/MyListTab';
 import { HistoryTab } from '../components/library/HistoryTab';
-import { DownloadsTab } from '../components/library/DownloadsTab';
-import { AniListTab } from '../components/library/AniListTab';
-import { ComickTab } from '../components/library/ComickTab';
-import { useAccountStatus } from '../hooks/useAccounts';
 import { LocalFilesTab } from '../components/library/LocalFilesTab';
 import { StatsTab } from '../components/library/StatsTab';
+import { libraryView } from '../lib/myList';
 import { t } from '../i18n';
 import { Meme, MemeImage, useHighModule } from '../components/meme/Meme';
 
-const TAB_VALUES = ['watchlist', 'history', 'playlists', 'downloads', 'anilist', 'comick', 'local', 'stats'] as const;
-type LibraryTab = (typeof TAB_VALUES)[number];
-
-function parseTab(value: string | null): LibraryTab {
-  return TAB_VALUES.find((tab) => tab === value) ?? 'watchlist';
-}
+// The values written to `?tab=`; My List is the default and writes none.
+type LibraryTab = 'list' | 'playlists' | 'history' | 'local';
 
 export const Library: React.FC = () => {
   // The tab lives in the URL so Back from an anime or the player returns to the same tab.
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = parseTab(searchParams.get('tab'));
+  const view = libraryView(searchParams);
+  const activeTab: LibraryTab = view === 'stats' ? 'history' : view === 'downloads' ? 'list' : view;
   const setActiveTab = (tab: LibraryTab) => {
-    setSearchParams(tab === 'watchlist' ? {} : { tab }, { replace: true });
+    setSearchParams(tab === 'list' ? {} : { tab }, { replace: true });
   };
 
   const watchlistQuery = useWatchlist();
   const historyQuery = useWatchHistory();
   const playlistsQuery = usePlaylists();
-  const downloadsQuery = useAllDownloads({ watch: activeTab === 'downloads' });
   // Kept here so a scan and its results survive switching tabs.
   const localScan = useLocalScan({ active: activeTab === 'local' });
-  const accounts = useAccountStatus().data;
-  const showComick = Boolean(accounts?.comick_available || accounts?.comick.connected);
   const high = useHighModule();
 
+  // Downloads have their own page; old links to the tab go there.
+  if (view === 'downloads') return <Navigate to="/downloads" replace />;
+
   const tabs: TabItem<LibraryTab>[] = [
-    { value: 'watchlist', label: <Meme spot="tabWatch" plain={t('library.watchlist')} />, count: watchlistQuery.data?.length },
+    { value: 'list', label: <Meme spot="tabWatch" plain={t('library.myList')} /> },
+    { value: 'playlists', label: <Meme spot="tabPlay" plain={t('library.collections')} />, count: playlistsQuery.data?.length },
     { value: 'history', label: <Meme spot="tabHist" plain={t('library.history')} />, count: historyQuery.data?.length },
-    { value: 'playlists', label: <Meme spot="tabPlay" plain={t('library.playlists')} />, count: playlistsQuery.data?.length },
-    { value: 'downloads', label: t('library.downloads'), count: downloadsQuery.data?.length },
-    { value: 'anilist', label: 'AniList' },
-    ...(showComick ? [{ value: 'comick' as const, label: 'Comick' }] : []),
     {
       value: 'local',
-      label: <Meme spot="tabLocal" plain={t('library.localFiles')} />,
+      label: <Meme spot="tabLocal" plain={t('library.myFiles')} />,
       count: localScan.status === 'done' ? localScan.files.length : undefined,
     },
-    { value: 'stats', label: <Meme spot="tabStats" plain={t('library.stats')} /> },
   ];
 
   return (
@@ -84,15 +74,38 @@ export const Library: React.FC = () => {
         aria-labelledby={`library-panel-${activeTab}`}
         className="flex flex-col gap-6"
       >
-        {activeTab === 'watchlist' && <WatchlistTab query={watchlistQuery} />}
-        {activeTab === 'history' && <HistoryTab query={historyQuery} />}
-        {activeTab === 'playlists' && <PlaylistsTab />}
-        {activeTab === 'downloads' && <DownloadsTab query={downloadsQuery} />}
-        {activeTab === 'anilist' && <AniListTab />}
-        {activeTab === 'comick' && <ComickTab />}
-        {activeTab === 'local' && <LocalFilesTab scan={localScan} />}
-        {activeTab === 'stats' && <StatsTab />}
+        {view === 'list' && <MyListTab query={watchlistQuery} history={historyQuery.data ?? NO_HISTORY} />}
+        {view === 'playlists' && <PlaylistsTab />}
+        {(view === 'history' || view === 'stats') && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-end"
+              onClick={() =>
+                setSearchParams(view === 'stats' ? { tab: 'history' } : { tab: 'history', view: 'stats' }, { replace: true })
+              }
+            >
+              {view === 'stats' ? (
+                <>
+                  <ArrowLeft aria-hidden="true" className="h-4 w-4 rtl:-scale-x-100" />
+                  <Meme spot="tabHist" plain={t('library.history')} />
+                </>
+              ) : (
+                <>
+                  <BarChart3 aria-hidden="true" className="h-4 w-4" />
+                  <Meme spot="tabStats" plain={t('library.stats')} />
+                </>
+              )}
+            </Button>
+            {view === 'stats' ? <StatsTab /> : <HistoryTab query={historyQuery} />}
+          </>
+        )}
+        {view === 'local' && <LocalFilesTab scan={localScan} />}
       </div>
     </div>
   );
 };
+
+/** One array for "nothing yet", so the merged list is not rebuilt on every render. */
+const NO_HISTORY: never[] = [];

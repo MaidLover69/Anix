@@ -645,7 +645,7 @@ impl AniListClient {
                             mediaId
                             status
                             progress
-                            score
+                            score(format: POINT_10_DECIMAL)
                             media {
                                 id
                                 title {
@@ -742,13 +742,13 @@ impl AniListClient {
         score: Option<f64>,
     ) -> Result<crate::models::MediaListEntry, AppError> {
         let mutation = r#"
-            mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int, $score: Float) {
-                SaveMediaListEntry(mediaId: $mediaId, status: $status, progress: $progress, score: $score) {
+            mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int, $scoreRaw: Int) {
+                SaveMediaListEntry(mediaId: $mediaId, status: $status, progress: $progress, scoreRaw: $scoreRaw) {
                     id
                     mediaId
                     status
                     progress
-                    score
+                    score(format: POINT_10_DECIMAL)
                 }
             }
         "#;
@@ -762,7 +762,8 @@ impl AniListClient {
             variables.insert("progress".to_string(), json!(p));
         }
         if let Some(sc) = score {
-            variables.insert("score".to_string(), json!(sc));
+            // 0-10 here; `scoreRaw` is 0-100 whatever score format the account uses.
+            variables.insert("scoreRaw".to_string(), json!((sc * 10.0).round() as i64));
         }
 
         let body = json!({

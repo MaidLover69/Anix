@@ -10,7 +10,7 @@ import { useMemeLevel, usePlayful } from '../../hooks/useSettings';
 import { categoryLabel, episodeLabel, watchedPercent } from './format';
 import { CoverThumb } from './CoverThumb';
 import { ShowMore } from './PosterGrid';
-import { useProgressiveList } from '../../hooks/useProgressiveList';
+import { useKeptList } from '../../hooks/useKeptList';
 import { t } from '../../i18n';
 
 interface HistoryTabProps {
@@ -22,7 +22,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ query }) => {
   const high = useMemeLevel() === 'high';
   const history = query.data ?? [];
   // The whole history can be long; render it in steps like the other Library lists.
-  const list = useProgressiveList(history);
+  const list = useKeptList(history, 'history');
   if (query.isLoading) {
     return (
       <div className="flex justify-center py-20">
